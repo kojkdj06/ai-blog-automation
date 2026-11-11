@@ -1,0 +1,220 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from streamlit.testing.v1 import AppTest
+from app_test_support import app_source, prepared_app
+from evidence_candidates import build_candidates, validate_book, select_candidate, context_revision
+from manual_sources import make_source, revision
+from storage import validate_work
+
+
+DRAFT = '청년 취업 지원금은 월 60만원입니다.\n해양 생태계를 연구합니다.'
+ORIGINAL = '청년 취업 지원금은 월 60만원입니다. 신청 기간은 11월입니다.'
+
+
+class CandidateContractTests(unittest.TestCase):
+    def setUp(self):
+        self.sources = [make_source('지원 안내', '제공 기관', text=ORIGINAL)]
+        self.book = build_candidates(DRAFT, self.sources)
+
+    def test_split_offsets_and_duplicate_sentence_identity(self):
+        text = '  같은 문장입니다. 같은 문장입니다.\n마지막 문장'
+        rows = build_candidates(text, [])['sentences']
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({r['sentence_id'] for r in rows}), 3)
+        for row in rows:
+            self.assertEqual(text[row['start']:row['end']], row['text'])
+
+    def test_exact_and_keywords_and_no_candidate(self):
+        rows = self.book['sentences']
+        self.assertEqual(rows[0]['candidates'][0]['match_kind'], 'substring')
+        self.assertEqual(rows[1]['candidates'], [])
+        keyword = build_candidates('청년 지원금은 조건에 따라 다릅니다.', self.sources)
+        self.assertEqual(keyword['sentences'][0]['candidates'][0]['match_kind'], 'keywords')
+
+    def test_candidate_provenance_and_excerpt_offsets(self):
+        candidate = self.book['sentences'][0]['candidates'][0]
+        source = self.sources[0]
+        self.assertEqual(candidate['source_id'], source['source_id'])
+        self.assertEqual(candidate['source_sha256'], source['sha256'])
+        self.assertEqual(candidate['title'], source['title'])
+        self.assertEqual(candidate['publisher'], source['publisher'])
+        self.assertEqual(candidate['excerpt'], source['text'][candidate['start']:candidate['end']])
+        self.assertNotIn('verified', candidate)
+
+    def test_long_excerpt_is_bounded_original_substring(self):
+        source = make_source('긴 자료', '기관', text=('지원금 ' * 500))
+        book = build_candidates('지원금 안내입니다.', [source])
+        self.assertLessEqual(len(book['sentences'][0]['candidates']), 5)
+        for c in book['sentences'][0]['candidates']:
+            self.assertLessEqual(len(c['excerpt']), 400)
+            self.assertEqual(source['text'][c['start']:c['end']], c['excerpt'])
+
+    def test_selection_and_deselection_without_mutating_input(self):
+        sentence = self.book['sentences'][0]
+        chosen = select_candidate(self.book, sentence['sentence_id'], sentence['candidates'][0]['candidate_id'])
+        self.assertEqual(self.book['selections'], {})
+        validate_book(chosen, DRAFT, self.sources)
+        cleared = select_candidate(chosen, sentence['sentence_id'], '')
+        self.assertEqual(cleared['selections'], {})
+        for sid, cid in [('wrong', ''), (sentence['sentence_id'], 'wrong'),
+                         (self.book['sentences'][1]['sentence_id'], sentence['candidates'][0]['candidate_id'])]:
+            with self.assertRaises(ValueError):
+                select_candidate(self.book, sid, cid)
+
+    def test_stale_draft_title_source_edit_and_deletion_rejected(self):
+        for draft, sources, title in [(DRAFT + '변경', self.sources, ''),
+                                       (DRAFT, self.sources, '새 제목'), (DRAFT, [], ''),
+                                       (DRAFT, [make_source('새 제목', '기관', text=ORIGINAL)], '')]:
+            with self.subTest(title=title, draft=draft), self.assertRaises(ValueError):
+                validate_book(self.book, draft, sources, title)
+
+    def test_tampered_excerpt_identity_and_selection_rejected(self):
+        for field, value in [('excerpt', 'invented'), ('source_id', 'mock'),
+                             ('source_sha256', '0' * 64), ('start', False), ('publisher', 'fake')]:
+            bad = copy.deepcopy(self.book)
+            bad['sentences'][0]['candidates'][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_book(bad, DRAFT, self.sources)
+        bad = copy.deepcopy(self.book)
+        bad['selections'] = {'wrong': 'wrong'}
+        with self.assertRaises(ValueError):
+            validate_book(bad, DRAFT, self.sources)
+
+    def test_legacy_and_additive_json(self):
+        data = {'블로그 주제': 'topic', '참고자료': '', '저장한 날짜와 시간': 'old'}
+        validate_work(data)
+        data['원고'] = DRAFT
+        data['v0.2'] = {'manual_sources': self.sources, 'evidence_candidates': self.book}
+        validate_work(data)
+        data['원고'] = '다른 원고'
+        with self.assertRaises(ValueError):
+            validate_work(data)
+
+    def test_mock_sources_never_enter_manual_contract(self):
+        from research import search_for_app
+        with self.assertRaises(ValueError):
+            build_candidates(DRAFT, search_for_app('주제'))
+        self.assertEqual(build_candidates(DRAFT, [])['sentences'][0]['candidates'], [])
+
+    def test_empty_and_deterministic_context(self):
+        self.assertEqual(build_candidates('', [])['sentences'], [])
+        self.assertEqual(build_candidates(DRAFT, self.sources), self.book)
+        self.assertEqual(self.book['context_revision'], context_revision(DRAFT, self.sources))
+
+
+class CandidateAppTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        code = app_source(self.root)
+        self.code = code
+        self.app = prepared_app(code, manual_new_title='푸른꿈사업', manual_new_publisher='제공 기관', manual_new_text=ORIGINAL, draft_title='푸른꿈사업', draft=DRAFT)
+        self.click('자료 등록')
+
+    def click(self, label):
+        next(b for b in self.app.button if b.label == label).click().run()
+        self.assertFalse(self.app.exception)
+
+    def find_select(self):
+        self.click('근거 후보 탐색')
+        book = self.app.session_state['evidence_candidates']
+        candidate = book['sentences'][0]['candidates'][0]
+        next(w for w in self.app.selectbox if w.label == '근거 후보 선택 (사실 검증 아님)').select(
+            candidate['candidate_id']).run()
+        self.assertFalse(self.app.exception)
+        return copy.deepcopy(self.app.session_state['evidence_candidates'])
+
+    def save(self):
+        self.click('새 작업 저장')
+        return self.root / 'data' / self.app.selectbox(key='selected_file').value
+
+    def assert_cleared(self):
+        self.assertIsNone(self.app.session_state['evidence_candidates'])
+        self.assertFalse(any(w.label == '근거 후보 선택 (사실 검증 아님)' for w in self.app.selectbox))
+
+    def test_display_candidates_no_match_and_no_publication(self):
+        selected = self.find_select()
+        self.assertTrue(selected['selections'])
+        self.assertTrue(any(i.value == '근거 후보 없음' for i in self.app.info))
+        self.assertTrue(any(t.value == '출처: 제공 기관' for t in self.app.text))
+        self.assertTrue(any(t.value.startswith('원문 발췌:') for t in self.app.text))
+        self.assertFalse(self.app.session_state['publication_ready'])
+        self.assertTrue(self.app.session_state['evidence_review_required'])
+
+    def test_save_fresh_session_reload_selection_and_approval(self):
+        selected = self.find_select()
+        self.click('원고 재검증')
+        self.app.checkbox(key='approval').check().run()
+        target = self.save()
+        self.assertEqual(json.loads(target.read_text(encoding='utf-8'))['v0.2']['evidence_candidates'], selected)
+        self.app = AppTest.from_string(self.code).run()
+        self.click('불러오기')
+        self.assertEqual(self.app.session_state['evidence_candidates'], selected)
+        self.assertTrue(self.app.session_state['approval'])
+        choice = next(w for w in self.app.selectbox if w.label == '근거 후보 선택 (사실 검증 아님)')
+        self.assertEqual(choice.value, next(iter(selected['selections'].values())))
+        self.assertFalse(self.app.session_state['publication_ready'])
+
+    def test_draft_change_clears_before_save_and_return_does_not_restore(self):
+        self.find_select()
+        self.save()
+        self.app.text_area(key='draft').set_value(DRAFT + '변경').run()
+        self.assert_cleared()
+        self.click('기존 작업 변경사항 저장')
+        self.click('불러오기')
+        self.assert_cleared()
+        self.app.text_area(key='draft').set_value(DRAFT).run()
+        self.click('근거 후보 탐색')
+        self.assertEqual(self.app.session_state['evidence_candidates']['selections'], {})
+
+    def test_title_change_clears(self):
+        self.find_select()
+        self.app.text_input(key='draft_title').set_value('새 제목').run()
+        self.assert_cleared()
+
+    def test_source_edit_clears(self):
+        self.find_select()
+        row = self.app.session_state['manual_sources'][0]
+        prefix = 'manual_edit_' + row['source_id'] + '_' + revision([row]) + '_'
+        self.app.text_area(key=prefix + 'text').set_value(ORIGINAL + '수정')
+        self.click('자료 수정 반영')
+        self.assert_cleared()
+
+    def test_source_delete_clears(self):
+        self.find_select()
+        self.click('자료 삭제')
+        self.assert_cleared()
+        self.click('근거 후보 탐색')
+        self.assertTrue(all(not s['candidates'] for s in self.app.session_state['evidence_candidates']['sentences']))
+
+    def test_deselection_revokes_approval_and_research_discards_choices(self):
+        self.find_select()
+        self.click('원고 재검증')
+        self.app.checkbox(key='approval').check().run()
+        next(w for w in self.app.selectbox if w.label == '근거 후보 선택 (사실 검증 아님)').select('').run()
+        self.assertFalse(self.app.session_state['approval'])
+        self.assertIsNone(self.app.session_state['checked'])
+        self.assertEqual(self.app.session_state['evidence_candidates']['selections'], {})
+        self.find_select()
+        self.click('근거 후보 탐색')
+        self.assertEqual(self.app.session_state['evidence_candidates']['selections'], {})
+
+    def test_legacy_load_clears_previous_candidates(self):
+        self.find_select()
+        target = self.root / 'data' / 'legacy.json'
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(json.dumps({'블로그 주제': 'old', '참고자료': '', '저장한 날짜와 시간': 'old'}), encoding='utf-8')
+        before = target.read_bytes()
+        self.app.run()
+        self.click('불러오기')
+        self.assert_cleared()
+        self.assertEqual(target.read_bytes(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,86 @@
+{
+  "wall_seconds": 5.282903200015426,
+  "collection_seconds": 0.38530449999962,
+  "execution_seconds": 4.8937252999749035,
+  "cpu_seconds": 1.953125,
+  "tests": 13,
+  "skipped": 0,
+  "passed": true,
+  "user_data_unchanged": true,
+  "app_runs": 67,
+  "per_test": [
+    {
+      "test": "test_save_policy.SavePolicyTests.test_changed_work_id_blocked",
+      "seconds": 0.2864036000100896,
+      "app_runs": 3
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_consecutive_saves_refresh_baseline",
+      "seconds": 0.5384971999446861,
+      "app_runs": 9
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_different_file_selection_blocked",
+      "seconds": 0.36718209995888174,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_draft_edit_saves_and_reloads",
+      "seconds": 0.36001000000396743,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_external_change_blocked_without_updating_baseline",
+      "seconds": 0.27439229999436066,
+      "app_runs": 3
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_failed_write_preserves_file_and_save_baseline",
+      "seconds": 0.3543476000195369,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_legacy_file_without_work_id_remains_editable",
+      "seconds": 0.5695424000150524,
+      "app_runs": 10
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_references_edit_saves_and_reloads",
+      "seconds": 0.3666633000248112,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_topic_and_references_revoke_approval_and_need_revalidation",
+      "seconds": 0.6527858999907039,
+      "app_runs": 12
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_topic_edit_saves_same_work_and_reloads",
+      "seconds": 0.38879920000908896,
+      "app_runs": 5
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_approval_and_mutable_fixture_injection_are_rejected",
+      "seconds": 0.00010649999603629112,
+      "app_runs": 0
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_fresh_sessions_never_share_mutable_state",
+      "seconds": 0.28753740002866834,
+      "app_runs": 2
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_only_immutable_source_is_cached_and_roots_are_distinct",
+      "seconds": 0.0009959000162780285,
+      "app_runs": 0
+    }
+  ],
+  "python": "3.13.6 (tags/v3.13.6:4e66535, Aug  6 2025, 14:36:00) [MSC v.1944 64 bit (AMD64)]",
+  "command": [
+    "tests/run_offline.py",
+    "test_save_policy",
+    "test_app_test_support",
+    "--timings-json",
+    "tests/performance_saved_fixture.json"
+  ]
+}

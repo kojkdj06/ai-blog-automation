@@ -1,0 +1,481 @@
+{
+  "wall_seconds": 18.625604600005317,
+  "collection_seconds": 0.3966764999786392,
+  "execution_seconds": 18.225465999974404,
+  "cpu_seconds": 6.71875,
+  "tests": 91,
+  "skipped": 0,
+  "passed": true,
+  "user_data_unchanged": true,
+  "app_runs": 257,
+  "per_test": [
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_approval_and_mutable_fixture_injection_are_rejected",
+      "seconds": 0.00012450001668184996,
+      "app_runs": 0
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_fresh_sessions_never_share_mutable_state",
+      "seconds": 0.4209539999719709,
+      "app_runs": 2
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_only_immutable_source_is_cached_and_roots_are_distinct",
+      "seconds": 0.001509399968199432,
+      "app_runs": 0
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_changed_work_id_blocked",
+      "seconds": 0.40657130000181496,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_consecutive_saves_refresh_baseline",
+      "seconds": 0.6226854000124149,
+      "app_runs": 11
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_different_file_selection_blocked",
+      "seconds": 0.44689479999942705,
+      "app_runs": 7
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_draft_edit_saves_and_reloads",
+      "seconds": 0.45628270000452176,
+      "app_runs": 7
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_external_change_blocked_without_updating_baseline",
+      "seconds": 0.3628143999958411,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_failed_write_preserves_file_and_save_baseline",
+      "seconds": 0.4493845999822952,
+      "app_runs": 7
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_legacy_file_without_work_id_remains_editable",
+      "seconds": 0.6545270999777131,
+      "app_runs": 12
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_references_edit_saves_and_reloads",
+      "seconds": 0.44713230000343174,
+      "app_runs": 7
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_topic_and_references_revoke_approval_and_need_revalidation",
+      "seconds": 0.7493810000014491,
+      "app_runs": 14
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_topic_edit_saves_same_work_and_reloads",
+      "seconds": 0.44982450001407415,
+      "app_runs": 7
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_deselection_revokes_approval_and_research_discards_choices",
+      "seconds": 0.6131416999851353,
+      "app_runs": 10
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_display_candidates_no_match_and_no_publication",
+      "seconds": 0.32327920000534505,
+      "app_runs": 4
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_draft_change_clears_before_save_and_return_does_not_restore",
+      "seconds": 0.6052771999966353,
+      "app_runs": 10
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_legacy_load_clears_previous_candidates",
+      "seconds": 0.4168577999807894,
+      "app_runs": 6
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_save_fresh_session_reload_selection_and_approval",
+      "seconds": 0.7072081999504007,
+      "app_runs": 9
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_source_delete_clears",
+      "seconds": 0.41228260000934824,
+      "app_runs": 6
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_source_edit_clears",
+      "seconds": 0.36654570000246167,
+      "app_runs": 5
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_title_change_clears",
+      "seconds": 0.3727055999916047,
+      "app_runs": 5
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_candidate_provenance_and_excerpt_offsets",
+      "seconds": 0.0004050999996252358,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_empty_and_deterministic_context",
+      "seconds": 0.0006671999581158161,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_exact_and_keywords_and_no_candidate",
+      "seconds": 0.0005089000333100557,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_legacy_and_additive_json",
+      "seconds": 0.0008277000160887837,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_long_excerpt_is_bounded_original_substring",
+      "seconds": 0.003124199982266873,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_mock_sources_never_enter_manual_contract",
+      "seconds": 0.0008588000200688839,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_selection_and_deselection_without_mutating_input",
+      "seconds": 0.0007618999807164073,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_split_offsets_and_duplicate_sentence_identity",
+      "seconds": 0.0003624000237323344,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_stale_draft_title_source_edit_and_deletion_rejected",
+      "seconds": 0.001305399986449629,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_tampered_excerpt_identity_and_selection_rejected",
+      "seconds": 0.002823100017849356,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_direct_edit_invalidates_and_preserves_untouched_sentences",
+      "seconds": 0.48681570001645014,
+      "app_runs": 7
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_invalid_or_unchanged_edit_preserves_approval_and_history",
+      "seconds": 0.5399757000268437,
+      "app_runs": 8
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_json_roundtrip_and_previous_draft_visible",
+      "seconds": 0.7702796999947168,
+      "app_runs": 10
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_multiple_edits_keep_all_snapshots",
+      "seconds": 0.4201867000083439,
+      "app_runs": 6
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_no_candidate_sentence_can_be_edited",
+      "seconds": 0.3251438000006601,
+      "app_runs": 4
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_old_work_load_does_not_leak_revision_history",
+      "seconds": 0.4228665999835357,
+      "app_runs": 6
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_stale_form_cannot_overwrite_new_draft",
+      "seconds": 0.3284317000070587,
+      "app_runs": 4
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_warning_selected_excerpt_and_no_automatic_edit",
+      "seconds": 0.42979049996938556,
+      "app_runs": 6
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_duplicate_sentence_edits_only_chosen_occurrence",
+      "seconds": 0.00047420000191777945,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_edit_preserves_rest_and_snapshot",
+      "seconds": 0.0004133000038564205,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_empty_unchanged_and_stale_edits_rejected",
+      "seconds": 0.00041720003355294466,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_history_corruption_is_rejected",
+      "seconds": 0.0007452999707311392,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_history_survives_deleted_source_and_unrelated_later_draft",
+      "seconds": 0.0004067000118084252,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_legacy_json_and_multiple_independent_edits",
+      "seconds": 0.0005519000114873052,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_three_sentence_states_and_selected_candidate",
+      "seconds": 0.0005688999663107097,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisAppTests.test_equal_numbers_no_candidate_and_no_comparison_stay_safe",
+      "seconds": 0.49272130004828796,
+      "app_runs": 8
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisAppTests.test_v1_load_keeps_approval_and_selection_until_explicit_research",
+      "seconds": 0.7077587999519892,
+      "app_runs": 9
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisAppTests.test_warning_selection_save_reload_and_safety",
+      "seconds": 0.7530583000043407,
+      "app_runs": 10
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_100_vs_50_won_warning",
+      "seconds": 7.989996811375022e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_ambiguous_context_missing_values_or_range_granularity",
+      "seconds": 0.00023700000019744039,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_amount_ranked_above_period_and_target",
+      "seconds": 0.000338599958922714,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_application_period_ranked_above_shared_generic_keywords",
+      "seconds": 0.0005647000507451594,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_conditional_or_different_policy_context_is_not_comparable",
+      "seconds": 9.629997657611966e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_currency_unit_normalization_never_verifies",
+      "seconds": 5.549995694309473e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_equal_or_different_numbers_under_different_conditions_need_review",
+      "seconds": 0.0001650999765843153,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_mixed_fields_do_not_claim_comparability",
+      "seconds": 5.3099996875971556e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_new_warning_and_rank_tampering_rejected",
+      "seconds": 0.0008434000192210078,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_reordered_candidates_do_not_rebind_by_index",
+      "seconds": 0.00044629996409639716,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_target_ranked_above_amount",
+      "seconds": 0.00024309998843818903,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_v1_retained_and_common_identity_is_unchanged",
+      "seconds": 0.00039160001324489713,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_year_age_dates_duration_differences",
+      "seconds": 0.0002009000163525343,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_clear_exclusion_reason_is_visible",
+      "seconds": 0.36064820003230125,
+      "app_runs": 5
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_edit_history_and_invalidation_work_with_review_only",
+      "seconds": 0.42784510005731136,
+      "app_runs": 6
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_personal_approval_and_mock_check_do_not_validate_review",
+      "seconds": 0.4076545999851078,
+      "app_runs": 6
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_review_visible_with_reason_and_no_approval_or_selection",
+      "seconds": 0.27418790000956506,
+      "app_runs": 3
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_save_reload_preserves_review_without_promoting_it",
+      "seconds": 0.5638061999925412,
+      "app_runs": 6
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_abbreviation_and_punctuation_are_not_automatically_same",
+      "seconds": 0.00020340003538876772,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_different_explicit_names_and_items_remain_excluded",
+      "seconds": 0.00017939996905624866,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_fixed_dataset_numeric_pairs_and_separate_metrics",
+      "seconds": 0.0552637999644503,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_json_cannot_promote_review_or_forge_selection",
+      "seconds": 0.001441399974282831,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_old_v3_reproduction_and_candidate_id_are_stable",
+      "seconds": 0.0008328999974764884,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_omitted_name_and_unnamed_are_review_only",
+      "seconds": 9.929999941959977e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_pools_disjoint_and_review_cannot_be_selected",
+      "seconds": 0.0009123000199906528,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_relative_date_is_review_not_general",
+      "seconds": 0.00010060000931844115,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_same_policy_applicant_count_is_general_without_numeric_promotion",
+      "seconds": 8.080003317445517e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityAppTests.test_different_policy_returns_none_and_roundtrips",
+      "seconds": 0.38047470001038164,
+      "app_runs": 5
+    },
+    {
+      "test": "test_policy_identity.IdentityAppTests.test_v2_selection_roundtrip_warns_and_research_invalidates",
+      "seconds": 0.7223206000053324,
+      "app_runs": 9
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_additional_program_suffixes_do_not_share_numeric_evidence",
+      "seconds": 0.00032050005393102765,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_comparison_reports_lost_gold_and_unchanged_numeric_pairs",
+      "seconds": 0.043921599979512393,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_different_items_or_only_entity_and_number_abstain",
+      "seconds": 0.00011239998275414109,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_different_names_excluded_even_with_exact_numbers",
+      "seconds": 0.00011019996600225568,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_missing_one_name_or_conflicting_titles_abstain",
+      "seconds": 6.980000762268901e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_mock_contract_still_rejected",
+      "seconds": 0.0004973000031895936,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_multiple_names_are_uncertain",
+      "seconds": 4.780001472681761e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_quoted_names_explicit_suffix_and_no_alias_inference",
+      "seconds": 7.82000133767724e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_same_literal_name_and_whitespace",
+      "seconds": 0.00016820000018924475,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_same_name_does_not_make_unrelated_fact_evidence",
+      "seconds": 0.00011550000635907054,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_title_fallback_does_not_override_conflicting_excerpt",
+      "seconds": 0.00011000002268701792,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_unnamed_candidates_never_claim_policy_identity",
+      "seconds": 5.540001438930631e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_v1_v2_unchanged_and_v3_identity_is_not_in_candidate_id",
+      "seconds": 0.001234100025612861,
+      "app_runs": 0
+    }
+  ],
+  "python": "3.13.6 (tags/v3.13.6:4e66535, Aug  6 2025, 14:36:00) [MSC v.1944 64 bit (AMD64)]",
+  "command": [
+    "tests/run_offline.py",
+    "test_app_test_support",
+    "test_save_policy",
+    "test_evidence_candidates",
+    "test_draft_revisions",
+    "test_candidate_analysis",
+    "test_candidate_triage",
+    "test_policy_identity",
+    "--timings-json",
+    "tests/performance_related.json"
+  ]
+}

@@ -1,0 +1,22 @@
+# Local user data, usage ledgers and credentials
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+**/secrets.toml
+*.pem
+*.key
+/.venv/
+/backups/
+__pycache__/
+*.py[cod]
+
+/FETCH_ONCE.md
+/tests/test_tls_diagnostics.py
+/tests/test_tls_offline.py
+/tests/test_tls_probe.py

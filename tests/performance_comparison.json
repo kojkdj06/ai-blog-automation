@@ -1,0 +1,32 @@
+{
+  "original_methods": 314,
+  "assertion_ast_unchanged": true,
+  "protected_hashes_unchanged": true,
+  "wall_saved": 3.293540899997069,
+  "percent_saved": 8.525566441584509,
+  "modules": {
+    "test_save_policy": 4.150332500052173,
+    "test_manual_sources": 4.0938359999563545,
+    "test_evidence_candidates": 3.8840733999968506,
+    "test_v022": 3.8055985000682995,
+    "test_draft_revisions": 3.7238373000873253,
+    "test_document_state": 3.3164617000729777,
+    "test_candidate_triage": 2.130990700039547,
+    "test_candidate_analysis": 2.0240493001183495,
+    "test_v033c2": 1.9706894999253564,
+    "test_v02": 1.274531799950637,
+    "test_policy_identity": 1.1214605002314784,
+    "test_v031": 0.9012020001537167,
+    "test_v032a": 0.6089711000095122,
+    "test_v032b_config": 0.5540858999593183,
+    "test_app_test_support": 0.43628419999731705,
+    "test_tls_probe": 0.23840309993829578,
+    "test_fetch_once": 0.1883246999932453,
+    "test_v033b1": 0.07068459992296994,
+    "test_tls_diagnostics": 0.058309199986979365,
+    "test_offline_evaluation": 0.05427089985460043,
+    "test_tls_offline": 0.0070019999402575195,
+    "test_v033a": 0.004211900057271123,
+    "test_v021": 0.0003401999711059034
+  }
+}
