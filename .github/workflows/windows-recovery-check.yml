@@ -1,0 +1,71 @@
+name: Windows recovery check
+
+on:
+  push:
+    branches: [verify/recovery-windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-recovery-check
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/verify/recovery-windows'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      TAVILY_ENABLE_NETWORK: '0'
+      TAVILY_API_KEY: ''
+      TAVILY_LEDGER_PATH: ''
+    steps:
+      - name: Checkout fixed PR 4 code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 445190cc9d83d98e46c38ab7354fbd4fb9465b55
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.14'
+          architecture: x64
+      - name: Verify target and record runtime
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -ne '445190cc9d83d98e46c38ab7354fbd4fb9465b55') { throw 'Unexpected test commit' }
+          if (Test-Path data) { throw 'Unexpected work data directory' }
+          python --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output "Runner image: $env:ImageOS / $env:ImageVersion"
+      - name: Install pinned dependencies
+        id: deps
+        run: |
+          python -m pip install --no-cache-dir --only-binary=:all: -r requirements-migration.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check dependency compatibility
+        id: check
+        run: |
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Recovery module offline tests
+        id: recovery
+        run: |
+          python -B tests/run_offline.py test_recovery --timings-json "$env:RUNNER_TEMP/recovery-results.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Full offline regression tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.check.outcome == 'success' && steps.recovery.outcome == 'success' }}
+        run: |
+          python -B tests/run_offline.py --timings-json "$env:RUNNER_TEMP/full-results.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # No artifacts, caches, custom secrets, dispatch, PR events or automatic retries.
+      # concurrency limits simultaneous jobs; later pushes can still trigger new runs.
