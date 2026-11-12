@@ -1,9 +1,10 @@
 import copy
-import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from dataset_test_support import SYNTHETIC_POLICY_LF_SHA256, normalized_dataset_sha256
 
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, prepared_app
@@ -83,7 +84,7 @@ class TriageTests(unittest.TestCase):
 
     def test_fixed_dataset_numeric_pairs_and_separate_metrics(self):
         raw = DATASET.read_bytes()
-        self.assertEqual(hashlib.sha256(raw).hexdigest(), 'ffc15511b9d080cd046679a0cedeaecf66140a9ac3f576daed88d7394bca7c8a')
+        self.assertEqual(normalized_dataset_sha256(raw), SYNTHETIC_POLICY_LF_SHA256)
         with offline():
             old = evaluate_dataset(json.loads(raw), 'lexical_v3')
             new = evaluate_dataset(json.loads(raw), 'lexical_v4')
