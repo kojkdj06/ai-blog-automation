@@ -1,9 +1,10 @@
 import copy
-import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from dataset_test_support import SYNTHETIC_POLICY_LF_SHA256, normalized_dataset_sha256
 
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, prepared_app
@@ -92,7 +93,7 @@ class IdentityTests(unittest.TestCase):
 
     def test_comparison_reports_lost_gold_and_unchanged_numeric_pairs(self):
         data = json.loads(DATASET.read_text(encoding='utf-8'))
-        self.assertEqual(hashlib.sha256(DATASET.read_bytes()).hexdigest(), 'ffc15511b9d080cd046679a0cedeaecf66140a9ac3f576daed88d7394bca7c8a')
+        self.assertEqual(normalized_dataset_sha256(DATASET.read_bytes()), SYNTHETIC_POLICY_LF_SHA256)
         with offline():
             old = evaluate_dataset(data, 'lexical_v2')
             new = evaluate_dataset(data, 'lexical_v3')

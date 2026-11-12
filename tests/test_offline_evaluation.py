@@ -1,9 +1,10 @@
 import copy
-import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from dataset_test_support import SYNTHETIC_POLICY_LF_SHA256, normalized_dataset_sha256
 from unittest.mock import patch
 
 from evaluate_offline import (DATASET, DEFINITIONS, evaluate_dataset, main, markdown,
@@ -67,8 +68,8 @@ class EvaluationTests(unittest.TestCase):
         counts = Counter(c['type'] for c in self.dataset['cases'])
         self.assertEqual(len(counts), 10)
         self.assertTrue(all(v == 6 for v in counts.values()))
-        self.assertEqual(hashlib.sha256(self.raw).hexdigest(),
-                         'ffc15511b9d080cd046679a0cedeaecf66140a9ac3f576daed88d7394bca7c8a')
+        self.assertEqual(normalized_dataset_sha256(self.raw),
+                         SYNTHETIC_POLICY_LF_SHA256)
 
     def test_bad_gold_and_incomplete_numeric_annotation_fail(self):
         for key, value in [('gold_candidate_ids', ['unknown']), ('numeric_expectations', []), ('claim', '')]:
