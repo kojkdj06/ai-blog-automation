@@ -578,6 +578,8 @@ with review_section:
         st.info("현재 내용의 규칙 검증 실행 완료. 개별 검증 상태를 확인하세요.")
     for result in st.session_state.get("verification", []):
         label = "(보완필요) " if pending or result['status'] != 'verified' else ""
+        if result['claim'].lstrip().startswith('(보완필요)'):
+            label = ""
         st.write(label + result['claim'])
         st.caption("연습 규칙 결과: " + {"verified": "규칙 일치", "review_needed": "보완 필요", "insufficient": "근거 부족"}.get(result["status"], "확인 필요"))
         st.write(result["reason"])
