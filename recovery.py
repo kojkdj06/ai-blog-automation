@@ -64,6 +64,13 @@ class RecoveryLimitError(RecoveryError):
     """Snapshot exceeds the configured byte or JSON complexity budget."""
 
 
+class RecoveryDiscoveryLimit(RecoveryLimitError):
+    """Safe reason code, never candidate names/content."""
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__('Recovery discovery resource limit exceeded.')
+
+
 class _PathChangedError(OSError):
     """A checked directory/lock identity changed during an operation."""
 
@@ -88,6 +95,20 @@ class Snapshot:
     saved_at: str
     changed: bool = False
     cleanup_warning: bool = False
+
+
+@dataclass(frozen=True)
+class RecoveryCandidate:
+    work_id: str
+    title: str
+    saved_at: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class RecoveryDiscovery:
+    candidates: tuple[RecoveryCandidate, ...] = ()
+    rejected: int = 0
 
 
 def _uuid(value):
@@ -228,6 +249,24 @@ def _work_copy(work, limit=DEFAULT_MAX_BYTES):
         raise RecoveryError('Invalid recovery work document.') from None
 
 
+def _validate_max_bytes(max_bytes):
+    if type(max_bytes) is not int or max_bytes < 1:
+        raise RecoveryLimitError('max_bytes must be a positive integer.')
+
+
+def prepare_recovery_work(work, *, max_bytes=DEFAULT_MAX_BYTES):
+    """Return a detached work using the store's bounded allowlist policy.
+
+    Pure validation: no files, locks, clock or identity generation. The budget
+    bounds work content; save additionally budgets its timestamp/hash envelope
+    and pretty serialization (including Windows newline expansion).
+    Unknown root/metadata fields follow the existing store projection policy.
+    Existing RecoveryError subclasses propagate unchanged.
+    """
+    _validate_max_bytes(max_bytes)
+    return _work_copy(work, max_bytes)
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -345,8 +384,7 @@ class RecoveryStore:
         Default 16 MiB leaves room for about fifty before/after snapshots of a
         100 KiB draft plus metadata. It is configurable; history is never pruned.
         """
-        if type(max_bytes) is not int or max_bytes < 1:
-            raise RecoveryLimitError('max_bytes must be a positive integer.')
+        _validate_max_bytes(max_bytes)
         self.max_bytes = max_bytes
         project = Path(project_root) if project_root is not None else Path(__file__).parent
         self.root = project.absolute() / 'data' / 'private' / 'recovery'
@@ -422,7 +460,7 @@ class RecoveryStore:
         finally:
             guard.release()
 
-    def _read(self, path, work_id):
+    def _read(self, path, work_id, *, budget=None):
         _safe_path(path)
         try:
             flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
@@ -431,7 +469,14 @@ class RecoveryStore:
                 before = os.fstat(file.fileno())
                 if before.st_size > self.max_bytes:
                     raise RecoveryLimitError('Recovery file exceeds max_bytes; nothing was read.')
-                raw = _read_up_to(file, self.max_bytes)
+                if budget is not None and before.st_size > budget['remaining']:
+                    raise RecoveryDiscoveryLimit('bytes')
+                read_limit = min(self.max_bytes, budget['remaining']) if budget is not None else self.max_bytes
+                raw = _read_up_to(file, read_limit)
+                if budget is not None:
+                    budget['remaining'] -= len(raw)
+                    if budget['remaining'] < 0:
+                        raise RecoveryDiscoveryLimit('bytes')
                 if len(raw) > self.max_bytes:
                     raise RecoveryLimitError('Recovery file grew beyond max_bytes.')
                 after = os.fstat(file.fileno())
@@ -467,7 +512,62 @@ class RecoveryStore:
         except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
             raise RecoveryError('Invalid or unsupported recovery snapshot.') from None
 
-    def load(self, work_id):
+    def discover(self, *, max_entries=20000, max_candidates=2000, max_total_bytes=256 * 1024 * 1024):
+        """Inspect bounded directory entries; return validated summaries only.
+
+        Trusted local directory premise matches load/save. No JSON replacement
+        or deletion; load may create persistent lock files. No raw names/errors
+        are returned for rejected entries. Titles are clipped to 200 characters
+        for the listing; body/session/private metadata never enter the result.
+        This is an observation, not a reservation against future filesystem edits.
+        """
+        for limit in (max_entries, max_candidates, max_total_bytes):
+            if type(limit) is not int or limit < 1:
+                raise RecoveryLimitError('Discovery limits must be positive integers.')
+        budget = {'remaining': max_total_bytes}
+        try:
+            _safe_path(self.root / '00000000-0000-4000-8000-000000000000.json')
+            if not self.root.exists():
+                return RecoveryDiscovery()
+            signature = self._directories()
+            names = []
+            rejected = 0
+            with os.scandir(self.root) as entries:
+                for count, entry in enumerate(entries, 1):
+                    if count > max_entries:
+                        raise RecoveryDiscoveryLimit('entries')
+                    if not entry.name.endswith('.json'):
+                        continue
+                    try:
+                        work_id = _uuid(entry.name[:-5])
+                    except RecoveryError:
+                        continue
+                    if len(names) >= max_candidates:
+                        raise RecoveryDiscoveryLimit('candidates')
+                    names.append(work_id)
+            candidates = []
+            for work_id in sorted(names):
+                try:
+                    result = self.load(work_id, _budget=budget)
+                    if result is None:
+                        rejected += 1  # Removed during scan: not confirmed absent at startup.
+                        continue
+                    if len(result.saved_at) > 128:
+                        raise RecoveryError('Invalid listing timestamp.')
+                    candidates.append(RecoveryCandidate(work_id,
+                        result.work['v0.2'].get('draft_title', '')[:200],
+                        result.saved_at, result.sha256))
+                except RecoveryDiscoveryLimit:
+                    raise
+                except (RecoveryError, OSError):
+                    rejected += 1
+            if self._directories() != signature:
+                raise RecoveryError('Recovery directory changed during discovery.')
+            return RecoveryDiscovery(tuple(candidates), rejected)
+        except OSError:
+            raise RecoveryError('Recovery candidates could not be inspected.') from None
+
+    def load(self, work_id, *, _budget=None):
         """Read and validate only; never apply state or change approval/identities."""
         path = self.path_for(work_id)
         try:
@@ -475,7 +575,7 @@ class RecoveryStore:
             if not self.root.exists():
                 return None
             with self._locked(work_id) as (path, verify):
-                result = self._read(path, work_id)
+                result = self._read(path, work_id, budget=_budget)
                 verify()
                 return result
         except OSError:
@@ -490,7 +590,7 @@ class RecoveryStore:
         error. RecoverySaveUncertain means the caller MUST reload and resolve;
         it must not automatically retry using its previous token.
         """
-        data = _work_copy(work, self.max_bytes)
+        data = prepare_recovery_work(work, max_bytes=self.max_bytes)
         if expected_sha256 is not None and (type(expected_sha256) is not str or
                 re.fullmatch('[0-9a-f]{64}', expected_sha256) is None):
             raise RecoveryError('Invalid expected snapshot checksum.')
