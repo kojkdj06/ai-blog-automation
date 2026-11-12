@@ -123,6 +123,33 @@ class RevisionAppTests(unittest.TestCase):
     def history(self):
         return self.app.session_state['draft_revision_history']
 
+    def test_editor_guidance_and_distinct_edit_history_behaviors(self):
+        section = next(c for c in self.app.main.children.values()
+                       if c.type == 'flex_container' and any(
+                           h.value == '③ 원고 작성 및 편집' for h in c.get('header')))
+        self.assertIn(
+            "전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 ④ 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.",
+            [c.value for c in section.get('caption')])
+        self.choose_approve()
+        direct_draft = DRAFT.replace('100만원', '90만원')
+        self.app.text_area(key='draft').set_value(direct_draft).run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.app.session_state['draft'], direct_draft)
+        self.assertEqual(self.app.session_state.get('draft_revision_history', []), [])
+        self.assertFalse(self.app.session_state['approval'])
+        self.assertEqual(self.app.session_state['approved_version'], '')
+        self.assertIsNone(self.app.session_state['checked'])
+        self.assertIsNone(self.app.session_state['evidence_candidates'])
+        self.assertFalse(self.app.session_state['publication_ready'])
+
+        self.click('근거 후보 탐색')
+        self.edit('지원 금액은 기관에 확인해야 합니다.')
+        self.assertEqual(len(self.history()), 1)
+        self.assertEqual(self.history()[0]['before_draft'], direct_draft)
+        self.assertEqual(self.history()[0]['after_draft'], self.app.session_state['draft'])
+        validate_history(self.history())
+        self.assertFalse(self.app.session_state['publication_ready'])
+
     def test_warning_selected_excerpt_and_no_automatic_edit(self):
         self.choose_approve()
         self.assertTrue(any(w.value.startswith('문장 상태: 수치 불일치 의심') for w in self.app.warning))
