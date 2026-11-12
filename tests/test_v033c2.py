@@ -48,6 +48,43 @@ class UserInterfaceTests(unittest.TestCase):
         self.assertGreater(len([w for w in self.app.warning
                                 if '연습용 자료 — 실제 원문 아님' in w.value]), 1)
 
+    def test_revalidation_warning_prefix_preserves_claim_and_status(self):
+        self.search()
+        cases = [
+            ('온라인 신청 및 증빙서류 조건은 공식 신청 안내를 확인해야 합니다.', 'documents', 'review_needed', '보완 필요'),
+            ('(보완필요) 온라인 신청 및 증빙서류 조건은 공식 신청 안내를 확인해야 합니다.', 'documents', 'review_needed', '보완 필요'),
+            ('이 문장은 별도 검토 대상입니다.', 'uncovered', 'insufficient', '근거 부족'),
+            ('2026년 기본 지원 금액은 월 60만 원입니다.', 'amount', 'verified', '규칙 일치'),
+        ]
+        for draft, kind, status, caption in cases:
+            with self.subTest(draft=draft):
+                self.app.text_area(key='draft').set_value(draft).run()
+                self.click('원고 재검증')
+                result = next(r for r in self.app.session_state['verification']
+                              if r['error_type'] == kind)
+                self.assertEqual(result['claim'], draft)
+                self.assertEqual(result['status'], status)
+                expected = draft if status == 'verified' or draft.startswith('(보완필요)') else '(보완필요) ' + draft
+                self.assertIn(expected, [m.value for m in self.app.markdown])
+                self.assertFalse(any('(보완필요) (보완필요)' in m.value for m in self.app.markdown))
+                self.assertIn('연습 규칙 결과: ' + caption, [c.value for c in self.app.caption])
+                self.assertEqual(self.app.text_area(key='draft').value, draft)
+                self.assertFalse(self.app.session_state['publication_ready'])
+
+    def test_pending_revalidation_keeps_warning_without_duplicate_prefix(self):
+        self.search()
+        for prefix in ('', '(보완필요) '):
+            with self.subTest(prefix=prefix):
+                draft = prefix + '2026년 기본 지원 금액은 월 60만 원입니다.'
+                self.app.text_area(key='draft').set_value(draft).run()
+                self.click('원고 재검증')
+                self.app.text_input(key='topic').set_value('변경 주제 ' + prefix).run()
+                self.assertTrue(any(w.value.startswith('재검증 필요:') for w in self.app.warning))
+                self.assertIn('(보완필요) 2026년 기본 지원 금액은 월 60만 원입니다.',
+                              [m.value for m in self.app.markdown])
+                self.assertFalse(any('(보완필요) (보완필요)' in m.value for m in self.app.markdown))
+                self.assertEqual(self.app.text_area(key='draft').value, draft)
+
     def test_all_json_calls_are_inside_collapsed_expanders(self):
         tree = ast.parse(self.source)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
