@@ -469,6 +469,7 @@ with draft_section:
 
     st.text_input("원고 제목", key="draft_title")
     st.text_area("원고", key="draft", height=300)
+    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 ④ 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
     st.subheader('문장 수정 이력')
     history = st.session_state.get('draft_revision_history', [])
     if not history:
