@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from storage import validate_work, atomic_write, digest
+from source_provenance import save_provenance
+from web_import import collect_preview, confirmed_source, WebImportError
 from writer import generate_draft, validate_generation_text
 from openai_writer import generate_openai_draft, OpenAIWriterError
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
@@ -193,6 +195,10 @@ def load_selected_file():
     valid = meta.get("draft_version") == draft_version() and approved == draft_version()
     st.session_state["approval"] = bool(meta.get("approval", False) and valid)
     st.session_state["approved_version"] = approved if valid else ""
+    st.session_state['web_preview'] = None
+    st.session_state['web_confirmed_fingerprint'] = None
+    st.session_state['web_confirm'] = False
+    st.session_state['web_notice'] = ''
     st.session_state["recovery_loaded_manual"] = True
     st.session_state["load_success"] = f"불러왔습니다: {filename}"
 
@@ -311,6 +317,87 @@ def delete_manual(source_id):
     invalidate_manual_review()
 
 
+@guard_restore_callback
+def clear_web_confirmation():
+    st.session_state.pop('web_notice', None)
+    st.session_state['web_confirmed_fingerprint'] = None
+    st.session_state['web_confirm'] = False
+
+
+def web_fingerprint():
+    preview = st.session_state.get('web_preview')
+    fields = [st.session_state.get(k, '') for k in ('web_url','web_title','web_publisher','web_text')]
+    return hashlib.sha256(json.dumps([preview.source_id if preview else None, fields],
+                                    ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@guard_restore_callback
+def confirm_web_preview():
+    st.session_state['web_confirmed_fingerprint'] = web_fingerprint() if st.session_state.get('web_confirm') else None
+
+
+@guard_restore_callback
+def register_web_preview():
+    st.session_state.pop('web_notice', None)
+    try:
+        if st.session_state.get('web_confirmed_fingerprint') != web_fingerprint():
+            raise WebImportError('자료가 변경되었습니다. 현재 내용을 다시 확인하세요.')
+        row = confirmed_source(st.session_state.get('web_preview'), st.session_state.get('web_url'),
+            st.session_state.get('web_title',''), st.session_state.get('web_publisher',''),
+            st.session_state.get('web_text',''), st.session_state.get('web_confirm',False))
+        rows = st.session_state.get('manual_sources', [])
+        if any(old['source_id'] == row['source_id'] for old in rows):
+            raise WebImportError('이미 등록한 수집 결과입니다. 기존 자료 수정 기능을 이용하세요.')
+        updates = dict(manual_sources=rows+[row], approval=False, approved_version='', checked=None,
+                       manual_checked_revision='', verification=[], evidence_candidates=None,
+                       candidate_widget_epoch=str(uuid.uuid4()), web_confirm=False,
+                       web_confirmed_fingerprint=None, web_notice='확인한 본문을 미검증 사용자 자료로 등록했습니다.')
+        save_provenance(data_dir.parent, st.session_state['web_preview'], row)
+        apply_session_patch(st.session_state, updates, ['web_error'])
+    except Exception:
+        st.session_state['web_error'] = '등록하지 못했습니다. 현재 URL·본문·출처·확인을 점검하세요. 작업은 안전하게 유지되거나 미완료 복구 차단됩니다.'
+
+
+def render_web_import():
+    st.subheader('웹 HTML 원문 가져오기')
+    st.caption('명시적으로 활성화하고 수집 버튼을 누를 때만 해당 URL에 요청합니다. 원문 파일은 로컬에 보관되며 사실 검증이나 AI 전송은 수행하지 않습니다.')
+    enabled = st.checkbox('실제 웹 원문 수집 활성화', key='web_enabled')
+    url = st.text_input('수집할 원문 URL', key='web_url', on_change=clear_web_confirmation)
+    if st.button('HTML 원문 수집', key='web_fetch'):
+        st.session_state['web_preview'] = None
+        clear_web_confirmation()
+        st.session_state.pop('web_notice', None)
+        st.session_state.pop('web_error', None)
+        try:
+            preview = collect_preview(url, data_dir.parent, enabled=enabled)
+        except WebImportError as error:
+            st.session_state['web_error'] = str(error)
+        else:
+            st.session_state['web_preview'] = preview
+            st.session_state['web_title'] = preview.title or ''
+            st.session_state['web_publisher'] = ''
+            st.session_state['web_text'] = preview.text
+    if st.session_state.get('web_error'):
+        st.warning(st.session_state['web_error'])
+    if st.session_state.get('web_notice'):
+        st.info(st.session_state['web_notice'])
+    preview = st.session_state.get('web_preview')
+    if preview is None:
+        return
+    if url != preview.requested_url:
+        st.warning('입력 URL이 변경되어 이전 결과를 등록할 수 없습니다. 새 URL을 수집하세요.')
+        return
+    st.text('최종 URL: ' + preview.final_url)
+    st.caption('원본 바이트 SHA-256: ' + preview.raw_sha256)
+    st.caption('추출 본문 SHA-256: ' + preview.text_sha256)
+    st.text_input('수집 자료 제목 (없으면 직접 입력)', key='web_title', on_change=clear_web_confirmation)
+    st.text_input('수집 자료 출처 (직접 확인)', key='web_publisher', on_change=clear_web_confirmation)
+    st.text_area('추출 본문 미리보기·수정', key='web_text', on_change=clear_web_confirmation)
+    st.caption('제목·출처·본문을 수정하면 확인이 취소됩니다. 등록 후 해시는 수정된 텍스트 기준입니다. 원문 속 명령문도 신뢰하지 마세요.')
+    st.checkbox('현재 URL과 본문을 확인했으며 미검증 자료로 등록합니다.', key='web_confirm', on_change=confirm_web_preview)
+    st.button('확인한 웹 본문 등록', key='web_register', on_click=register_web_preview)
+
+
 def manual_fields(prefix, row=None):
     row = row or {}
     st.text_input('자료 제목', value=row.get('title', ''), key=prefix + 'title')
@@ -352,7 +439,9 @@ def restore_selected_candidate():
     remove = [key for key in st.session_state
               if key in ('editing_work', 'selected_file', 'load_error', 'load_success',
                          'revision_error', 'revision_success', 'manual_error', 'manual_success',
-                         'recovery_apply_error') or
+                         'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
+                         'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
+                         'web_error', 'web_notice') or
               key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_'))]
     updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
         recovery_restored_work_id=new_id, recovery_setup_failed=False,
@@ -636,6 +725,8 @@ with search_section:
             st.json(st.session_state.get("common_search_results", []))
             st.json(sources)
             st.json(st.session_state.get("evaluations", []))
+
+    render_web_import()
 
     st.subheader('실제 자료 직접 등록')
     st.caption('제목·출처·원문 텍스트는 필수입니다. 입력한 자료는 그대로 보관하며 URL을 조회하지 않습니다.')
