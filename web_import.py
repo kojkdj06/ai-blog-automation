@@ -46,7 +46,7 @@ def collect_preview(url, project_root, *, enabled=False):
         doc.to_dict()
         if (doc.access_status != 'fetched' or doc.method != 'real' or
                 doc.original_url != url or doc.source_id != source.source_id or
-                doc.content_type not in ('text/html', 'application/xhtml+xml') or not doc.storage_path):
+               doc.content_type.split(';', 1)[0].strip().lower() not in ('text/html', 'application/xhtml+xml') or not doc.storage_path):
             raise ValueError()
         validate_url(doc.final_url)
         raw = base64.b64decode(doc.content_base64, validate=True)
