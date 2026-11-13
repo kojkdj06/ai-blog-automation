@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from storage import validate_work, atomic_write, digest
-from writer import generate_draft
+from writer import generate_draft, validate_generation_text
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
 from tavily_provider import TavilyError
 from search_budget import BudgetError
@@ -731,8 +731,20 @@ with draft_section:
         st.session_state["draft"] = ""
 
     if st.button("예시 원고 생성"):
-        st.session_state["draft"] = generate_draft(topic, references, sources)
-        st.session_state["draft_title"] = topic
+        registered = st.session_state.get('manual_sources', [])
+        try:
+            validate_generation_text(topic, references)
+            if registered:
+                generated = generate_draft(topic, references, sources, manual_sources=registered)
+            else:
+                st.info('등록된 사용자 원문이 없어 기존 Mock 예시를 생성합니다. 참고 메모·URL은 수집하거나 검증하지 않습니다.')
+                generated = generate_draft(topic, references, sources)
+        except ValueError:
+            st.error('생성 입력을 확인하세요. 주제는 필수이며 500자, 참고 메모는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
+        else:
+            st.session_state["draft"] = generated
+            st.session_state["draft_title"] = topic
+            invalidate_manual_review()
 
     sync_version()
 
