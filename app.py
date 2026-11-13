@@ -12,6 +12,7 @@ import streamlit as st
 
 from storage import validate_work, atomic_write, digest
 from writer import generate_draft, validate_generation_text
+from openai_writer import generate_openai_draft, OpenAIWriterError
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
 from tavily_provider import TavilyError
 from search_budget import BudgetError
@@ -730,21 +731,33 @@ with draft_section:
     if "draft" not in st.session_state:
         st.session_state["draft"] = ""
 
-    if st.button("예시 원고 생성"):
+    generation_mode = st.selectbox('원고 생성 방식', ['Mock (기본)', 'OpenAI (실제 API)'], key='generation_mode')
+    ai_consent = False
+    if generation_mode == 'OpenAI (실제 API)':
+        st.warning('실제 OpenAI API에 주제·참고 메모·자료 ID/해시/제목·자료별 구절 최대 600자와 앞뒤 문맥 각 100자를 전송합니다. 원문 전체를 별도로 첨부하지 않습니다. 짧은 자료는 구절에 전체가 포함될 수 있습니다. API 사용량에 따른 비용이 발생할 수 있습니다.')
+        st.caption('요청 전체 UTF-8 JSON 64KiB, 응답 JSON 256KiB, 원고 64KiB 제한. 최대 출력 2,000토큰, 연결/읽기 타임아웃 30초, 자동 재시도 없음. 모델·키는 서버 환경변수로 설정합니다. AI 결과는 미검증 초안이며 게시할 수 없습니다.')
+        ai_consent = st.checkbox('외부 전송 범위와 과금 가능성을 확인했으며 이번 실제 생성을 요청합니다.', key='ai_generation_consent')
+    if st.button('실제 AI 원고 생성' if generation_mode == 'OpenAI (실제 API)' else "예시 원고 생성"):
         registered = st.session_state.get('manual_sources', [])
         try:
             validate_generation_text(topic, references)
-            if registered:
+            if generation_mode == 'OpenAI (실제 API)':
+                generated = generate_openai_draft(topic, references, registered, allow_network=ai_consent)
+            elif registered:
                 generated = generate_draft(topic, references, sources, manual_sources=registered)
             else:
                 st.info('등록된 사용자 원문이 없어 기존 Mock 예시를 생성합니다. 참고 메모·URL은 수집하거나 검증하지 않습니다.')
                 generated = generate_draft(topic, references, sources)
+        except OpenAIWriterError as error:
+            st.error(str(error))
         except ValueError:
             st.error('생성 입력을 확인하세요. 주제는 필수이며 500자, 참고 메모는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
         else:
             st.session_state["draft"] = generated
             st.session_state["draft_title"] = topic
             invalidate_manual_review()
+            if generation_mode == 'OpenAI (실제 API)':
+                st.info('AI가 작성한 미검증 초안입니다. 인용 ID를 원문과 대조하고 별도 검토하세요. 승인·검증은 초기화되며 게시 불가 상태를 유지합니다.')
 
     sync_version()
 
