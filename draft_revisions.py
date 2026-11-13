@@ -20,7 +20,7 @@ def sentence_review(sentence, selected_id=''):
     return dict(label=review['label'], reason=review['reason'], differences=review['differences'])
 
 
-def edit_sentence(draft, sentence, replacement, context, selected_id=''):
+def _checked_edit(draft, sentence, replacement, selected_id=''):
     if type(replacement) is not str or not replacement.strip():
         raise ValueError('수정할 문장을 입력하세요. 빈 문장으로 교체할 수 없습니다.')
     start, end, before = sentence['start'], sentence['end'], sentence['text']
@@ -34,6 +34,12 @@ def edit_sentence(draft, sentence, replacement, context, selected_id=''):
     if selected_id and selected_id not in {r['candidate_id'] for r in refs}:
         raise ValueError('선택한 근거 후보가 현재 문장에 없습니다.')
     after = draft[:start] + replacement + draft[end:]
+    return after, refs, identity
+
+
+def edit_sentence(draft, sentence, replacement, context, selected_id=''):
+    after, refs, identity = _checked_edit(draft, sentence, replacement, selected_id)
+    start, end, before = sentence['start'], sentence['end'], sentence['text']
     entry = dict(version=1, revision_id=str(uuid.uuid4()),
                  changed_at=datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),
                  before_draft=draft, after_draft=after,
@@ -81,8 +87,8 @@ def validate_history(history):
             ref_ids.add(ref['candidate_id'])
         sentence = dict(start=entry['start'], end=entry['end'], text=entry['before_sentence'],
                         sentence_id=entry['sentence_id'], candidates=[dict(r) for r in entry['candidate_refs']])
-        after, _ = edit_sentence(entry['before_draft'], sentence, entry['after_sentence'],
-                                 entry['context_revision'], entry['selected_candidate_id'])
+        after, _, _ = _checked_edit(entry['before_draft'], sentence, entry['after_sentence'],
+                                    entry['selected_candidate_id'])
         if (after != entry['after_draft'] or text_hash(entry['before_draft']) != entry['before_sha256']
                 or text_hash(after) != entry['after_sha256']):
             raise ValueError('원고 수정 이력의 원문·수정문 또는 SHA-256이 일치하지 않습니다.')

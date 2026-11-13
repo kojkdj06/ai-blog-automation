@@ -91,10 +91,15 @@ class StableTests(unittest.TestCase):
     def test_atomic_new_failure_cleanup_and_no_overwrite(self):
         self.root.joinpath('data').mkdir()
         self.app.text_input(key='topic').set_value('주제').run()
+        # Autosave is independent: failed manual creation must preserve the
+        # complete pre-existing file set, including recovery JSON/lock files.
+        before_files = {p.relative_to(self.root): p.read_bytes()
+                        for p in self.root.rglob('*') if p.is_file()}
         with patch('storage.os.rename',side_effect=PermissionError('simulated')):
             self.click('새 작업 저장')
         self.assertTrue(self.app.error)
-        self.assertEqual(list((self.root/'data').iterdir()),[])
+        self.assertEqual({p.relative_to(self.root): p.read_bytes()
+                          for p in self.root.rglob('*') if p.is_file()}, before_files)
         path=self.save(); before=path.read_bytes()
         data=json.loads(before)
         with self.assertRaises(FileExistsError): atomic_write(path,data,new=True)

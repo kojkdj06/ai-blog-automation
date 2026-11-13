@@ -1,7 +1,9 @@
+from dataclasses import replace
 import json
 import os
 import hashlib
 import uuid
+from functools import wraps
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,7 +24,24 @@ from policy_identity import candidate_gate
 from document_state import (search_results, new_book, for_work, validate_book, source_key,
                             attempt_mock, state_label, document_availability, evidence_status)
 
+from recovery import RecoveryStore, RecoveryError, RecoveryDiscoveryLimit
+from recovery_adapter import build_recovery_work
+from recovery_restore import (prepare_restored_state, apply_session_patch,
+                              restore_incomplete, recover_interrupted_patch)
+from recovery_context import (Contexts, activate, candidates_checked, can_save,
+                              save_succeeded, save_failed, inspection_failed, acknowledge_cleanup_warning, owns_only_candidate)
+
 data_dir = Path(__file__).resolve().parent / "data"
+
+
+def guard_restore_callback(callback):
+    """Old widget callbacks run before the script's pre-render recovery guard."""
+    @wraps(callback)
+    def guarded(*args, **kwargs):
+        if restore_incomplete(st.session_state):
+            st.stop()
+        return callback(*args, **kwargs)
+    return guarded
 
 
 def active_results():
@@ -127,6 +146,7 @@ def sync_version():
     st.session_state["observed_version"] = version
 
 
+@guard_restore_callback
 def approve_version():
     st.session_state["approved_version"] = draft_version() if st.session_state["approval"] else ""
 
@@ -137,6 +157,7 @@ def bind_work(path, data):
                                         data["블로그 주제"], data["참고자료"], digest(path))
 
 
+@guard_restore_callback
 def load_selected_file():
     filename = st.session_state.get("selected_file")
     if not filename:
@@ -171,6 +192,7 @@ def load_selected_file():
     valid = meta.get("draft_version") == draft_version() and approved == draft_version()
     st.session_state["approval"] = bool(meta.get("approval", False) and valid)
     st.session_state["approved_version"] = approved if valid else ""
+    st.session_state["recovery_loaded_manual"] = True
     st.session_state["load_success"] = f"불러왔습니다: {filename}"
 
 
@@ -184,6 +206,7 @@ def invalidate_manual_review():
     st.session_state['candidate_widget_epoch'] = str(uuid.uuid4())
 
 
+@guard_restore_callback
 def find_candidates():
     st.session_state['evidence_candidates'] = build_candidates(
         st.session_state.get('draft', ''), st.session_state.get('manual_sources', []),
@@ -194,6 +217,7 @@ def find_candidates():
     st.session_state['checked'] = None
 
 
+@guard_restore_callback
 def choose_candidate(widget_key, sentence_id, context):
     book = current_candidates()
     if book is None or book['context_revision'] != context:
@@ -205,6 +229,7 @@ def choose_candidate(widget_key, sentence_id, context):
     st.session_state['checked'] = None
 
 
+@guard_restore_callback
 def apply_sentence_edit(widget_key, sentence_id, context):
     book = current_candidates()
     if book is None or book['context_revision'] != context:
@@ -256,6 +281,7 @@ def render_sentence_revision(sentence, book):
                               args=(prefix, sentence['sentence_id'], book['context_revision']))
 
 
+@guard_restore_callback
 def submit_manual(prefix, source_id=None):
     rows = st.session_state.get("manual_sources", [])
     previous = next((r for r in rows if r['source_id'] == source_id), None)
@@ -277,6 +303,7 @@ def submit_manual(prefix, source_id=None):
     st.session_state['manual_success'] = "자료를 반영했습니다. 작업 저장 버튼으로 파일에 저장하세요."
 
 
+@guard_restore_callback
 def delete_manual(source_id):
     st.session_state['manual_sources'] = [r for r in st.session_state.get('manual_sources', [])
                                           if r['source_id'] != source_id]
@@ -292,10 +319,241 @@ def manual_fields(prefix, row=None):
     st.text_area('원문 텍스트', value=row.get('text', ''), key=prefix + 'text')
 
 
+@guard_restore_callback
+def restore_selected_candidate():
+    """Callback executes before widgets. All fallible preparation precedes commit."""
+    try:
+        discovery = st.session_state.get('recovery_discovery')
+        selected = st.session_state.get('recovery_candidate_selection')
+        candidate = next(c for c in discovery.candidates if c.work_id == selected)
+        store = RecoveryStore(data_dir.parent)
+        snapshot = store.load(candidate.work_id)
+        if snapshot is None or snapshot.sha256 != candidate.sha256:
+            raise RecoveryError('Candidate disappeared or changed.')
+        new_id = str(uuid.uuid4())
+        contexts = st.session_state.get('recovery_contexts', Contexts())
+        if (new_id == candidate.work_id or new_id == st.session_state.get('active_work_id') or
+                any(c.recovery_work_id == new_id for c in contexts.entries)):
+            raise RecoveryError('New work identity collision.')
+        created_at = datetime.now(ZoneInfo('Asia/Seoul')).isoformat()
+        prepared = prepare_restored_state(snapshot.work, new_work_id=new_id,
+                    created_at=created_at, max_bytes=store.max_bytes)
+        contexts = activate(contexts, recovery_work_id=new_id, created_at=created_at,
+                            source_key='new:' + new_id,
+                            has_content=any(prepared[k].strip() for k in ('topic','references','draft_title','draft')))
+        # A UUID alone is never proof of absence. No old candidate token is reused.
+        if store.load(new_id) is not None:
+            raise RecoveryError('New recovery identity already exists.')
+        contexts = candidates_checked(contexts, snapshot_sha256=None)
+    except Exception:
+        st.session_state['recovery_apply_error'] = '복구를 중단했습니다. 후보 변경·삭제 또는 검증 실패를 확인하세요. 기존 편집 내용은 유지됩니다.'
+        return
+    remove = [key for key in st.session_state
+              if key in ('editing_work', 'selected_file', 'load_error', 'load_success',
+                         'revision_error', 'revision_success', 'manual_error', 'manual_success',
+                         'recovery_apply_error') or
+              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_'))]
+    updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
+        recovery_restored_work_id=new_id, recovery_setup_failed=False,
+        candidate_widget_epoch=new_id, manual_form_epoch=new_id, recovery_candidate_choice='restored')
+    try:
+        apply_session_patch(st.session_state, updates, remove)
+    except Exception:
+        st.session_state['recovery_apply_error'] = (
+            '복구 원복 실패로 편집·저장·게시 판정을 차단했습니다.' if restore_incomplete(st.session_state)
+            else '복구 적용 실패로 기존 편집 상태를 유지했습니다.')
+
+
+def recovery_autosave_allowed():
+    if restore_incomplete(st.session_state) or st.session_state.get('recovery_discovery_refresh_failed', False):
+        return False
+    if st.session_state.get('recovery_discovery_clear', False):
+        return True
+    discovery = st.session_state.get('recovery_discovery')
+    if st.session_state.get('recovery_rechecked', False):
+        return owns_only_candidate(st.session_state.get('recovery_contexts', Contexts()),
+                                   st.session_state.get('active_work_id', ''), discovery)
+    # Only the explicitly restored NEW work bypasses the old-candidate gate.
+    restored = st.session_state.get('recovery_restored_work_id')
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    authorized = st.session_state.get('recovery_authorized_work_ids', ())
+    return bool((restored and restored == st.session_state.get('active_work_id') and
+                 contexts.active_id == restored) or
+                st.session_state.get('active_work_id') in authorized)
+
+
+@guard_restore_callback
+def refresh_recovery_candidates():
+    if 'recovery_discovery' in st.session_state:
+        st.session_state['recovery_rechecked'] = True
+    st.session_state['recovery_discovery_refresh_failed'] = True
+    st.session_state['recovery_discovery_clear'] = False
+    try:
+        result = RecoveryStore(data_dir.parent).discover()
+    except RecoveryDiscoveryLimit as error:
+        st.session_state['recovery_discovery_reason'] = error.reason
+        st.session_state['recovery_discovery'] = None
+        return
+    except Exception:
+        st.session_state['recovery_discovery_reason'] = 'unavailable'
+        st.session_state['recovery_discovery'] = None
+        return
+    st.session_state['recovery_discovery'] = result
+    st.session_state['recovery_discovery_refresh_failed'] = bool(result.rejected)
+    st.session_state.pop('recovery_discovery_reason', None)
+    selected = st.session_state.get('recovery_candidate_selection')
+    if selected not in {c.work_id for c in result.candidates}:
+        st.session_state.pop('recovery_candidate_selection', None)
+
+
+def render_recovery_candidates():
+    """One startup inspection per session. Selection never applies a snapshot.
+
+    Existing candidates block ordinary new-work autosave. An explicitly restored
+    work has its own newly checked UUID/context. Our later autosaves are not startup
+    candidates. The restore callback re-loads/checks the displayed candidate token.
+    """
+    if 'recovery_discovery' not in st.session_state:
+        refresh_recovery_candidates()
+    st.button('복구 후보 다시 확인', key='recovery_refresh', on_click=refresh_recovery_candidates)
+    discovery = st.session_state['recovery_discovery']
+    if discovery is None:
+        reason = {'entries': '전체 디렉터리 항목 한도 초과', 'candidates': 'UUID JSON 후보 처리 한도 초과',
+                  'bytes': '누적 읽기 용량 한도 초과'}.get(st.session_state.get('recovery_discovery_reason'), '탐색 또는 검증 오류')
+        st.warning('복구 후보 확인 실패: ' + reason + '. 자동 저장을 차단했습니다. 수동 저장은 사용할 수 있습니다.')
+        return
+    st.session_state['recovery_discovery_clear'] = not (discovery.candidates or discovery.rejected)
+    if discovery.rejected:
+        st.warning(f'검증할 수 없는 복구 파일 {discovery.rejected}개를 제외했습니다. 자동 저장은 차단됩니다.')
+    if not discovery.candidates:
+        return
+    with st.expander('복구 후보 확인', expanded=True):
+        summaries = {c.work_id: c for c in discovery.candidates}
+        selected = st.selectbox('복구 후보 선택', list(summaries), key='recovery_candidate_selection',
+            format_func=lambda key: summaries[key].title + ' | ' + summaries[key].saved_at + ' | ' + key)
+        st.button('선택한 후보를 새 미저장 작업으로 복구', key='recovery_apply',
+                  on_click=restore_selected_candidate)
+        if 'recovery_apply_error' in st.session_state:
+            st.warning(st.session_state['recovery_apply_error'])
+        if st.button('새 작업으로 계속', key='recovery_continue_new'):
+            st.session_state['recovery_candidate_choice'] = 'new'
+        else:
+            st.session_state.setdefault('recovery_candidate_choice', 'inspect')
+        st.caption('후보 선택만으로는 적용되지 않습니다. 복구 버튼은 승인·검증을 초기화한 새 작업을 만듭니다. 원본은 유지됩니다.')
+        if st.session_state['recovery_candidate_choice'] == 'restored':
+            st.info('새 미저장 작업으로 복구했습니다. 기존 수동 파일과 원본 복구본은 변경하지 않았습니다.')
+        elif st.session_state['recovery_candidate_choice'] == 'new':
+            st.info('새 작업 편집과 수동 저장을 계속할 수 있습니다. 기존 후보가 있어 자동 저장은 차단됩니다.')
+        else:
+            st.info('현재 작업의 UUID·저장 해시가 일치하는 자기 복구본입니다. 자동 저장을 계속합니다.'
+                    if owns_only_candidate(st.session_state.get('recovery_contexts', Contexts()),
+                                           st.session_state.get('active_work_id', ''), discovery)
+                    else '복구 후보를 확인 중입니다. 자동 저장은 차단됩니다.')
+
+
+def autosave_new_work():
+    """End-of-rerun autosave for session-created work only.
+
+    Recovery identities/tokens never authorize or alter manual-save bindings.
+    Manual loads stay excluded, even after editing; explicit restore creates a new work.
+    """
+    if not recovery_autosave_allowed():
+        return
+    if st.session_state.get('recovery_loaded_manual', False):
+        return
+    has_content = any(st.session_state.get(k, '').strip()
+                      for k in ('topic', 'references', 'draft_title', 'draft'))
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    # No filesystem access or UUID allocation on an initial empty screen.
+    if not has_content and contexts.active is None:
+        return
+    ensure_document_states()
+    source = 'new:' + st.session_state['active_work_id']
+    context = next((c for c in contexts.entries if c.source_key == source), None)
+    contexts = activate(contexts,
+                        recovery_work_id=context.recovery_work_id if context else str(uuid.uuid4()),
+                        created_at=context.created_at if context else datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),
+                        source_key=source, has_content=has_content)
+    st.session_state['recovery_contexts'] = contexts
+    if not has_content or contexts.active.phase not in ('pending', 'ready'):
+        return
+    store = RecoveryStore(data_dir.parent)
+    if contexts.active.phase == 'pending':
+        try:
+            candidate = store.load(contexts.active.recovery_work_id)
+            contexts = candidates_checked(contexts, snapshot_sha256=candidate.sha256 if candidate else None)
+        except Exception as error:
+            # Inspection failure cannot be treated as confirmed absence.
+            contexts = inspection_failed(contexts, error)
+        st.session_state['recovery_contexts'] = contexts
+    if not can_save(contexts):
+        return
+    try:
+        context = contexts.active
+        work = build_recovery_work(
+            topic=st.session_state.get('topic', ''), references=st.session_state.get('references', ''),
+            draft_title=st.session_state.get('draft_title', ''), draft=st.session_state.get('draft', ''),
+            recovery_work_id=context.recovery_work_id, created_at=context.created_at,
+            metadata=metadata(work_id=context.recovery_work_id), max_bytes=store.max_bytes)
+        result = store.save(work, expected_sha256=context.expected_sha256)
+        contexts = save_succeeded(contexts, result)
+        if st.session_state.get('recovery_rechecked', False):
+            discovery = st.session_state.get('recovery_discovery')
+            if discovery and len(discovery.candidates) == 1 and discovery.candidates[0].work_id == result.work['work_id']:
+                st.session_state['recovery_discovery'] = replace(discovery, candidates=(
+                    replace(discovery.candidates[0], sha256=result.sha256, saved_at=result.saved_at,
+                            title=result.work['v0.2'].get('draft_title', '')[:200]),))
+    except Exception as error:
+        # Autosave must never interrupt editing/manual saves or expose raw data.
+        contexts = save_failed(contexts, error if isinstance(error, RecoveryError)
+                               else RecoveryError('Autosave failed.'))
+    st.session_state['recovery_contexts'] = contexts
+
+
+@guard_restore_callback
+def confirm_cleanup_warning(work_id):
+    st.session_state['recovery_contexts'] = acknowledge_cleanup_warning(
+        st.session_state.get('recovery_contexts', Contexts()), work_id)
+
+
+def render_autosave_status():
+    if restore_incomplete(st.session_state):
+        return
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    context = contexts.active
+    if not recovery_autosave_allowed():
+        pass  # Discovery UI explains the block; notifications remain independent.
+    elif st.session_state.get('recovery_loaded_manual', False):
+        st.caption('자동 저장 제외: 불러온 기존 작업은 수동으로 저장하세요.')
+    elif context and context.phase == 'candidate':
+        st.warning('기존 복구 스냅샷이 있어 자동 저장을 차단했습니다. 기존 복구본은 유지됩니다.')
+    elif context and context.phase == 'paused':
+        messages = {
+            'conflict': '복구본 변경 또는 잠금 충돌', 'limit': '복구본 크기 제한 초과',
+            'save_uncertain': '저장 결과 확인 불가 — 이전 해시로 재시도하지 않습니다.',
+        }
+        st.warning('자동 저장 중지: ' + messages.get(context.last_error, '복구본 확인 또는 저장 오류')
+                   + ' 수동 저장은 계속 사용할 수 있습니다.')
+    elif context and can_save(contexts):
+        st.caption('신규 작업 복구용 자동 저장 완료 — 수동 저장과 별도로 관리됩니다.')
+    if (context and context.cleanup_warning_pending and
+            not st.session_state.get('recovery_loaded_manual', False) and
+            context.source_key == 'new:' + st.session_state.get('active_work_id', '')):
+        st.warning('성공으로 확인된 저장에서 발생한 잠금 정리 경고가 남아 있습니다. 확인할 때까지 유지됩니다.')
+        st.button('잠금 정리 경고 확인', key='cleanup_ack_' + context.recovery_work_id,
+                  on_click=confirm_cleanup_warning, args=(context.recovery_work_id,))
+
+
+# Must precede widgets, version syncing, manual-save controls and readiness checks.
+if not recover_interrupted_patch(st.session_state):
+    st.error('미완료 복구의 원복을 확인할 수 없어 편집·저장·게시 판정을 차단했습니다. 원본 파일은 유지됩니다. 새 세션에서 다시 시작하세요.')
+    st.stop()
+
 st.title("AI 블로그 자동화")
 st.caption("작업 입력 → 자료 검색·수집 → 원고 편집 → 검증·승인 순서로 진행하세요.")
 st.warning("Mock 자료 안내: 연습용 자료 — 실제 원문 아님. Mock 규칙 검증과 사용자 승인만으로는 게시할 수 없습니다.")
 sync_version()
+render_recovery_candidates()
 
 # Containers fix the visual order without changing save/load execution or widget state timing.
 input_section = st.container()
@@ -381,8 +639,10 @@ with search_section:
     st.subheader('실제 자료 직접 등록')
     st.caption('제목·출처·원문 텍스트는 필수입니다. 입력한 자료는 그대로 보관하며 URL을 조회하지 않습니다.')
     with st.form('manual_register', clear_on_submit=False):
-        manual_fields('manual_new_')
-        st.form_submit_button('자료 등록', on_click=submit_manual, args=('manual_new_',))
+        prefix = 'manual_new_' + (st.session_state['manual_form_epoch'] + '_'
+                                  if st.session_state.get('manual_form_epoch') else '')
+        manual_fields(prefix)
+        st.form_submit_button('자료 등록', on_click=submit_manual, args=(prefix,))
     if 'manual_error' in st.session_state:
         st.error(st.session_state.pop('manual_error'))
     if 'manual_success' in st.session_state:
@@ -400,12 +660,12 @@ with search_section:
             with st.expander('개발자용 사용자 자료 JSON · SHA-256', expanded=False):
                 st.json(row)
             with st.expander('자료 수정', expanded=False):
-                prefix = 'manual_edit_' + row['source_id'] + '_' + manual_revision([row]) + '_'
+                prefix = 'manual_edit_' + st.session_state.get('manual_form_epoch', '') + row['source_id'] + '_' + manual_revision([row]) + '_'
                 with st.form(prefix + 'form'):
                     manual_fields(prefix, row)
                     st.form_submit_button('자료 수정 반영', on_click=submit_manual,
                                           args=(prefix, row['source_id']))
-            st.button('자료 삭제', key='manual_delete_' + row['source_id'],
+            st.button('자료 삭제', key='manual_delete_' + st.session_state.get('manual_form_epoch', '') + row['source_id'],
                       on_click=delete_manual, args=(row['source_id'],))
 
 with input_section:
@@ -430,10 +690,17 @@ with input_section:
         except (OSError, ValueError) as error:
             st.error(f"저장하지 못했습니다: {error}")
         else:
+            # Transfer permission only after successful manual creation. Tokens
+            # remain in their old contexts; autosave allocates/checks a fresh UUID.
+            if recovery_autosave_allowed() and not st.session_state.get('recovery_loaded_manual', False):
+                authorized = tuple(st.session_state.get('recovery_authorized_work_ids', ()))
+                st.session_state['recovery_authorized_work_ids'] = authorized + (st.session_state['active_work_id'], data['work_id'])
+                st.session_state['recovery_rechecked'] = False
             st.session_state["active_work_id"] = data["work_id"]
             st.session_state["document_states"] = data["v0.2"]["document_states"]
             bind_work(file_path, data)
             st.session_state["selected_file"] = filename
+            st.session_state["recovery_loaded_manual"] = False
             st.success(f"저장되었습니다: {filename}")
 
     try:
@@ -446,7 +713,9 @@ with input_section:
         st.error("저장된 파일 목록을 읽을 수 없습니다.")
 
     if filenames:
-        st.selectbox("불러오거나 저장할 작업 선택", filenames, key="selected_file")
+        st.selectbox("불러오거나 저장할 작업 선택", filenames, key="selected_file",
+                     index=None if st.session_state.get("recovery_restored_work_id") == st.session_state.get("active_work_id")
+                     and not st.session_state.get("editing_work") else 0)
         st.button("불러오기", on_click=load_selected_file)
     else:
         st.info("저장된 JSON 파일이 없습니다.")
@@ -630,3 +899,15 @@ with input_section:
                 st.error(f"원고를 저장하지 못했습니다: {error}")
             else:
                 st.success(f"원고가 저장되었습니다: {selected_file}")
+
+# Run after all edit/review/manual-save mutations for a consistent work bundle.
+# Unexpected setup failures also latch off retries without interrupting editing.
+if not st.session_state.get('recovery_setup_failed', False):
+    try:
+        autosave_new_work()
+    except Exception:
+        st.session_state['recovery_setup_failed'] = True
+if st.session_state.get('recovery_setup_failed', False):
+    st.warning('자동 저장 초기화 오류로 자동 저장을 중지했습니다. 수동 저장은 계속 사용할 수 있습니다.')
+else:
+    render_autosave_status()
