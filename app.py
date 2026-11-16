@@ -1,3 +1,4 @@
+from semantic_session import render as render_semantic_review, reset as reset_semantic_review, restore_keys as semantic_restore_keys
 from dataclasses import replace
 import json
 import os
@@ -199,6 +200,7 @@ def load_selected_file():
     st.session_state['web_confirmed_fingerprint'] = None
     st.session_state['web_confirm'] = False
     st.session_state['web_notice'] = ''
+    reset_semantic_review(st.session_state)
     st.session_state["recovery_loaded_manual"] = True
     st.session_state["load_success"] = f"불러왔습니다: {filename}"
 
@@ -442,7 +444,8 @@ def restore_selected_candidate():
                          'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
                          'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
                          'web_error', 'web_notice') or
-              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_'))]
+              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_')) or
+               key in semantic_restore_keys(st.session_state)]
     updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
         recovery_restored_work_id=new_id, recovery_setup_failed=False,
         candidate_widget_epoch=new_id, manual_form_epoch=new_id, recovery_candidate_choice='restored')
@@ -952,6 +955,7 @@ with review_section:
                              on_change=choose_candidate,
                              args=(widget_key, sentence['sentence_id'], candidates['context_revision']))
         st.caption('선택은 검토용 연결입니다. 작업 저장 버튼으로 파일에 저장하세요. 실제 사실 검증은 미완료이며 게시할 수 없습니다.')
+    st.subheader("Mock 규칙 재검증 — 실제 원문 검증 아님")
     if st.button("원고 재검증"):
         st.session_state["verification"] = validate(st.session_state["draft"], sources)
         st.session_state["checked"] = snapshot()
@@ -979,6 +983,9 @@ with review_section:
     st.write("사용자 승인 (현재 원고 버전): " + ("승인됨" if readiness["user_approval_current"] else "미승인"))
     st.warning("근거 재검토: 필요 — 실제 원문 사실 검증은 미완료입니다.")
     st.info("게시 가능 여부: 불가 — 실제 근거 검증 완료 기능은 아직 구현하지 않았습니다.")
+
+with review_section:
+    render_semantic_review(st.session_state, data_dir.parent)
 
 with input_section:
     selected_file = st.session_state.get("selected_file") if filenames else None
