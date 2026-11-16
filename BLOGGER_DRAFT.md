@@ -1,6 +1,7 @@
 # Blogger MVP 1단계: 초안 전송 계약
 
-독립 모듈이며 앱 UI, OAuth 로그인·갱신, 작업 JSON, 자동 저장·복구와 아직 연결하지 않는다.
+1단계의 독립 전송 모듈이다. 후속 OAuth 및 화면 연결은 [BLOGGER_OAUTH.md](BLOGGER_OAUTH.md),
+[BLOGGER_UI.md](BLOGGER_UI.md)를 참조한다. 작업 JSON·자동 저장·복구에 전송 상태를 저장하지 않는다.
 기존 `publication_ready=False`, Mock/4A/4B 검토, 사용자 승인 정책은 변경하지 않는다.
 사람의 원고 확인은 사실 검증 완료를 뜻하지 않으며 AI 판단은 전송 승인이 아니다.
 

@@ -1,6 +1,7 @@
 # Blogger MVP 2단계: Windows 로컬 OAuth·블로그 목록
 
-이번 구현은 UI나 초안 전송에 연결하지 않은 인증·읽기 전용 모듈이다.
+이 문서는 2단계의 인증·읽기 전용 모듈 계약이다. 후속 화면 연결은
+[BLOGGER_UI.md](BLOGGER_UI.md)를 참조하며, 이 모듈 자체는 초안을 생성하지 않는다.
 실제 Google 로그인, Blogger 조회·초안 생성은 개발 중 실행하지 않았다.
 기존 `BloggerDraftClient`, 4A·4B·Streamlit·저장·복구·게시 차단 계약은 변경하지 않는다.
 

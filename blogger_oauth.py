@@ -80,6 +80,11 @@ def _client_config(value):
                               auth_uri=AUTH_URI, token_uri=TOKEN_URI)}
 
 
+def prepare_client_config(value):
+    """Public pure projection for explicit local-file loading; never authenticate."""
+    return _client_config(value)
+
+
 def _new_flow(config):
     InstalledAppFlow, *_ = _libraries()
     class TimedFlow(InstalledAppFlow):

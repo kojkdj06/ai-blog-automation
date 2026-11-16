@@ -1,4 +1,5 @@
 from semantic_session import render as render_semantic_review, reset as reset_semantic_review, restore_keys as semantic_restore_keys
+from blogger_ui import render as render_blogger, reset_work as reset_blogger_work
 from dataclasses import replace
 import json
 import os
@@ -201,6 +202,7 @@ def load_selected_file():
     st.session_state['web_confirm'] = False
     st.session_state['web_notice'] = ''
     reset_semantic_review(st.session_state)
+    reset_blogger_work(st.session_state)
     st.session_state["recovery_loaded_manual"] = True
     st.session_state["load_success"] = f"불러왔습니다: {filename}"
 
@@ -449,6 +451,9 @@ def restore_selected_candidate():
     updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
         recovery_restored_work_id=new_id, recovery_setup_failed=False,
         candidate_widget_epoch=new_id, manual_form_epoch=new_id, recovery_candidate_choice='restored')
+    # Revoke outside the journal: failed/interrupted rollback must not revive consent.
+    # Keep OAuth handle and the same draft client's duplicate-attempt guards.
+    reset_blogger_work(st.session_state)
     try:
         apply_session_patch(st.session_state, updates, remove)
     except Exception:
@@ -1022,6 +1027,8 @@ with input_section:
                 st.error(f"원고를 저장하지 못했습니다: {error}")
             else:
                 st.success(f"원고가 저장되었습니다: {selected_file}")
+
+render_blogger(st.session_state, data_dir.parent)
 
 # Run after all edit/review/manual-save mutations for a consistent work bundle.
 # Unexpected setup failures also latch off retries without interrupting editing.
