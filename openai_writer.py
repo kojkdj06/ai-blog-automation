@@ -6,6 +6,7 @@ import socket
 from urllib import request, error
 
 from writer import build_generation_input
+from openai_transport import post_response, OpenAITransportError
 
 DEFAULT_MODEL = 'gpt-6-luna'
 MAX_REQUEST_BYTES = 64 * 1024
@@ -46,17 +47,10 @@ def prepare_request(topic, references, manual_sources, model):
 
 
 def _post(body, key):
-    class NoRedirect(request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-    req = request.Request('https://api.openai.com/v1/responses', data=body,
-                          headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'},
-                          method='POST')
-    with request.build_opener(NoRedirect).open(req, timeout=TIMEOUT_SECONDS) as response:
-        raw = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise OpenAIWriterError('AI 응답 크기 제한을 초과했습니다.')
-    return raw
+    try:
+        return post_response(body, key, max_response_bytes=MAX_RESPONSE_BYTES, timeout=TIMEOUT_SECONDS)
+    except OpenAITransportError:
+        raise OpenAIWriterError('AI 응답 크기 제한을 초과했습니다.') from None
 
 
 def _draft(raw):
