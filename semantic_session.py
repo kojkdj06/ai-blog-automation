@@ -224,6 +224,7 @@ def render(state,root):
                   disabled=state.get('semantic_consent_revision')!=preview['request_revision'] or state.get('semantic_attempt') is not None)
     if state.get('semantic_attempt'):
         st.info('실행 상태: '+state['semantic_attempt']['phase']+' — 자동 재실행하지 않습니다.')
+        st.warning('이전 요청은 실패·중단(결과 불확실)했더라도 이미 과금되었을 수 있습니다. 성공한 요청도 다시 보내면 추가 과금될 수 있습니다. 새 요청은 별도 전송입니다.')
         st.button('새 요청 준비 (새 동의 필요)',key='semantic_retry_'+epoch,on_click=callback,args=('retry',))
     result=state.get('semantic_result')
     if result:

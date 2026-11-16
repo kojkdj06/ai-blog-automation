@@ -118,6 +118,47 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn('semantic_preview',self.state)
         ss.synchronize(self.state);self.assertNotIn('semantic_review',self.state)
 
+    def test_uncertain_retry_consumes_old_consent_without_auto_post(self):
+        self.consent()
+        self.state['semantic_attempt']={'phase':'uncertain'}
+        with patch('openai_review.post_response') as post:
+            ss.action(self.state,self.root,'execute')
+            ss.action(self.state,self.root,'retry')
+            self.assertNotIn('semantic_consent_revision',self.state)
+            ss.action(self.state,self.root,'execute')
+            ss.action(self.state,self.root,'preview')
+            ss.action(self.state,self.root,'execute')
+            post.assert_not_called()
+
+    def test_failed_attempt_survives_mode_selection_and_context_changes(self):
+        self.consent();self.state['semantic_attempt']={'phase':'failed'}
+        e=self.state['semantic_epoch']
+        with patch('openai_review.post_response') as post:
+            for key,value in [('semantic_mode_'+e,'외부 전송 꺼짐 (기본)'),
+                              ('semantic_mode_'+e,'OpenAI 실제 외부 전송'),
+                              ('semantic_radius_'+e,400)]:
+                self.state[key]=value;ss.action(self.state,self.root,'changed')
+                ss.action(self.state,self.root,'execute')
+            sid=next(iter(self.state['semantic_review']['sentences']))['sentence_id']
+            self.state['semantic_candidates_'+e+'_'+sid]=[]
+            ss.action(self.state,self.root,'changed');ss.action(self.state,self.root,'execute')
+            post.assert_not_called()
+        self.assertEqual(self.state['semantic_attempt']['phase'],'failed')
+
+    def test_preflight_provenance_or_revision_failure_preserves_editor_no_post(self):
+        for failure in ('provenance','revision'):
+            self.consent()
+            before={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
+            with patch('openai_review.post_response') as post:
+                if failure=='provenance':
+                    with patch('openai_review.check_web_provenance',return_value={'status':'error'}):
+                        ss.action(self.state,self.root,'execute')
+                else:
+                    self.state['semantic_radius_'+self.state['semantic_epoch']]=400
+                    ss.action(self.state,self.root,'execute')
+                post.assert_not_called()
+            self.assertEqual(before,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
+
     def test_provenance_error_cannot_be_disabled_by_ui(self):
         with patch('openai_review.check_web_provenance',return_value={'status':'error'}),patch('openai_review.post_response') as post:
             ss.action(self.state,self.root,'preview')
