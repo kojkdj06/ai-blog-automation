@@ -217,6 +217,23 @@ class SemanticTests(unittest.TestCase):
         for raw in bad:
             with self.subTest(raw_length=len(raw)),self.assertRaises(sr.SemanticReviewError):sr.parse_response(raw,self.prepared)
 
+    def test_invalid_utf8_direct_call_uses_fixed_safe_error(self):
+        import traceback
+        before=deepcopy((self.prepared,self.review,self.rows))
+        for raw in (b'\xff',b'\xe3\x81',b'FAKE-PRIVATE-RESPONSE\xff'):
+            with self.subTest(raw_length=len(raw)):
+                with self.assertRaises(sr.SemanticReviewError) as caught:
+                    sr.parse_response(raw,self.prepared)
+                error=caught.exception
+                self.assertIs(type(error),sr.SemanticReviewError)
+                self.assertEqual(str(error),'AI 의미 대조 응답 처리에 실패했습니다.')
+                self.assertIsNone(error.__cause__)
+                self.assertTrue(error.__suppress_context__)
+                displayed=''.join(traceback.format_exception(type(error),error,error.__traceback__))
+                self.assertNotIn('UnicodeDecodeError',displayed)
+                self.assertNotIn('FAKE-PRIVATE-RESPONSE',displayed)
+        self.assertEqual((self.prepared,self.review,self.rows),before)
+
     def test_memory_result_revalidation_rejects_flags_and_new_request(self):
         result=sr.parse_response(envelope(response_data(self.prepared)),self.prepared)
         for updates in ({'publication_ready':True},{'human_review_required':False},{'status':'verified'}):

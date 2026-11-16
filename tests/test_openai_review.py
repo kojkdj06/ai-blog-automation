@@ -86,6 +86,24 @@ class ReviewAPITests(unittest.TestCase):
                 self.assertEqual(post.call_count,1)
                 self.assertEqual((self.review,self.rows,self.selection),before)
 
+    def test_invalid_utf8_via_run_review_is_safe_single_call_and_preserves_inputs(self):
+        import traceback
+        before=deepcopy((self.review,self.rows,self.selection))
+        for raw in (b'\xff',b'\xe3\x81',b'FAKE-PRIVATE-RESPONSE\xff'):
+            with self.subTest(raw_length=len(raw)),patch('openai_review.post_response',return_value=raw) as post:
+                with self.assertRaises(SemanticReviewError) as caught:self.run_review()
+                error=caught.exception
+                self.assertIs(type(error),SemanticReviewError)
+                self.assertEqual(str(error),'AI 의미 대조 응답 처리에 실패했습니다.')
+                self.assertIsNone(error.__cause__)
+                self.assertTrue(error.__suppress_context__)
+                displayed=''.join(traceback.format_exception(type(error),error,error.__traceback__))
+                self.assertNotIn('UnicodeDecodeError',displayed)
+                self.assertNotIn('FAKE-PRIVATE-RESPONSE',displayed)
+                self.assertNotIn(ENV['OPENAI_API_KEY'],displayed)
+                self.assertEqual(post.call_count,1)
+                self.assertEqual((self.review,self.rows,self.selection),before)
+
     def test_input_changed_during_call_discards_response(self):
         def transport(body,key):
             self.rows[0]['publisher']='다른 가상 기관'
