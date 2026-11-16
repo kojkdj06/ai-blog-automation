@@ -117,3 +117,46 @@ class RecordTests(unittest.TestCase):
     def test_pure_module_no_environment_or_clock_or_network(self):
         with patch('uuid.uuid4',side_effect=AssertionError('no UUID generation')),patch.dict('os.environ',{},clear=True):
             self.assertEqual(self.create(),self.record)
+
+    def test_valid_history_missing_current_candidate_is_unconfirmed_not_corruption(self):
+        current=deepcopy(self.review);current['sentences'][0]['candidates']=[]
+        with patch.object(rec,'review_claims',return_value=current):
+            r=rec.evaluate_currentness(self.record,DRAFT,self.sources)
+        self.assertEqual(r['reference_status'],'historical_unconfirmed')
+        self.assertFalse(r['publication_ready'])
+        damaged=deepcopy(self.record);damaged['record_sha256']='0'*64
+        with self.assertRaises(rec.SemanticRecordError):rec.evaluate_currentness(damaged,DRAFT,self.sources)
+
+    def test_unsupported_historical_versions_are_distinct(self):
+        for field,value in [('version',2),('prompt_sha256','0'*64),('schema_sha256','0'*64)]:
+            r=deepcopy(self.record);r[field]=value;self.rehash(r)
+            with self.assertRaises(rec.UnsupportedSemanticRecordError):rec.validate_record(r)
+        with patch.object(rec,'INSTRUCTIONS','future prompt'):
+            with self.assertRaises(rec.UnsupportedSemanticRecordError):rec.validate_record(self.record)
+        with patch.object(rec,'response_schema',return_value={'future':True}):
+            with self.assertRaises(rec.UnsupportedSemanticRecordError):rec.validate_record(self.record)
+
+    def test_invalid_public_inputs_are_fixed_errors_without_internal_details(self):
+        calls=[lambda:rec.evaluate_currentness(self.record,None,self.sources),
+               lambda:rec.evaluate_currentness(self.record,DRAFT,{}),
+               lambda:rec.validate_records([]),lambda:rec.append_record(None,[]),
+               lambda:rec.record_sha256({'x':object()}),lambda:self.create(created_at='999999-99-99'),
+               lambda:self.create(confirmed_at=[])]
+        for call in calls:
+            with self.assertRaises(rec.SemanticRecordError) as error:call()
+            self.assertNotIn(DRAFT,str(error.exception))
+            self.assertNotIsInstance(error.exception,(TypeError,AttributeError,KeyError))
+
+    def test_rehashed_wrong_types_and_citations_still_error_not_unconfirmed(self):
+        for change in ('claims','quote','date','extra'):
+            r=deepcopy(self.record)
+            if change=='claims':r['claims'][0]['candidates']=False
+            if change=='quote':r['ai_result']['assessments'][0]['citations'][0]['end']=True
+            if change=='date':r['created_at']='2026-02-30T00:00:00+09:00'
+            if change=='extra':r['consent']=True
+            self.rehash(r)
+            with self.assertRaises(rec.SemanticRecordError):rec.evaluate_currentness(r,DRAFT,self.sources)
+
+    def test_huge_and_non_json_inputs_preserve_error_family(self):
+        for value in ({'x':'가'*(128*1024+1)}, {'x':float('nan')}, {'x':b'private'}, {'x':'\ud800'}):
+            with self.assertRaises(rec.SemanticRecordError):rec.record_sha256(value)

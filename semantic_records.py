@@ -8,6 +8,7 @@ from datetime import datetime
 import hashlib
 import json
 import uuid
+from functools import wraps
 
 from claim_review import review_claims
 from manual_sources import revision, text_hash, validate_sources
@@ -17,6 +18,8 @@ from semantic_review import (ALGORITHM, INSTRUCTIONS, response_schema, build_req
 MAX_RECORD_BYTES = 128 * 1024
 MAX_BUNDLE_BYTES = 384 * 1024
 MAX_RECORDS = 3
+V1_PROMPT_SHA256 = "b89029109dcbd28209c6484d22511f9784f8f6301a63dc4c2d8e7b803f43736a"
+V1_SCHEMA_SHA256 = "eb9f80e4fd421a8ce4963a520d6d752b5f0a475641426bdbd3a31ee491072fad"
 FIELDS = {'version','record_id','created_at','origin_work_id','model','review_algorithm',
           'semantic_algorithm','prompt_sha256','schema_sha256','input_binding','claims',
           'source_pairs','ai_result','confirmed_at','record_sha256','draft_title'}
@@ -28,6 +31,20 @@ class SemanticRecordError(ValueError):
 
 class SemanticRecordLimitError(SemanticRecordError):
     pass
+
+
+class UnsupportedSemanticRecordError(SemanticRecordError):
+    """Unsupported historical format or validator version; never auto-migrate."""
+
+
+def _safe_input(function):
+    @wraps(function)
+    def safe(*args,**kwargs):
+        try:return function(*args,**kwargs)
+        except SemanticRecordError:raise
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
+            raise SemanticRecordError('기록 입력의 구조·자료형·값이 올바르지 않습니다.') from None
+    return safe
 
 
 def _encode(value,limit):
@@ -65,6 +82,7 @@ def _encode(value,limit):
 def _hash(value):return hashlib.sha256(_encode(value,MAX_RECORD_BYTES)).hexdigest()
 
 
+@_safe_input
 def record_sha256(record):
     """Canonical JSON SHA-256 excluding only record_sha256; no normalization of text."""
     if type(record) is not dict:raise SemanticRecordError('기록 구조가 올바르지 않습니다.')
@@ -139,11 +157,12 @@ def _prepared(record):
     return dict(input=data,body=_encode({'model':record['model']},MAX_RECORD_BYTES),local_results=[],request_revision=record['record_sha256'])
 
 
+@_safe_input
 def validate_record(record):
     """Internal historical validation, not currentness or AI provenance authentication."""
     _encode(record,MAX_RECORD_BYTES)
     _keys(record,FIELDS)
-    if type(record['version']) is not int or record['version']!=1:raise SemanticRecordError('지원하지 않는 기록 버전입니다.')
+    if type(record['version']) is not int or record['version']!=1:raise UnsupportedSemanticRecordError('지원하지 않는 기록 버전입니다.')
     try:
         if type(record['record_id']) is not str or str(uuid.UUID(record['record_id']))!=record['record_id']:raise ValueError()
     except ValueError:raise SemanticRecordError('기록 UUID가 올바르지 않습니다.') from None
@@ -156,8 +175,9 @@ def validate_record(record):
         raise SemanticRecordError('원래 작업 식별자가 올바르지 않습니다.')
     if (type(record['model']) is not str or not 1<=len(record['model'])<=100 or
             record['semantic_algorithm']!=ALGORITHM or record['review_algorithm']!='claim_review_v1' or
-            record['prompt_sha256']!=text_hash(INSTRUCTIONS) or record['schema_sha256']!=_hash(response_schema())):
-        raise SemanticRecordError('지원하지 않는 기록 알고리즘·프롬프트·스키마입니다.')
+            record['prompt_sha256']!=V1_PROMPT_SHA256 or record['schema_sha256']!=V1_SCHEMA_SHA256 or
+            text_hash(INSTRUCTIONS)!=V1_PROMPT_SHA256 or _hash(response_schema())!=V1_SCHEMA_SHA256):
+        raise UnsupportedSemanticRecordError('지원하지 않는 기록 알고리즘·프롬프트·스키마입니다.')
     if not _hex(record['record_sha256']) or record_sha256(record)!=record['record_sha256']:
         raise SemanticRecordError('기록 내용 해시가 일치하지 않습니다.')
     try:
@@ -171,6 +191,7 @@ def validate_record(record):
     return deepcopy(record)
 
 
+@_safe_input
 def create_record(result,review,draft,sources,title='',*,selections,model,record_id,created_at,
                   origin_work_id,confirmed_at,confirmed_revision,context_radius=120,provenance=None):
     """Caller explicitly archives a human-confirmed result; no time/ID generation.
@@ -202,12 +223,14 @@ def create_record(result,review,draft,sources,title='',*,selections,model,record
         raise SemanticRecordError('검증된 결과와 당시 입력으로 기록을 생성할 수 없습니다.') from None
 
 
+@_safe_input
 def validate_records(bundle=None):
     """Absent optional field in legacy JSON means an empty bundle, never a rewrite."""
     if bundle is None:return {'version':1,'records':[]}
     _encode(bundle,MAX_BUNDLE_BYTES);_keys(bundle,{'version','records'})
-    if type(bundle['version']) is not int or bundle['version']!=1 or type(bundle['records']) is not list:
-        raise SemanticRecordError('기록 묶음 버전·구조가 올바르지 않습니다.')
+    if type(bundle['version']) is not int or bundle['version']!=1:
+        raise UnsupportedSemanticRecordError('지원하지 않는 기록 묶음 버전입니다.')
+    if type(bundle['records']) is not list:raise SemanticRecordError('기록 묶음 구조가 올바르지 않습니다.')
     if len(bundle['records'])>MAX_RECORDS:raise SemanticRecordLimitError('작업당 기록 3개 제한을 초과했습니다.')
     seen=set()
     for r in bundle['records']:
@@ -217,6 +240,7 @@ def validate_records(bundle=None):
     return deepcopy(bundle)
 
 
+@_safe_input
 def append_record(bundle,record):
     """Never delete/replace/truncate existing records, including duplicate IDs."""
     existing=validate_records(bundle);new=validate_record(record)
@@ -224,9 +248,13 @@ def append_record(bundle,record):
     return validate_records(existing)
 
 
+@_safe_input
 def evaluate_currentness(record,draft,sources,title=''):
     record=validate_record(record)
+    def unconfirmed():
+        return dict(status='historical',input_match=False,reference_status='historical_unconfirmed',human_review_required=True,publication_ready=False)
     try:
+        if type(draft) is not str or type(title) is not str:raise SemanticRecordError('현재 원고·제목은 문자열이어야 합니다.')
         validate_sources(sources)
         current=dict(draft_sha256=text_hash(draft),title_sha256=text_hash(title),sources_revision=revision(sources))
         binding=record['input_binding'];matches=all(current[k]==binding[k] for k in current)
@@ -234,7 +262,7 @@ def evaluate_currentness(record,draft,sources,title=''):
             review=review_claims(draft,sources,title)
             if review['context_revision']!=binding['context_revision']:matches=False
             for claim in record['claims']:
-                if draft[claim['start']:claim['end']]!=claim['text']:raise SemanticRecordError('현재 원고와 기록 문장이 일치하지 않습니다.')
+                if draft[claim['start']:claim['end']]!=claim['text']:return unconfirmed()
                 sentence=next((s for s in review['sentences'] if s['sentence_id']==claim['sentence_id']),None)
                 for c in claim['candidates']:
                     candidate=next((r['candidate'] for r in sentence['candidates'] if r['candidate']['candidate_id']==c['candidate_id']),None) if sentence else None
@@ -244,7 +272,7 @@ def evaluate_currentness(record,draft,sources,title=''):
                             source['title']!=c['source_title'] or candidate['classification']['status']!=c['classification'] or
                             w['end']!=min(len(source['text']),e['end']+w['radius']) or candidate['start']!=e['start'] or candidate['end']!=e['end'] or
                             source['text'][w['start']:w['end']]!=w['text']):
-                        raise SemanticRecordError('현재 자료와 기록 근거 연결이 일치하지 않습니다.')
+                        return unconfirmed()
         return dict(status='historical',input_match=matches,reference_status='current_registration_match' if matches else 'historical_unconfirmed',
                     human_review_required=True,publication_ready=False)
     except SemanticRecordError:raise
