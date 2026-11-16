@@ -101,6 +101,60 @@ class ClaimReviewTests(unittest.TestCase):
         result=cr.review_claims('가상햇살사업 지원 금액은 100만원입니다.',rows,'가상햇살사업 안내')
         self.assertEqual(result['sentences'][0]['source_conflicts'],[])
 
+    def assert_context_review_only(self, result):
+        self.assertEqual(result['status'], 'needs_review')
+        self.assertIs(result['publication_ready'], False)
+        sentence = result['sentences'][0]
+        self.assertEqual(sentence['status'], 'needs_review')
+        self.assertEqual(sentence['label'], '추가 확인 필요')
+        self.assertNotIn('selected_source_id', sentence)
+        for conflict in sentence['source_conflicts']:
+            self.assertEqual(conflict['numeric_review']['status'], 'suspected_mismatch')
+        return sentence
+
+    def test_business_names_only_in_context_can_produce_suspicion_not_confirmed_conflict(self):
+        # Characterize a known false alarm: bare amount seeds omit distinct names.
+        rows = [source('가상햇살사업 안내\n지원 금액은 100만원입니다.', '가상햇살사업 안내'),
+                source('가상바다사업 안내\n지원 금액은 80만원입니다.', '가상바다사업 안내')]
+        sentence = self.assert_context_review_only(cr.review_claims(self.draft, rows))
+        self.assertTrue(sentence['source_conflicts'])
+        for candidate in sentence['candidates']:
+            self.assertNotIn('사업', candidate['candidate']['excerpt'])
+            self.assertIn('사업', candidate['contexts'][-1]['text'])
+        # The existing comparator abstains when the distinct names are present.
+        wider = [c['contexts'][-1]['text'] for c in sentence['candidates']]
+        self.assertEqual(cr.assess_numbers(*wider)['status'], 'needs_review')
+
+    def test_same_business_different_period_target_or_condition_remains_unconfirmed(self):
+        for left, right in [('2025년 안내', '2026년 안내'),
+                            ('청년 대상 안내', '고령자 대상 안내'),
+                            ('기본 조건 안내', '추가 조건 안내')]:
+            with self.subTest(context=(left, right)):
+                rows = [source('가상햇살사업 '+left+'\n지원 금액은 100만원입니다.'),
+                        source('가상햇살사업 '+right+'\n지원 금액은 80만원입니다.')]
+                sentence = self.assert_context_review_only(cr.review_claims(self.draft, rows))
+                # Seed-only difference is not a finding that the scopes are equal.
+                self.assertTrue(sentence['source_conflicts'])
+                self.assertTrue(any(left in c['contexts'][-1]['text'] for c in sentence['candidates']))
+                self.assertTrue(any(right in c['contexts'][-1]['text'] for c in sentence['candidates']))
+
+    def test_equal_amount_across_different_businesses_does_not_establish_agreement(self):
+        rows = [source('가상햇살사업 안내\n'+self.draft, '가상햇살사업 안내'),
+                source('가상바다사업 안내\n'+self.draft, '가상바다사업 안내')]
+        sentence = self.assert_context_review_only(cr.review_claims(self.draft, rows))
+        self.assertEqual(len(sentence['candidates']), 2)
+        self.assertEqual(sentence['source_conflicts'], [])
+        self.assertTrue(all(c['numeric_review']['status']=='needs_review' for c in sentence['candidates']))
+
+    def test_conditional_seed_can_defer_numeric_difference_without_clearing_review(self):
+        rows = [source('조건에 따라 지원 금액은 100만원입니다.'),
+                source('조건에 따라 지원 금액은 80만원입니다.')]
+        sentence = self.assert_context_review_only(cr.review_claims(self.draft, rows))
+        self.assertEqual(len(sentence['candidates']), 2)
+        # Current numeric rules abstain; an empty conflict list is NOT no-conflict proof.
+        self.assertEqual(sentence['source_conflicts'], [])
+        self.assertTrue(all(c['numeric_review']['status']=='needs_review' for c in sentence['candidates']))
+
     def test_deterministic_detached_input_and_result(self):
         before=deepcopy(self.sources)
         a=cr.review_claims(self.draft,self.sources)
