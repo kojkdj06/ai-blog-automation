@@ -660,12 +660,12 @@ draft_section = st.container()
 review_section = st.container()
 
 with input_section:
-    st.header("① 작업 입력 및 저장·불러오기")
+    st.header("1. 작업 입력 및 저장·불러오기")
     topic = st.text_input("블로그 주제", key="topic")
     references = st.text_area("참고자료", key="references")
 
 with search_section:
-    st.header("② 자료 검색 및 원문 수집")
+    st.header("2. 자료 검색 및 원문 수집")
     scenario = st.selectbox("Mock 검색 시나리오", SCENARIOS)
     mode = st.selectbox("검색 공급자", ["mock", "real", "tavily"], format_func=lambda value: {"mock":"Mock (기본)", "real":"실제 검색 (미연결)", "tavily":"Tavily (실제 호출 기본 차단)"}[value])
     if mode == "tavily":
@@ -826,7 +826,7 @@ with input_section:
         st.success(st.session_state.pop("load_success"))
 
 with draft_section:
-    st.header("③ 원고 작성 및 편집")
+    st.header("3. 원고 작성 및 편집")
     if "draft" not in st.session_state:
         st.session_state["draft"] = ""
 
@@ -862,7 +862,7 @@ with draft_section:
 
     st.text_input("원고 제목", key="draft_title")
     st.text_area("원고", key="draft", height=300)
-    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 ④ 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
+    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
     st.subheader('문장 수정 이력')
     history = st.session_state.get('draft_revision_history', [])
     if not history:
@@ -880,7 +880,7 @@ with draft_section:
             st.text(entry['after_draft'])
 
 with review_section:
-    st.header("④ 검증·승인 및 게시 준비 상태")
+    st.header("4. 검증·승인 및 게시 준비 상태")
     st.subheader('문장별 근거 후보 확인')
     if 'revision_error' in st.session_state:
         st.error(st.session_state.pop('revision_error'))

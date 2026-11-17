@@ -140,6 +140,34 @@ class BloggerUITests(unittest.TestCase):
         self.assertFalse(self.item('checkbox','blogger_human_').value)
         self.assertEqual(self.post.calls,[])
 
+    def test_changed_preview_notice_renders_without_restoring_approval(self):
+        # Execute inside a real Streamlit callback: AppTest's tester-facing
+        # session view intentionally lacks the proxy's pop()/callback semantics.
+        source=app_source(self.root)+'''
+def changed_preview_for_test():
+    import blogger_ui
+    token=st.session_state['blogger_binding']
+    st.session_state['draft']='편집된 가상 원고'
+    blogger_ui.action(st.session_state, data_dir.parent, 'review', token)
+st.button('가상 이전 확인 콜백', key='test_changed_preview', on_click=changed_preview_for_test)
+'''
+        self.app=AppTest.from_string(source)
+        for key,value in dict(topic='가상 주제',draft_title='가상 제목',draft='가상 원고',
+                              manual_sources=[self.source]).items():
+            self.app.session_state[key]=value
+        self.app.run()
+        self.connect(); self.select(); self.approve()
+        before=self.editor()
+        before['draft']='편집된 가상 원고'
+        before['approved_version']=''  # Existing editor-change invalidation policy.
+        self.click('test_changed_preview')
+        self.assertTrue(any(e.value==ui.CONTENT_CHANGED for e in self.app.error))
+        self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.assertFalse(self.item('checkbox','blogger_human_').value)
+        self.assertFalse(self.item('checkbox','blogger_transfer_').value)
+        self.assertEqual(self.editor(),before)
+        self.assertEqual(self.post.calls,[])
+
     def test_blog_change_disconnect_and_reconnect_revoke_selection_keep_client(self):
         self.blogs.result=catalog([dict(id='12345',name='첫 블로그',url='https://example.invalid/'),
                                   dict(id='99999',name='다른 블로그',url='https://other.invalid/')])
@@ -281,7 +309,77 @@ class BloggerGuardTests(unittest.TestCase):
 
     def bind(self):
         draft,self.binding=ui.current_request(self.state)
-        self.state.update(blogger_binding=self.binding,blogger_reviewed=self.binding,blogger_approved=self.binding)
+        self.state.update(blogger_binding=self.binding,blogger_preview_sha256=draft.request_sha256,
+                          blogger_reviewed=self.binding,blogger_approved=self.binding)
+
+    def test_confirmed_editor_change_review_and_approve_show_reconfirmation(self):
+        for name in ('review','approve'):
+            with self.subTest(name=name):
+                self.bind()
+                self.state['draft'] += ' 변경'
+                before=deepcopy({k:self.state[k] for k in ('draft','draft_title','manual_sources')})
+                ui.action(self.state,self.root,name,self.binding)
+                self.assertEqual(self.state['blogger_error'],ui.CONTENT_CHANGED)
+                self.assertNotIn('blogger_reviewed',self.state)
+                self.assertNotIn('blogger_approved',self.state)
+                self.assertEqual({k:self.state[k] for k in before},before)
+                self.assertEqual(self.post.calls,[])
+
+    def test_confirmed_selected_source_change_requires_reconfirmation(self):
+        source=make_source('자료','기관',url='https://source.invalid',text='가상 원문')
+        self.state['manual_sources']=[source]
+        ui.synchronize(self.state)
+        for name in ('review','approve'):
+            with self.subTest(name=name):
+                self.state['blogger_sources_'+self.state['blogger_epoch']]=[]
+                self.bind()
+                self.state['blogger_sources_'+self.state['blogger_epoch']]=[source['source_id']]
+                ui.action(self.state,self.root,name,self.binding)
+                self.assertEqual(self.state['blogger_error'],ui.CONTENT_CHANGED)
+                self.assertNotIn('blogger_approved',self.state)
+                self.assertEqual(self.post.calls,[])
+
+    def test_unknown_token_or_inconsistent_binding_keeps_generic_protection(self):
+        for name in ('review','approve'):
+            for change in ('token','binding','missing_hash','invalid_hash'):
+                with self.subTest(name=name,change=change):
+                    self.bind()
+                    token=self.binding
+                    if change=='token': token='0'*64
+                    elif change=='binding': self.state['blogger_binding']='0'*64
+                    elif change=='missing_hash': self.state.pop('blogger_preview_sha256')
+                    else: self.state['blogger_preview_sha256']='invalid'
+                    self.state['blogger_binding']='0'*64 if change in ('missing_hash','invalid_hash') else self.state['blogger_binding']
+                    ui.action(self.state,self.root,name,token)
+                    self.assertIn('작업을 실행하지 못했습니다',self.state['blogger_error'])
+                    self.assertEqual(self.post.calls,[])
+
+    def test_binding_only_change_does_not_claim_content_changed(self):
+        # Catalog/session binding changes alone do not prove changed request bytes.
+        self.state['references']='바뀐 참고 메모'
+        ui.synchronize(self.state)
+        self.state['blogger_binding']=self.binding
+        ui.action(self.state,self.root,'review',self.binding)
+        self.assertIn('작업을 실행하지 못했습니다',self.state['blogger_error'])
+        self.assertEqual(self.post.calls,[])
+
+    def test_request_exception_is_not_hidden_by_content_change_notice(self):
+        for error in (BloggerOAuthError(),ValueError('synthetic')):
+            with self.subTest(error=type(error).__name__):
+                self.bind()
+                with patch.object(ui,'current_request',side_effect=error):
+                    ui.action(self.state,self.root,'review',self.binding)
+                self.assertNotEqual(self.state['blogger_error'],ui.CONTENT_CHANGED)
+                self.assertEqual(self.post.calls,[])
+
+    def test_send_mismatch_still_uses_original_protection(self):
+        self.state['blogger_sources_'+self.state['blogger_epoch']]=[]
+        self.bind()
+        self.state['blogger_binding']='0'*64
+        ui.action(self.state,self.root,'send',self.binding)
+        self.assertIn('작업을 실행하지 못했습니다',self.state['blogger_error'])
+        self.assertNotIn('blogger_approved',self.state)
+        self.assertEqual(self.post.calls,[])
 
     def test_stale_callback_before_render_never_calls_and_A_B_A_never_revives_grants(self):
         self.state['draft']='새 내용'

@@ -15,6 +15,7 @@ from evidence_candidates import context_revision
 from recovery_restore import restore_incomplete
 
 MAX_CONFIG_BYTES = 64 * 1024
+CONTENT_CHANGED = '전송 내용이 변경되었습니다. 내용을 다시 확인하고 승인해 주세요.'
 
 
 class BloggerRuntime:
@@ -54,6 +55,7 @@ def reset_work(state):
     _clear_grants(state)  # Revoke first, before any fallible/incomplete transition.
     state['blogger_epoch'] = str(uuid.uuid4())
     state.pop('blogger_binding', None)
+    state.pop('blogger_preview_sha256', None)
     state.pop('blogger_identity', None)
     state.pop('blogger_work_id', None)
     state.pop('blogger_error', None)
@@ -148,17 +150,33 @@ def current_request(state):
     return draft, binding
 
 
+def _preview_content_changed(token, previous_binding, previous_sha256, draft):
+    # A stale callback alone is not proof of changed content. Require a known
+    # preview token and a valid recorded request hash, then compare actual bytes.
+    return (type(token) is str and token == previous_binding
+            and len(token) == 64 and all(c in '0123456789abcdef' for c in token)
+            and type(previous_sha256) is str and len(previous_sha256) == 64
+            and all(c in '0123456789abcdef' for c in previous_sha256)
+            and previous_sha256 != draft.request_sha256)
+
+
 def action(state, root, name, token=None):
     import streamlit as st
     if restore_incomplete(state):
         st.stop()
         return
     try:
+        previous_binding = state.get('blogger_binding')
+        previous_sha256 = state.get('blogger_preview_sha256')
         same = synchronize(state)
         runtime = _runtime(state)
         if runtime.last_attempt and runtime.last_attempt['phase'] == 'in_flight':
             runtime.last_attempt['phase'], runtime.uncertain = 'uncertain', True
         if name in ('review','approve','send') and not same:
+            if name in ('review','approve'):
+                draft, _ = current_request(state)
+                if _preview_content_changed(token, previous_binding, previous_sha256, draft):
+                    state['blogger_error'] = CONTENT_CHANGED
             return
         state.pop('blogger_error', None)
         if name == 'path':
@@ -202,6 +220,10 @@ def action(state, root, name, token=None):
         draft, binding = current_request(state)
         if token != binding or state.get('blogger_binding') != binding:
             _clear_grants(state)
+            if (name in ('review','approve') and
+                    _preview_content_changed(token, previous_binding, previous_sha256, draft)):
+                state['blogger_error'] = CONTENT_CHANGED
+                return
             raise BloggerDraftError()
         if name == 'review':
             state['blogger_reviewed'] = binding if state.get('blogger_human_' + state['blogger_grant_epoch']) else None
@@ -246,7 +268,7 @@ def render(state, root):
     import streamlit as st
     if restore_incomplete(state):
         return
-    st.header('⑤ Blogger 비공개 초안 임시저장')
+    st.header('5. Blogger 비공개 초안 임시저장')
     st.warning('공개 게시 기능이 아닙니다. AI·Mock 검토는 사실 검증 완료가 아니며 핵심 사실·수치·날짜를 직접 확인해야 합니다.')
     st.caption('기존 사용자 승인·게시 가능 상태와 별개의 전송입니다. Blogger 서버로 보내기 전 내용 전체를 확인하세요.')
     st.warning('연결·승인·시도 기록은 이 세션에만 있습니다. 세션 재시작·다중 탭에서는 같은 초안이 중복 생성될 수 있으므로 Blogger에서 먼저 확인하세요.')
@@ -292,7 +314,7 @@ def render(state, root):
         state[source_key] = [i for i in state[source_key] if i in links]
     st.multiselect('초안에 첨부할 등록 출처 링크', list(links), key=source_key,
                    format_func=lambda i:links[i]['title'], on_change=callback, args=('sources',))
-    st.caption('④의 선택 근거에 해당하는 등록 자료를 초기 선택으로 사용합니다. 이 목록은 기존 근거 선택을 변경하지 않습니다. URL이 없는 자료·Mock 요약은 첨부하지 않습니다.')
+    st.caption('4.의 선택 근거에 해당하는 등록 자료를 초기 선택으로 사용합니다. 이 목록은 기존 근거 선택을 변경하지 않습니다. URL이 없는 자료·Mock 요약은 첨부하지 않습니다.')
     try:
         draft, binding = current_request(state)
     except (BloggerDraftError, BloggerOAuthError):
@@ -304,6 +326,7 @@ def render(state, root):
         if state.get('blogger_binding') != binding:
             _clear_grants(state)
             state['blogger_binding'] = binding
+        state['blogger_preview_sha256'] = draft.request_sha256
         blog = runtime.connection.selected_blog(runtime.selection)
         st.subheader('최종 전송 미리보기 — 아래 내용만 Blogger로 전송')
         st.text('대상: ' + blog.name + ' / ID: ' + blog.blog_id + ' / URL: ' + blog.url)
