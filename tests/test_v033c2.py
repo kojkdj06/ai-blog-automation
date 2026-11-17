@@ -28,10 +28,11 @@ class UserInterfaceTests(unittest.TestCase):
         self.app.text_input(key='topic').set_value('연습 주제').run()
         self.click('Mock 검색 실행')
 
-    def test_four_sections_and_save_controls_in_first_section(self):
+    def test_five_sections_and_save_controls_in_first_section(self):
         self.assertEqual([h.value for h in self.app.header], [
             '① 작업 입력 및 저장·불러오기', '② 자료 검색 및 원문 수집',
-            '③ 원고 작성 및 편집', '④ 검증·승인 및 게시 준비 상태'])
+            '③ 원고 작성 및 편집', '④ 검증·승인 및 게시 준비 상태',
+            '⑤ Blogger 비공개 초안 임시저장'])
         sections = [c for c in self.app.main.children.values() if c.type == 'flex_container']
         # Streamlit containers contain all save controls before the search section.
         first = next(c for c in sections if any(
