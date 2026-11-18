@@ -38,6 +38,10 @@ from recovery_context import (Contexts, activate, candidates_checked, can_save,
                               save_succeeded, save_failed, inspection_failed, acknowledge_cleanup_warning, owns_only_candidate)
 
 data_dir = Path(__file__).resolve().parent / "data"
+AI_GENERATION_SESSION_KEYS = (
+    'ai_generation_source_ids', 'ai_generation_consent', 'ai_generation_selection_revision',
+    'ai_generation_consent_revision', 'ai_generation_review_needed',
+)
 
 
 def guard_restore_callback(callback):
@@ -202,6 +206,8 @@ def load_selected_file():
     st.session_state['web_confirmed_fingerprint'] = None
     st.session_state['web_confirm'] = False
     st.session_state['web_notice'] = ''
+    for key in AI_GENERATION_SESSION_KEYS:
+        st.session_state.pop(key, None)
     reset_semantic_review(st.session_state)
     reset_blogger_work(st.session_state)
     st.session_state["recovery_loaded_manual"] = True
@@ -216,6 +222,30 @@ def invalidate_manual_review():
     st.session_state["verification"] = []
     st.session_state['evidence_candidates'] = None
     st.session_state['candidate_widget_epoch'] = str(uuid.uuid4())
+
+
+def invalidate_generation_selection():
+    invalidate_manual_review()
+    reset_semantic_review(st.session_state)
+    reset_blogger_work(st.session_state)
+    st.session_state['ai_generation_consent'] = False
+    st.session_state.pop('ai_generation_consent_revision', None)
+    if st.session_state.get('draft', '').strip():
+        st.session_state['ai_generation_review_needed'] = True
+
+
+@guard_restore_callback
+def record_generation_consent(displayed_revision):
+    if st.session_state.get('ai_generation_consent') and displayed_revision:
+        st.session_state['ai_generation_consent_revision'] = displayed_revision
+    else:
+        st.session_state.pop('ai_generation_consent_revision', None)
+
+
+def selected_generation_sources():
+    registered = {row['source_id']: row for row in st.session_state.get('manual_sources', [])}
+    return [registered[source_id] for source_id in st.session_state.get('ai_generation_source_ids', [])
+            if source_id in registered]
 
 
 @guard_restore_callback
@@ -468,7 +498,7 @@ def restore_selected_candidate():
                          'revision_error', 'revision_success', 'manual_error', 'manual_success',
                          'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
                          'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
-                         'web_error', 'web_notice') or
+                         'web_error', 'web_notice') or key in AI_GENERATION_SESSION_KEYS or
               key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_')) or
                key in semantic_restore_keys(st.session_state)]
     updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
@@ -859,16 +889,41 @@ with draft_section:
 
     generation_mode = st.selectbox('원고 생성 방식', ['Mock (기본)', 'OpenAI (실제 API)'], key='generation_mode')
     ai_consent = False
+    registered = st.session_state.get('manual_sources', [])
     if generation_mode == 'OpenAI (실제 API)':
+        registered_by_id = {row['source_id']: row for row in registered}
+        selected_ids = st.session_state.get('ai_generation_source_ids', [])
+        current_ids = [source_id for source_id in selected_ids if source_id in registered_by_id]
+        if current_ids != selected_ids:
+            st.session_state['ai_generation_source_ids'] = current_ids
+
+        def generation_source_label(source_id):
+            row = registered_by_id[source_id]
+            return f"{row['title']} · 출처 {row['publisher']} · 발행일 {row['published_at'] or '미입력'} · ID {source_id}"
+
+        st.multiselect('AI 원고 생성에 사용할 등록 자료', list(registered_by_id),
+                       format_func=generation_source_label, key='ai_generation_source_ids')
+        selection_revision = manual_revision(selected_generation_sources())
+        if selection_revision != st.session_state.get('ai_generation_selection_revision', ''):
+            invalidate_generation_selection()
+        st.session_state['ai_generation_selection_revision'] = selection_revision
+        st.caption('등록 자료에서 최대 8건을 선택하세요. 검색 요약과 Mock 검색 결과는 선택할 수 없습니다.')
         st.warning('실제 OpenAI API에 주제·참고 메모·자료 ID/해시/제목·자료별 구절 최대 600자와 앞뒤 문맥 각 100자를 전송합니다. 원문 전체를 별도로 첨부하지 않습니다. 짧은 자료는 구절에 전체가 포함될 수 있습니다. API 사용량에 따른 비용이 발생할 수 있습니다.')
         st.caption('요청 전체 UTF-8 JSON 64KiB, 응답 JSON 256KiB, 원고 64KiB 제한. 최대 출력 2,000토큰, 연결/읽기 타임아웃 30초, 자동 재시도 없음. 모델·키는 서버 환경변수로 설정합니다. AI 결과는 미검증 초안이며 게시할 수 없습니다.')
-        ai_consent = st.checkbox('외부 전송 범위와 과금 가능성을 확인했으며 이번 실제 생성을 요청합니다.', key='ai_generation_consent')
+        ai_consent = st.checkbox('외부 전송 범위와 과금 가능성을 확인했으며 이번 실제 생성을 요청합니다.',
+                                 key='ai_generation_consent', on_change=record_generation_consent,
+                                 args=(selection_revision,))
     if st.button('실제 AI 원고 생성' if generation_mode == 'OpenAI (실제 API)' else "예시 원고 생성"):
-        registered = st.session_state.get('manual_sources', [])
         try:
             validate_generation_text(topic, references)
             if generation_mode == 'OpenAI (실제 API)':
-                generated = generate_openai_draft(topic, references, registered, allow_network=ai_consent)
+                selected_sources = selected_generation_sources()
+                if not selected_sources:
+                    raise OpenAIWriterError('실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.')
+                if (not ai_consent or
+                        st.session_state.get('ai_generation_consent_revision') != manual_revision(selected_sources)):
+                    raise OpenAIWriterError('현재 선택 자료의 외부 전송에 동의한 뒤 다시 생성하세요.')
+                generated = generate_openai_draft(topic, references, selected_sources, allow_network=True)
             elif registered:
                 generated = generate_draft(topic, references, sources, manual_sources=registered)
             else:
@@ -882,10 +937,14 @@ with draft_section:
             st.session_state["draft"] = generated
             st.session_state["draft_title"] = topic
             invalidate_manual_review()
+            st.session_state.pop('ai_generation_review_needed', None)
             if generation_mode == 'OpenAI (실제 API)':
                 st.info('AI가 작성한 미검증 초안입니다. 인용 ID를 원문과 대조하고 별도 검토하세요. 승인·검증은 초기화되며 게시 불가 상태를 유지합니다.')
 
     sync_version()
+
+    if st.session_state.get('ai_generation_review_needed') and st.session_state['draft'].strip():
+        st.warning('현재 원고는 이전 자료를 바탕으로 작성됐을 수 있습니다. 새로 생성하거나 문장별 근거를 다시 확인하세요.')
 
     st.text_input("원고 제목", key="draft_title")
     st.text_area("원고", key="draft", height=300)
