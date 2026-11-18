@@ -4,12 +4,13 @@ from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source
 from document_fetcher import FetchedDocument
 from http_fetcher import DocumentStore
 from manual_sources import text_hash
+from search_types import SearchResult
 from web_import import collect_preview, confirmed_source, WebImportError
 
 URL='https://example.com/article'
@@ -151,3 +152,73 @@ class WebImportUITests(unittest.TestCase):
         self.assertIsNone(self.app.session_state['web_preview'])
         self.assertFalse(list((self.root/'data/private/documents').glob('*.bin')))
         self.assertFalse(list((self.root/'data/private/documents').glob('*.tmp')))
+
+
+class TavilyWebImportUITests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.app = AppTest.from_string(app_source(self.root)).run()
+
+    def click(self, label):
+        next(button for button in self.app.button if button.label == label).click().run()
+        self.assertFalse(self.app.exception)
+
+    def search(self):
+        rows = [
+            SearchResult('web', '검색 제목', 'tavily', url=URL, metadata={'summary': '검색 요약만'}),
+            SearchResult('missing', 'URL 없음', 'tavily'),
+            SearchResult('blocked', '허용되지 않는 URL', 'tavily', url='http://127.0.0.1/'),
+        ]
+        with patch('research.get_search_provider', return_value=Mock(search=Mock(return_value=rows))):
+            self.click('Tavily 검색 실행')
+
+    def test_tavily_selection_fetch_and_confirm_are_separate(self):
+        self.click('Mock 검색 실행')
+        self.assertFalse(any(b.label == '원문 수집 URL로 선택' for b in self.app.button))
+        next(w for w in self.app.selectbox if w.label == '검색 공급자').select('tavily').run()
+        with patch('web_import.get_document_fetcher',
+                   return_value=FakeFetcher(self.root / 'data/private/documents')) as factory:
+            self.search()
+            self.assertEqual(sum(b.label == '원문 수집 URL로 선택' for b in self.app.button), 1)
+            self.app.checkbox(key='web_enabled').check().run()
+            self.click('원문 수집 URL로 선택')
+            self.assertEqual(self.app.text_input(key='web_url').value, URL)
+            self.assertIsNone(self.app.session_state['web_preview'])
+            factory.assert_not_called()
+            self.click('HTML 원문 수집')
+            factory.assert_called_once()
+        self.assertEqual(self.app.text_input(key='web_title').value, '가상 제목')
+        self.assertNotIn('검색 요약만', self.app.text_area(key='web_text').value)
+        self.assertFalse(self.app.session_state.get('manual_sources', []))
+        self.app.text_input(key='web_publisher').set_value('가상 출처').run()
+        self.app.checkbox(key='web_confirm').check().run()
+        self.click('확인한 웹 본문 등록')
+        row, = self.app.session_state['manual_sources']
+        self.assertEqual(row['url'], URL + '/final')
+        self.assertEqual(row['title'], '가상 제목')
+
+    def test_new_search_and_url_edits_discard_preview_and_failed_fetch_registers_nothing(self):
+        next(w for w in self.app.selectbox if w.label == '검색 공급자').select('tavily').run()
+        self.search()
+        self.click('원문 수집 URL로 선택')
+        self.app.checkbox(key='web_enabled').check().run()
+        with patch('web_import.get_document_fetcher',
+                   return_value=FakeFetcher(self.root / 'data/private/documents')) as factory:
+            self.click('HTML 원문 수집')
+            self.app.checkbox(key='web_confirm').check().run()
+            self.search()
+            self.assertIsNone(self.app.session_state['web_preview'])
+            self.assertFalse(self.app.session_state.get('web_confirm', False))
+            self.assertEqual(factory.call_count, 1)
+            self.click('HTML 원문 수집')
+            for url in (URL + '/other', URL):
+                self.app.text_input(key='web_url').set_value(url).run()
+                self.assertIsNone(self.app.session_state['web_preview'])
+                self.assertFalse(any(b.key == 'web_register' for b in self.app.button))
+        with patch('web_import.get_document_fetcher', side_effect=OSError('fixture failure')):
+            self.click('HTML 원문 수집')
+        self.assertIsNone(self.app.session_state['web_preview'])
+        self.assertFalse(any(b.key == 'web_register' for b in self.app.button))
+        self.assertFalse(self.app.session_state.get('manual_sources', []))

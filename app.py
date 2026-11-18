@@ -14,6 +14,7 @@ import streamlit as st
 
 from storage import validate_work, atomic_write, digest
 from source_provenance import save_provenance
+from fetch_policy import FetchPolicyError, validate_url
 from web_import import collect_preview, confirmed_source, WebImportError
 from writer import generate_draft, validate_generation_text
 from openai_writer import generate_openai_draft, OpenAIWriterError
@@ -328,6 +329,28 @@ def clear_web_confirmation():
     st.session_state['web_confirm'] = False
 
 
+@guard_restore_callback
+def reset_web_preview():
+    st.session_state['web_preview'] = None
+    st.session_state.pop('web_error', None)
+    clear_web_confirmation()
+
+
+def tavily_import_url(result):
+    if result.provider == 'tavily' and result.url:
+        try:
+            return validate_url(result.url)
+        except FetchPolicyError:
+            pass
+    return None
+
+
+@guard_restore_callback
+def choose_web_import_url(url):
+    reset_web_preview()
+    st.session_state['web_url'] = url
+
+
 def web_fingerprint():
     preview = st.session_state.get('web_preview')
     fields = [st.session_state.get(k, '') for k in ('web_url','web_title','web_publisher','web_text')]
@@ -366,7 +389,7 @@ def render_web_import():
     st.subheader('웹 HTML 원문 가져오기')
     st.caption('명시적으로 활성화하고 수집 버튼을 누를 때만 해당 URL에 요청합니다. 원문 파일은 로컬에 보관되며 사실 검증이나 AI 전송은 수행하지 않습니다.')
     enabled = st.checkbox('실제 웹 원문 수집 활성화', key='web_enabled')
-    url = st.text_input('수집할 원문 URL', key='web_url', on_change=clear_web_confirmation)
+    url = st.text_input('수집할 원문 URL', key='web_url', on_change=reset_web_preview)
     if st.button('HTML 원문 수집', key='web_fetch'):
         st.session_state['web_preview'] = None
         clear_web_confirmation()
@@ -669,8 +692,8 @@ with search_section:
     scenario = st.selectbox("Mock 검색 시나리오", SCENARIOS)
     mode = st.selectbox("검색 공급자", ["mock", "real", "tavily"], format_func=lambda value: {"mock":"Mock (기본)", "real":"실제 검색 (미연결)", "tavily":"Tavily (실제 호출 기본 차단)"}[value])
     if mode == "tavily":
-        st.info("Tavily는 검색 요약만 제공합니다. 원문 수집·사실 검증은 구현하지 않았으며 실제 호출은 기본 차단됩니다.")
-    if st.button("Tavily 검색 실행" if mode == "tavily" else "Mock 검색 실행"):
+        st.info("Tavily는 검색 요약을 제공합니다. 원문은 별도 HTML 수집이 필요하며 검색의 실제 호출은 기본 차단됩니다.")
+    if st.button("Tavily 검색 실행" if mode == "tavily" else "Mock 검색 실행", on_click=reset_web_preview):
         st.session_state["common_search_results"] = []
         try:
             if mode == "tavily":
@@ -693,7 +716,7 @@ with search_section:
     if not results:
         st.info("검색 자료가 없습니다. Mock 검색을 실행하거나 다른 시나리오를 선택하세요.")
     else:
-        st.caption("검색 요약 · 원문 수집 · 사실 검증은 별도 단계입니다. 앱에서는 연습용 수집만 실행합니다.")
+        st.caption("검색 요약은 원문이나 사실 검증 결과가 아닙니다. 실제 HTML 원문은 아래 수집 화면에서 확인하세요.")
     for result in results:
         key = source_key(result)
         with st.container(border=True):
@@ -705,6 +728,10 @@ with search_section:
                 st.warning("연습용 자료 — 실제 원문 아님")
             summary = result.metadata.get("summary")
             st.write("검색 요약: " + (summary if isinstance(summary, str) and summary else "제공되지 않음"))
+            import_url = tavily_import_url(result)
+            if import_url:
+                st.button('원문 수집 URL로 선택', key='web_choose_' + book['search_run_id'] + '_' + key,
+                          on_click=choose_web_import_url, args=(import_url,))
             # Reserve the status position before the action while showing its latest outcome.
             status = st.empty()
             availability = st.empty()
