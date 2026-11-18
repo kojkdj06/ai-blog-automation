@@ -13,6 +13,7 @@ from openai_writer import (prepare_request, generate_openai_draft, OpenAIWriterE
 
 KEY='FAKE-TEST-KEY-NOT-A-REAL-CREDENTIAL'
 ENV={'OPENAI_API_KEY':KEY,'OPENAI_MODEL':'gpt-4.1-mini'}
+REVIEW_NOTICE='현재 원고는 이전 자료를 바탕으로 작성됐을 수 있습니다.'
 def response(text='가상 AI 초안'):
     return json.dumps(dict(status='completed', output=[dict(type='message',role='assistant',status='completed',content=[dict(type='output_text',text=text)])]),ensure_ascii=False).encode('utf8')
 def sources():
@@ -143,13 +144,159 @@ class OpenAIUITests(unittest.TestCase):
         self.assertFalse(self.app.exception)
     def enable(self):
         self.app.selectbox(key='generation_mode').select('OpenAI (실제 API)').run()
+        source_id = self.app.session_state['manual_sources'][0]['source_id']
+        self.app.multiselect(key='ai_generation_source_ids').select(source_id).run()
         self.app.checkbox(key='ai_generation_consent').check().run()
+
+    def test_only_selected_registered_sources_reach_openai(self):
+        rows = [make_source(f'자료 {i}', f'기관 {i}', published_at='2026-11-17',
+                            text=f'가상 자료 본문 {i}') for i in range(3)]
+        self.app.session_state['manual_sources'] = rows
+        self.click('Mock 검색 실행')
+        self.assertTrue(self.app.session_state['sources'])
+        self.app.selectbox(key='generation_mode').select('OpenAI (실제 API)').run()
+        picker = self.app.multiselect(key='ai_generation_source_ids')
+        self.assertEqual(picker.value, [])
+        self.assertEqual(len(picker.options), 3)
+        for row, option in zip(rows, picker.options):
+            for field in ('title', 'publisher', 'published_at', 'source_id'):
+                self.assertIn(row[field], option)
+        picker.set_value([rows[0]['source_id'], rows[2]['source_id']]).run()
+        self.app.checkbox(key='ai_generation_consent').check().run()
+        with patch.dict(os.environ, ENV), patch('openai_writer._post', return_value=response()) as post:
+            self.click('실제 AI 원고 생성')
+        post.assert_called_once()
+        request = json.loads(post.call_args.args[0])
+        data = json.loads(request['input'][0]['content'][0]['text'])
+        self.assertEqual([row['source_id'] for row in data['evidence_excerpts']],
+                         [rows[0]['source_id'], rows[2]['source_id']])
+        self.assertEqual([row['excerpt'] for row in data['evidence_excerpts']],
+                         [rows[0]['text'], rows[2]['text']])
+
+    def test_empty_selection_blocks_openai_even_with_consent(self):
+        self.app.selectbox(key='generation_mode').select('OpenAI (실제 API)').run()
+        self.app.checkbox(key='ai_generation_consent').check().run()
+        with patch.dict(os.environ, ENV), patch('openai_writer._post') as post:
+            self.click('실제 AI 원고 생성')
+        post.assert_not_called()
+        self.assertTrue(any('한 건 이상 선택' in error.value for error in self.app.error))
+
+    def test_selection_change_revokes_review_and_approval_without_deleting_draft(self):
+        self.enable()
+        self.click('원고 재검증')
+        self.app.checkbox(key='approval').check().run()
+        draft = self.app.session_state['draft']
+        self.assertTrue(self.app.session_state['approval'])
+        self.assertIsNotNone(self.app.session_state['checked'])
+        self.app.multiselect(key='ai_generation_source_ids').set_value([]).run()
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.session_state['approval'])
+        self.assertEqual(self.app.session_state['approved_version'], '')
+        self.assertIsNone(self.app.session_state['checked'])
+        self.assertFalse(self.app.checkbox(key='ai_generation_consent').value)
+        self.assertEqual(self.app.session_state['draft'], draft)
+        self.assertTrue(any(REVIEW_NOTICE in warning.value for warning in self.app.warning))
+
+    def test_same_id_edits_invalidate_consent_until_renewed(self):
+        self.enable()
+        source_id = self.app.session_state['manual_sources'][0]['source_id']
+        edits = (
+            ('text_area', 'text', '수정된 원문'),
+            ('text_input', 'title', '수정된 자료 제목'),
+            ('text_input', 'publisher', '수정된 발행기관'),
+            ('text_input', 'published_at', '2026-11-17'),
+        )
+        with patch.dict(os.environ, ENV), patch('openai_writer._post', return_value=response()) as post:
+            for kind, field, value in edits:
+                with self.subTest(field=field):
+                    widget = next(w for w in getattr(self.app, kind)
+                                  if (w.key or '').startswith('manual_edit_') and w.key.endswith('_' + field))
+                    widget.set_value(value)
+                    self.click('자료 수정 반영')
+                    self.assertEqual(self.app.multiselect(key='ai_generation_source_ids').value, [source_id])
+                    self.assertFalse(self.app.checkbox(key='ai_generation_consent').value)
+                    self.click('실제 AI 원고 생성')
+                    post.assert_not_called()
+                    self.app.checkbox(key='ai_generation_consent').check().run()
+            self.click('실제 AI 원고 생성')
+        post.assert_called_once()
+        request = json.loads(post.call_args.args[0])
+        data = json.loads(request['input'][0]['content'][0]['text'])
+        excerpt, = data['evidence_excerpts']
+        self.assertEqual(excerpt['source_id'], source_id)
+        self.assertEqual(excerpt['excerpt'], '수정된 원문')
+        self.assertFalse(any(REVIEW_NOTICE in warning.value for warning in self.app.warning))
+
+    def test_unchanged_rerun_keeps_consent_without_a_new_notice(self):
+        self.app.run()
+        self.assertFalse(any(REVIEW_NOTICE in warning.value for warning in self.app.warning))
+        self.enable()
+        with patch.dict(os.environ, ENV), patch('openai_writer._post', return_value=response()) as post:
+            self.app.run()
+            self.assertTrue(self.app.checkbox(key='ai_generation_consent').value)
+            self.click('실제 AI 원고 생성')
+            self.app.run()
+        post.assert_called_once()
+        self.assertTrue(self.app.checkbox(key='ai_generation_consent').value)
+        self.assertFalse(any(REVIEW_NOTICE in warning.value for warning in self.app.warning))
+
+    def test_request_checks_current_revision_even_after_render(self):
+        import streamlit as st
+        from writer import validate_generation_text
+
+        self.enable()
+        original = self.app.session_state['manual_sources'][0]
+        changed = make_source(original['title'], original['publisher'], text='렌더 직후 변경',
+                              previous=original)
+
+        def edit_before_request(topic, references):
+            validate_generation_text(topic, references)
+            st.session_state['manual_sources'] = [changed]
+
+        with patch.dict(os.environ, ENV), patch('writer.validate_generation_text',
+                side_effect=edit_before_request), patch('openai_writer._post') as post:
+            self.click('실제 AI 원고 생성')
+        post.assert_not_called()
+        self.assertTrue(any('현재 선택 자료의 외부 전송에 동의' in error.value for error in self.app.error))
+
+    def test_load_and_recovery_clear_selection_and_consent(self):
+        from manual_sources import revision
+        from recovery import RecoveryStore
+        from test_recovery import fake_work, OTHER_ID
+
+        self.enable()
+        rows = self.app.session_state['manual_sources']
+        self.click('새 작업 저장')
+        path = self.root / 'data' / self.app.selectbox(key='selected_file').value
+        self.assertNotIn('ai_generation_', path.read_text(encoding='utf-8'))
+        self.click('불러오기')
+        self.assert_generation_selection_cleared()
+
+        self.enable()
+        work = fake_work(OTHER_ID)
+        work['v0.2'].update(manual_sources=rows, manual_sources_revision=revision(rows),
+                            evidence_candidates=None)
+        RecoveryStore(self.root).save(work, expected_sha256=None)
+        self.click('복구 후보 다시 확인')
+        self.app.selectbox(key='recovery_candidate_selection').select(OTHER_ID).run()
+        self.app.button(key='recovery_apply').click().run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.app.session_state['draft'], work['원고'])
+        self.assert_generation_selection_cleared()
+
+    def assert_generation_selection_cleared(self):
+        self.assertEqual(self.app.multiselect(key='ai_generation_source_ids').value, [])
+        self.assertFalse(self.app.checkbox(key='ai_generation_consent').value)
+        self.assertIsNone(self.app.session_state.get('ai_generation_consent_revision'))
+        self.assertFalse(any(REVIEW_NOTICE in warning.value for warning in self.app.warning))
 
     def test_mock_default_and_opt_in_gate(self):
         self.assertEqual(self.app.selectbox(key='generation_mode').value,'Mock (기본)')
         with patch('openai_writer._post') as post:
             self.click('예시 원고 생성')
             self.app.selectbox(key='generation_mode').select('OpenAI (실제 API)').run()
+            source_id = self.app.session_state['manual_sources'][0]['source_id']
+            self.app.multiselect(key='ai_generation_source_ids').select(source_id).run()
             self.click('실제 AI 원고 생성')
         post.assert_not_called()
         self.assertTrue(self.app.error)
