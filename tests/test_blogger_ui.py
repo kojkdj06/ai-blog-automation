@@ -87,6 +87,53 @@ class BloggerUITests(unittest.TestCase):
         self.assertEqual(self.blogs.calls,[])
         self.assertEqual(self.post.calls,[])
 
+    def test_new_session_does_not_restore_blogger_connection_selection_or_approval(self):
+        self.connect()
+        self.select()
+        self.approve()
+        runtime = self.app.session_state['blogger_runtime']
+        selection = runtime.selection
+        _, binding = ui.current_request(self.app.session_state)
+        self.assertTrue(runtime.connection.connected)
+        self.assertIsNotNone(selection)
+        self.assertEqual(runtime.connection.access_token_for(selection, allow_network=True), TOKEN)
+
+        self.app.run()
+        self.assertFalse(self.app.exception)
+        self.assertIs(self.app.session_state['blogger_runtime'], runtime)
+        self.assertEqual(runtime.selection, selection)
+        for key in ('blogger_reviewed', 'blogger_approved'):
+            self.assertEqual(self.app.session_state[key], binding)
+        self.assertFalse(self.app.button(key='blogger_send').disabled)
+
+        fresh = AppTest.from_string(app_source(self.root))
+        for key in ('topic', 'references', 'draft_title', 'draft', 'manual_sources'):
+            fresh.session_state[key] = deepcopy(self.app.session_state[key])
+        with patch('blogger_ui.BloggerConnection', side_effect=lambda: BloggerConnection(
+                flow_factory=self.factory, blogs_transport=self.blogs)), patch(
+                    'blogger_ui.BloggerDraftClient', side_effect=lambda: BloggerDraftClient(self.post)):
+            fresh.run()
+        self.assertFalse(fresh.exception)
+        fresh_runtime = fresh.session_state['blogger_runtime']
+        self.assertIsNot(fresh_runtime, runtime)
+        self.assertIsNot(fresh_runtime.connection, runtime.connection)
+        self.assertFalse(fresh_runtime.connection.connected)
+        self.assertIsNone(fresh_runtime.config)
+        self.assertIsNone(fresh_runtime.selection)
+        with self.assertRaises(BloggerOAuthError):
+            fresh_runtime.connection.access_token_for(selection, allow_network=True)
+        target = next(widget for widget in fresh.selectbox
+                      if (widget.key or '').startswith('blogger_target_'))
+        self.assertIsNone(target.value)
+        for key in ('blogger_reviewed', 'blogger_approved'):
+            self.assertEqual(self.app.session_state[key], binding)
+            self.assertIsNone(fresh.session_state.get(key))
+        self.assertFalse(any(button.key == 'blogger_send' for button in fresh.button))
+        self.assertTrue(runtime.connection.connected)
+        self.factory.assert_called_once()
+        self.assertEqual(len(self.blogs.calls), 1)
+        self.assertEqual(self.post.calls, [])
+
     def test_stage_gates_exact_preview_single_draft_and_no_approval_side_effects(self):
         self.app.text_input(key='blogger_config_path').set_value(str(self.config_path)).run()
         self.click('blogger_load')
