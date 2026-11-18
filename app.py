@@ -1,4 +1,5 @@
 from semantic_session import render as render_semantic_review, reset as reset_semantic_review, restore_keys as semantic_restore_keys
+from blogger_ui import render as render_blogger, reset_work as reset_blogger_work
 from dataclasses import replace
 import json
 import os
@@ -201,6 +202,7 @@ def load_selected_file():
     st.session_state['web_confirm'] = False
     st.session_state['web_notice'] = ''
     reset_semantic_review(st.session_state)
+    reset_blogger_work(st.session_state)
     st.session_state["recovery_loaded_manual"] = True
     st.session_state["load_success"] = f"불러왔습니다: {filename}"
 
@@ -449,6 +451,9 @@ def restore_selected_candidate():
     updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
         recovery_restored_work_id=new_id, recovery_setup_failed=False,
         candidate_widget_epoch=new_id, manual_form_epoch=new_id, recovery_candidate_choice='restored')
+    # Revoke outside the journal: failed/interrupted rollback must not revive consent.
+    # Keep OAuth handle and the same draft client's duplicate-attempt guards.
+    reset_blogger_work(st.session_state)
     try:
         apply_session_patch(st.session_state, updates, remove)
     except Exception:
@@ -655,12 +660,12 @@ draft_section = st.container()
 review_section = st.container()
 
 with input_section:
-    st.header("① 작업 입력 및 저장·불러오기")
+    st.header("1. 작업 입력 및 저장·불러오기")
     topic = st.text_input("블로그 주제", key="topic")
     references = st.text_area("참고자료", key="references")
 
 with search_section:
-    st.header("② 자료 검색 및 원문 수집")
+    st.header("2. 자료 검색 및 원문 수집")
     scenario = st.selectbox("Mock 검색 시나리오", SCENARIOS)
     mode = st.selectbox("검색 공급자", ["mock", "real", "tavily"], format_func=lambda value: {"mock":"Mock (기본)", "real":"실제 검색 (미연결)", "tavily":"Tavily (실제 호출 기본 차단)"}[value])
     if mode == "tavily":
@@ -821,7 +826,7 @@ with input_section:
         st.success(st.session_state.pop("load_success"))
 
 with draft_section:
-    st.header("③ 원고 작성 및 편집")
+    st.header("3. 원고 작성 및 편집")
     if "draft" not in st.session_state:
         st.session_state["draft"] = ""
 
@@ -857,7 +862,7 @@ with draft_section:
 
     st.text_input("원고 제목", key="draft_title")
     st.text_area("원고", key="draft", height=300)
-    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 ④ 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
+    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
     st.subheader('문장 수정 이력')
     history = st.session_state.get('draft_revision_history', [])
     if not history:
@@ -875,7 +880,7 @@ with draft_section:
             st.text(entry['after_draft'])
 
 with review_section:
-    st.header("④ 검증·승인 및 게시 준비 상태")
+    st.header("4. 검증·승인 및 게시 준비 상태")
     st.subheader('문장별 근거 후보 확인')
     if 'revision_error' in st.session_state:
         st.error(st.session_state.pop('revision_error'))
@@ -1022,6 +1027,8 @@ with input_section:
                 st.error(f"원고를 저장하지 못했습니다: {error}")
             else:
                 st.success(f"원고가 저장되었습니다: {selected_file}")
+
+render_blogger(st.session_state, data_dir.parent)
 
 # Run after all edit/review/manual-save mutations for a consistent work bundle.
 # Unexpected setup failures also latch off retries without interrupting editing.

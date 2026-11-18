@@ -126,9 +126,9 @@ class RevisionAppTests(unittest.TestCase):
     def test_editor_guidance_and_distinct_edit_history_behaviors(self):
         section = next(c for c in self.app.main.children.values()
                        if c.type == 'flex_container' and any(
-                           h.value == '③ 원고 작성 및 편집' for h in c.get('header')))
+                           h.value == '3. 원고 작성 및 편집' for h in c.get('header')))
         self.assertIn(
-            "전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 ④ 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.",
+            "전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.",
             [c.value for c in section.get('caption')])
         self.choose_approve()
         direct_draft = DRAFT.replace('100만원', '90만원')

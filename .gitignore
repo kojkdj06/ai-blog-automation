@@ -9,6 +9,13 @@
 .env
 .env.*
 **/secrets.toml
+# Google desktop credentials/tokens must stay outside the repository.
+client_secret*.json
+client_secrets*.json
+google_oauth*.json
+credentials.json
+token.json
+tokens.json
 *.pem
 *.key
 /.venv/

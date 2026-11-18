@@ -1,0 +1,333 @@
+"""Synthetic Blogger draft tests only. No Google login or external requests."""
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import asdict, replace
+import io
+import json
+from threading import Event
+import traceback
+import unittest
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError, URLError
+
+from blogger_draft import (prepare_draft, approve_draft, BloggerDraftClient,
+                           BloggerDraftError, BloggerApprovalError, BloggerDuplicateError,
+                           BloggerAuthenticationError, BloggerPermissionError, BloggerRequestError,
+                           BloggerUncertainError, BloggerTimeoutError, BloggerResponseError,
+                           MAX_BODY_CHARS, MAX_REQUEST_BYTES, MAX_SOURCES)
+from blogger_transport import (GoogleDraftTransport, HTTPResponse, MAX_RESPONSE_BYTES,
+                               TIMEOUT_SECONDS, draft_endpoint, BLOGGER_SCOPE)
+
+TOKEN = 'FAKE-TEST-TOKEN-NOT-A-CREDENTIAL'
+
+
+def prepared(**overrides):
+    values = dict(blog_id='12345', title='가상 제목', body='가상 검토 원고\n둘째 줄',
+                  sources=[dict(title='가상 선택 출처', url='https://example.invalid/source')])
+    values.update(overrides)
+    return prepare_draft(**values)
+
+
+def approved(draft):
+    return approve_draft(draft, human_confirmed=True, reviewed_revision=draft.revision,
+                         approve_transfer=True)
+
+
+def response(**overrides):
+    value = dict(kind='blogger#post', id='67890', blog={'id': '12345'}, status='DRAFT')
+    value.update(overrides)
+    return HTTPResponse(200, json.dumps(value, ensure_ascii=False).encode('utf-8'))
+
+
+class FakeTransport:
+    def __init__(self, result=None):
+        self.result = response() if result is None else result
+        self.calls = []
+
+    def post(self, blog_id, body, token):
+        self.calls.append((blog_id, body, token))
+        if isinstance(self.result, BaseException):
+            raise self.result
+        return self.result
+
+
+def send(client, draft, **kwargs):
+    values = dict(approval=approved(draft), allow_network=True, access_token=TOKEN)
+    values.update(kwargs)
+    return client.create_draft(draft, **values)
+
+
+class DraftContractTests(unittest.TestCase):
+    def test_projection_determinism_hashes_and_input_immutability(self):
+        links = [dict(title='가상 출처', url='https://example.invalid/a')]
+        original = deepcopy(links)
+        draft = prepared(sources=links)
+        self.assertEqual(draft, prepared(sources=links))
+        self.assertEqual(len(draft.revision), 64)
+        self.assertEqual(len(draft.request_sha256), 64)
+        self.assertEqual(links, original)
+        links[0]['title'] = '나중 변경'
+        self.assertEqual(draft.sources[0].title, original[0]['title'])
+        self.assertEqual(set(json.loads(draft.request_bytes)), {'title', 'content'})
+
+    def test_plain_text_html_and_source_links_cannot_execute_markup(self):
+        with self.assertRaises(BloggerDraftError):
+            prepared(title='<img src=x onerror=alert(1)>', body='<script>alert(1)</script>\r\n& 원고',
+                     sources=[dict(title='<img src=x>', url='https://example.invalid/?q=" onmouseover="x')])
+
+    def test_html_conversion_and_no_resource_fetch(self):
+        draft = prepared(title='<b>제목 & 제목</b>', body='<script>x</script>\r\n& 본문',
+                         sources=[dict(title='<img src=x>', url='https://example.invalid/?q="x"&a=1')])
+        wire = json.loads(draft.request_bytes)
+        self.assertEqual(wire['title'], '&lt;b&gt;제목 &amp; 제목&lt;/b&gt;')
+        self.assertIn('&lt;script&gt;x&lt;/script&gt;<br>&amp; 본문', wire['content'])
+        self.assertIn('q=&quot;x&quot;&amp;a=1', wire['content'])
+        self.assertNotIn('<script', wire['content'])
+        self.assertNotIn('<img', wire['content'])
+        self.assertNotIn('javascript:', wire['content'])
+
+    def test_blank_bad_types_and_path_injection_rejected(self):
+        cases = [dict(title=' '), dict(title=None), dict(body=''), dict(body=[]),
+                 dict(blog_id=''), dict(blog_id=123), dict(blog_id='../posts/publish'),
+                 dict(blog_id='123?isDraft=false'), dict(blog_id='１２３'),
+                 dict(title='x\x00'), dict(body='x\ud800'), dict(sources={}),
+                 dict(sources=[dict(title='a', url='https://example.invalid', token=TOKEN)])]
+        for values in cases:
+            with self.subTest(values=list(values)), self.assertRaises(BloggerDraftError):
+                prepared(**values)
+
+    def test_unsafe_source_links_rejected(self):
+        for url in ('javascript:alert(1)', 'data:text/html,x', 'file:///tmp/x',
+                    'https://user:password@example.invalid/', 'https://example.invalid/a\nb',
+                    'https://example.invalid/a b', 'https://example.invalid:bad/',
+                    'https://example.invalid\\evil/', 'https://[bad', ''):
+            with self.subTest(url=url), self.assertRaises(BloggerDraftError):
+                prepared(sources=[dict(title='가상', url=url)])
+
+    def test_bounds_and_final_utf8_wire_budget(self):
+        self.assertLessEqual(len(prepared(body='가' * 100_000).request_bytes), MAX_REQUEST_BYTES)
+        for values in (dict(title='a' * 501), dict(body='a' * (MAX_BODY_CHARS + 1)),
+                       dict(body='<' * MAX_BODY_CHARS),
+                       dict(sources=[dict(title='가상', url='https://example.invalid')] * (MAX_SOURCES + 1))):
+            with self.assertRaises(BloggerDraftError):
+                prepared(**values)
+
+    def test_human_review_and_separate_transfer_approval_both_required(self):
+        draft = prepared()
+        for values in ({}, dict(human_confirmed=True), dict(approve_transfer=True),
+                       dict(human_confirmed=True, approve_transfer=True, reviewed_revision='old'),
+                       dict(human_confirmed=1, approve_transfer=True, reviewed_revision=draft.revision)):
+            with self.assertRaises(BloggerApprovalError):
+                approve_draft(draft, **values)
+        self.assertEqual(approved(draft).reviewed_revision, draft.revision)
+
+    def test_tampered_prepared_request_rejected_before_transport(self):
+        draft = prepared()
+        fake = FakeTransport()
+        for altered in (replace(draft, request_bytes=b'{"status":"LIVE"}'),
+                        replace(draft, revision='0'*64), replace(draft, blog_id='99')):
+            with self.assertRaises(BloggerDraftError):
+                BloggerDraftClient(fake).create_draft(altered, approval=approved(draft),
+                                                     allow_network=True, access_token=TOKEN)
+        self.assertEqual(fake.calls, [])
+
+
+class DraftClientTests(unittest.TestCase):
+    def test_defaults_missing_approval_and_ai_like_flags_never_send(self):
+        draft = prepared()
+        fake = FakeTransport()
+        client = BloggerDraftClient(fake)
+        for kwargs in ({}, dict(allow_network=True, access_token=TOKEN),
+                       dict(approval=approved(draft), access_token=TOKEN),
+                       dict(approval={'publication_ready': True, 'verified': True},
+                            allow_network=True, access_token=TOKEN),
+                       dict(approval=approved(draft), allow_network=1, access_token=TOKEN)):
+            with self.assertRaises(BloggerApprovalError):
+                client.create_draft(draft, **kwargs)
+        self.assertEqual(client.attempt_state(draft), 'not_attempted')
+        self.assertEqual(fake.calls, [])
+
+    def test_title_body_blog_or_selected_link_changes_invalidate_approval(self):
+        old = prepared()
+        fake = FakeTransport()
+        for changed in (prepared(title='변경 제목'), prepared(body='변경 원고'), prepared(blog_id='999'),
+                        prepared(sources=[]), prepared(body=old.body.replace('\n', '\r\n'))):
+            self.assertNotEqual(changed.revision, old.revision)
+            with self.assertRaises(BloggerApprovalError):
+                send(BloggerDraftClient(fake), changed, approval=approved(old))
+        self.assertEqual(fake.calls, [])
+
+    def test_success_returns_only_minimal_verified_draft_receipt(self):
+        draft = prepared()
+        before = deepcopy(draft)
+        fake = FakeTransport(response(author={'displayName': 'FAKE-PRIVATE'}, content='FAKE-PRIVATE'))
+        client = BloggerDraftClient(fake)
+        receipt = send(client, draft)
+        self.assertEqual(receipt.post_id, '67890')
+        self.assertEqual(receipt.blog_id, draft.blog_id)
+        self.assertEqual(receipt.status, 'DRAFT')
+        self.assertEqual(receipt.request_sha256, draft.request_sha256)
+        self.assertEqual(set(asdict(receipt)), {'post_id', 'blog_id', 'status', 'revision', 'request_sha256'})
+        self.assertNotIn('FAKE-PRIVATE', repr(receipt))
+        self.assertEqual(fake.calls, [(draft.blog_id, draft.request_bytes, TOKEN)])
+        self.assertEqual(draft, before)
+        self.assertEqual(client.attempt_state(draft), 'succeeded')
+        with self.assertRaises(BloggerDuplicateError):
+            send(client, draft)
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_invalid_draft_id_blog_status_and_json_are_uncertain(self):
+        malformed = [response(status='LIVE'), response(status='SCHEDULED'), response(status='draft'),
+                     response(status=None), response(id=''), response(id=67890),
+                     response(blog={'id': 'other'}), response(blog=None), response(kind='wrong'),
+                     HTTPResponse(201, b'{"kind":"blogger#post","id":"1","blog":{"id":"12345"}}'),
+                     HTTPResponse(200, b'\xffPRIVATE'), HTTPResponse(200, b'[]'),
+                     HTTPResponse(200, b'{"status":"DRAFT","status":"LIVE"}'),
+                     HTTPResponse(200, b'[' * 2000), HTTPResponse(200, b'x'*(MAX_RESPONSE_BYTES+1)),
+                     HTTPResponse(200, 'not bytes'), HTTPResponse(True, b'{}'), None]
+        for raw in malformed:
+            with self.subTest(kind=type(raw).__name__):
+                fake = FakeTransport()
+                fake.result = raw
+                client = BloggerDraftClient(fake)
+                draft = prepared()
+                with self.assertRaises(BloggerResponseError):
+                    send(client, draft)
+                self.assertEqual(client.attempt_state(draft), 'uncertain')
+                with self.assertRaises(BloggerDuplicateError):
+                    send(client, draft)
+                self.assertEqual(len(fake.calls), 1)
+
+    def test_auth_permission_and_http_errors_have_distinct_safe_types(self):
+        for status, error_type in ((401, BloggerAuthenticationError), (403, BloggerPermissionError),
+                                   (400, BloggerRequestError), (429, BloggerRequestError),
+                                   (408, BloggerUncertainError), (409, BloggerUncertainError),
+                                   (500, BloggerUncertainError), (302, BloggerUncertainError)):
+            fake = FakeTransport(HTTPResponse(status, TOKEN.encode()))
+            client = BloggerDraftClient(fake)
+            draft = prepared()
+            with self.assertRaises(error_type) as failure:
+                send(client, draft)
+            self.assertNotIn(TOKEN, str(failure.exception))
+            with self.assertRaises(BloggerDuplicateError):
+                send(client, draft)
+            self.assertEqual(len(fake.calls), 1)
+
+    def test_timeout_wrapped_timeout_and_unexpected_errors_never_retry_or_leak(self):
+        for error, error_type in ((TimeoutError(TOKEN), BloggerTimeoutError),
+                                   (URLError(TimeoutError(TOKEN)), BloggerTimeoutError),
+                                   (RuntimeError(TOKEN), BloggerUncertainError)):
+            draft = prepared()
+            fake = FakeTransport(error)
+            client = BloggerDraftClient(fake)
+            try:
+                send(client, draft)
+            except error_type as failure:
+                text = ''.join(traceback.format_exception(failure))
+                self.assertNotIn(TOKEN, text)
+                self.assertTrue(failure.__suppress_context__)
+            else:
+                self.fail('Expected a safe failure')
+            self.assertEqual(client.attempt_state(draft), 'uncertain')
+            with self.assertRaises(BloggerDuplicateError):
+                send(client, draft)
+            self.assertEqual(len(fake.calls), 1)
+            self.assertNotIn(TOKEN, repr(client.__dict__))
+
+    def test_bad_token_never_sends_and_does_not_consume_attempt(self):
+        draft = prepared()
+        fake = FakeTransport()
+        client = BloggerDraftClient(fake)
+        for value in (None, '', TOKEN+'\r\nInjected: bad', '가상토큰', 'x'*8193):
+            with self.assertRaises(BloggerAuthenticationError):
+                send(client, draft, access_token=value)
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(client.attempt_state(draft), 'not_attempted')
+
+    def test_execution_control_exception_propagates_but_blocks_duplicate(self):
+        class Interrupted(BaseException):
+            pass
+        draft = prepared()
+        fake = FakeTransport(Interrupted())
+        client = BloggerDraftClient(fake)
+        with self.assertRaises(Interrupted):
+            send(client, draft)
+        self.assertEqual(client.attempt_state(draft), 'in_flight')
+        with self.assertRaises(BloggerDuplicateError):
+            send(client, draft)
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_concurrent_same_payload_has_one_post(self):
+        entered, release = Event(), Event()
+        fake = FakeTransport()
+        original = fake.post
+        def slow(*args):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError('Test synchronization failed')
+            return original(*args)
+        fake.post = slow
+        client = BloggerDraftClient(fake)
+        draft = prepared()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(send, client, draft)
+            try:
+                self.assertTrue(entered.wait(5))
+                with self.assertRaises(BloggerDuplicateError):
+                    send(client, draft)
+            finally:
+                release.set()
+            self.assertEqual(first.result().status, 'DRAFT')
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_attempt_memory_bound_does_not_evict_prior_guards(self):
+        fake = FakeTransport()
+        client = BloggerDraftClient(fake)
+        with patch('blogger_draft.MAX_ATTEMPTS', 2):
+            send(client, prepared(title='첫째'))
+            send(client, prepared(title='둘째'))
+            with self.assertRaises(BloggerDraftError):
+                send(client, prepared(title='셋째'))
+            with self.assertRaises(BloggerDuplicateError):
+                send(client, prepared(title='첫째'))
+        self.assertEqual(len(fake.calls), 2)
+
+
+class DraftTransportTests(unittest.TestCase):
+    def test_fixed_host_draft_only_post_bounded_read_and_no_redirect(self):
+        opener = MagicMock()
+        stream = opener.open.return_value.__enter__.return_value
+        stream.status, stream.read.return_value = 201, response().body
+        draft = prepared()
+        client = BloggerDraftClient()
+        with patch('blogger_transport.request.build_opener', return_value=opener) as factory:
+            receipt = send(client, draft)
+        self.assertEqual(receipt.status, 'DRAFT')
+        self.assertEqual(opener.open.call_count, 1)
+        req = opener.open.call_args.args[0]
+        self.assertEqual(req.get_method(), 'POST')
+        self.assertEqual(req.full_url, 'https://www.googleapis.com/blogger/v3/blogs/12345/posts?isDraft=true')
+        self.assertEqual(req.data, draft.request_bytes)
+        self.assertEqual(req.get_header('Authorization'), 'Bearer '+TOKEN)
+        self.assertNotIn(TOKEN, req.full_url)
+        self.assertNotIn(TOKEN.encode(), req.data)
+        self.assertEqual(opener.open.call_args.kwargs['timeout'], TIMEOUT_SECONDS)
+        stream.read.assert_called_once_with(MAX_RESPONSE_BYTES+1)
+        self.assertIsNone(factory.call_args.args[0].redirect_request(None, None, 302, '', {}, 'https://example.invalid'))
+        self.assertEqual(BLOGGER_SCOPE, 'https://www.googleapis.com/auth/blogger')
+        self.assertFalse(any(hasattr(client, name) for name in ('publish', 'schedule', 'update', 'delete', 'retry')))
+
+    def test_http_error_body_not_read_and_connection_closed(self):
+        content = io.BytesIO(TOKEN.encode())
+        failure = HTTPError(draft_endpoint('12345'), 401, TOKEN, {}, content)
+        opener = MagicMock()
+        opener.open.side_effect = failure
+        with patch('blogger_transport.request.build_opener', return_value=opener):
+            with self.assertRaises(BloggerAuthenticationError) as safe:
+                send(BloggerDraftClient(), prepared())
+        self.assertTrue(content.closed)
+        self.assertNotIn(TOKEN, str(safe.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()
