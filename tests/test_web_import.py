@@ -120,6 +120,8 @@ class WebImportUITests(unittest.TestCase):
         self.assertFalse(self.app.session_state['manual_sources'] if 'manual_sources' in self.app.session_state else [])
     def test_url_and_text_edits_require_new_confirmation(self):
         self.collect()
+        self.assertTrue(any('본문 영역을 특정하지 못했습니다' in warning.value for warning in self.app.warning))
+        self.assertFalse(self.app.session_state.get('manual_sources', []))
         self.app.text_input(key='web_publisher').set_value('출처').run()
         self.app.checkbox(key='web_confirm').check().run()
         self.app.text_area(key='web_text').set_value('사용자가 수정한 가상 본문').run()
@@ -127,16 +129,26 @@ class WebImportUITests(unittest.TestCase):
         self.click('확인한 웹 본문 등록');self.assert_editor()
         self.app.checkbox(key='web_confirm').check().run()
         self.click('확인한 웹 본문 등록')
-        self.assertEqual(self.app.session_state['manual_sources'][0]['sha256'],text_hash('사용자가 수정한 가상 본문'))
+        row = self.app.session_state['manual_sources'][0]
+        self.assertEqual(row['sha256'],text_hash('사용자가 수정한 가상 본문'))
+        self.assertEqual(row['verification_status'], 'unverified')
         self.app.text_input(key='web_url').set_value(URL+'/other').run()
         self.assertFalse(self.app.session_state['web_confirm'])
         self.assertFalse(any(b.label=='확인한 웹 본문 등록' for b in self.app.button))
     def test_fetch_extract_and_storage_failures_preserve_editor(self):
-        for fetcher in (FakeFetcher(self.root/'docs',b'<style>empty</style>'),):
-            self.app.checkbox(key='web_enabled').check().run()
-            self.app.text_input(key='web_url').set_value(URL).run()
-            with patch('web_import.get_document_fetcher',return_value=fetcher):self.click('HTML 원문 수집')
-            self.assertIsNone(self.app.session_state['web_preview']);self.assert_editor()
+        self.collect()
+        self.app.checkbox(key='web_confirm').check().run()
+        shell = b'<html><body><div>Site information</div><main></main><script src="/app.js"></script></body></html>'
+        fetcher = FakeFetcher(self.root/'data/private/documents', shell)
+        with patch('web_import.get_document_fetcher',return_value=fetcher):
+            self.click('HTML 원문 수집')
+        self.assertIsNone(self.app.session_state['web_preview']);self.assert_editor()
+        self.assertFalse(self.app.session_state['web_confirm'])
+        self.assertFalse(any(button.key == 'web_register' for button in self.app.button))
+        self.assertFalse(self.app.session_state.get('manual_sources', []))
+        self.assertTrue(any('초기 HTML에서 본문을 확보하지 못했습니다' in warning.value
+                            for warning in self.app.warning))
+        self.assertIn(shell, [file.read_bytes() for file in (self.root/'data/private/documents').glob('*.bin')])
         with patch('web_import.get_document_fetcher',side_effect=OSError('FAKE-PRIVATE')):
             self.click('HTML 원문 수집')
         self.assertIsNone(self.app.session_state['web_preview']);self.assert_editor()

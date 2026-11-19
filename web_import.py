@@ -11,7 +11,7 @@ import uuid
 
 from document_fetcher import get_document_fetcher
 from fetch_policy import validate_url
-from html_extraction import extract_html
+from html_extraction import EXTRACTION_VERSION, HTMLExtractionError, extract_html
 from manual_sources import make_source, validate_sources
 from search_types import SearchResult
 
@@ -31,6 +31,8 @@ class WebPreview:
     text_sha256: str
     storage_path: str
     collected_at: str
+    quality_warning: str | None = None
+    extraction_version: str = EXTRACTION_VERSION
 
 
 def collect_preview(url, project_root, *, enabled=False):
@@ -54,7 +56,14 @@ def collect_preview(url, project_root, *, enabled=False):
             raise ValueError()
         result = extract_html(raw)
         return WebPreview(source.source_id, url, doc.final_url, result.title,
-                          result.text, result.raw_sha256, result.text_sha256, doc.storage_path, doc.collected_at)
+                          result.text, result.raw_sha256, result.text_sha256, doc.storage_path,
+                          doc.collected_at, quality_warning=result.quality_warning)
+    except HTMLExtractionError as error:
+        if error.code in ('empty', 'insufficient'):
+            raise WebImportError(
+                '초기 HTML에서 본문을 확보하지 못했습니다. 브라우저에서 확인한 원문을 직접 등록하세요. 기존 작업은 유지됩니다.'
+            ) from None
+        raise WebImportError('HTML 추출 실패: ' + str(error) + ' 기존 작업은 유지됩니다.') from None
     except Exception:
         raise WebImportError('수집 또는 HTML 추출에 실패했습니다. URL·보안 제한·HTML 형식을 확인하세요. 기존 작업은 유지됩니다.') from None
 

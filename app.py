@@ -447,6 +447,8 @@ def render_web_import():
     st.text('최종 URL: ' + preview.final_url)
     st.caption('원본 바이트 SHA-256: ' + preview.raw_sha256)
     st.caption('추출 본문 SHA-256: ' + preview.text_sha256)
+    if preview.quality_warning:
+        st.warning(preview.quality_warning)
     st.text_input('수집 자료 제목 (없으면 직접 입력)', key='web_title', on_change=clear_web_confirmation)
     st.text_input('수집 자료 출처 (직접 확인)', key='web_publisher', on_change=clear_web_confirmation)
     st.text_area('추출 본문 미리보기·수정', key='web_text', on_change=clear_web_confirmation)
