@@ -6,6 +6,7 @@ from document_state import new_book, search_results, evidence_status
 from manual_sources import revision
 from recovery import DEFAULT_MAX_BYTES, RecoveryError, prepare_recovery_work
 from recovery_adapter import build_recovery_work
+from storage import AI_REVIEW_RECORDS
 
 
 def prepare_restored_state(work, *, new_work_id, created_at, max_bytes=DEFAULT_MAX_BYTES):
@@ -33,6 +34,8 @@ def prepare_restored_state(work, *, new_work_id, created_at, max_bytes=DEFAULT_M
                  **{k: v for k, v in flags.items() if k != 'user_approval_current'},
                  verification=[], improvements=[], source_evaluations=[], checked=None,
                  revalidation_needed=True, approval=False, approved_version='', draft_version='')
+    if AI_REVIEW_RECORDS in meta:
+        reset[AI_REVIEW_RECORDS] = meta[AI_REVIEW_RECORDS]
     validated = build_recovery_work(topic=original['블로그 주제'], references=original['참고자료'],
         draft_title=meta.get('draft_title', ''), draft=original['원고'],
         recovery_work_id=new_work_id, created_at=created_at, metadata=reset, max_bytes=max_bytes)
@@ -41,6 +44,7 @@ def prepare_restored_state(work, *, new_work_id, created_at, max_bytes=DEFAULT_M
                  draft=validated['원고'], draft_title=checked['draft_title'],
                  active_work_id=new_work_id, evaluations=[], observed_version='',
                  recovered_from_work_id=original['work_id'])
+    state[AI_REVIEW_RECORDS] = checked.get(AI_REVIEW_RECORDS, {'version': 1, 'records': []})
     for key in ('sources', 'common_search_results', 'manual_sources', 'manual_checked_revision',
                 'draft_revision_history', 'document_states', 'evidence_candidates',
                 'evidence_revision', 'evidence_review_required', 'evidence_verification_status',

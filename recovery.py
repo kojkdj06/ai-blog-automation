@@ -27,7 +27,8 @@ import threading
 import uuid
 from weakref import WeakValueDictionary
 
-from storage import atomic_write, validate_work
+from storage import (AI_REVIEW_RECORDS, MAX_WORK_BYTES, atomic_write, reject_json_constant,
+                     unique_json_object, validate_work)
 
 
 WORK_FIELDS = frozenset({'블로그 주제', '참고자료', '저장한 날짜와 시간', '원고', 'work_id', 'v0.2'})
@@ -38,13 +39,14 @@ META_FIELDS = frozenset({
     'evidence_verification_status', 'publication_ready', 'common_search_results',
     'sources', 'source_evaluations', 'verification', 'checked', 'revalidation_needed',
     'approval', 'draft_version', 'approved_version', 'draft_title', 'draft_body', 'improvements',
+    AI_REVIEW_RECORDS,
 })
 LEGACY_FIELDS = frozenset({
     'id', 'title', 'source', 'source_type', 'published_at', 'identifier', 'claims',
     'applicable_year', 'policy', 'conditions', 'original', 'searched_at', 'mock', 'topic', 'search_result',
 })
 RECOVERY_FIELDS = frozenset({'format_version', 'saved_at', 'sha256'})
-DEFAULT_MAX_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_BYTES = MAX_WORK_BYTES
 MAX_JSON_DEPTH = 64
 MAX_JSON_NODES = 200_000
 _WINDOWS = os.name == 'nt'
@@ -267,19 +269,6 @@ def prepare_recovery_work(work, *, max_bytes=DEFAULT_MAX_BYTES):
     return _work_copy(work, max_bytes)
 
 
-def _unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise RecoveryError('Duplicate JSON fields.')
-        result[key] = value
-    return result
-
-
-def _reject_constant(value):
-    raise RecoveryError('Non-finite JSON numbers are not supported.')
-
-
 def _lock_fd(fd):
     os.lseek(fd, 0, os.SEEK_SET)
     if _WINDOWS:
@@ -487,7 +476,7 @@ class RecoveryStore:
             return None
         try:
             _json_complexity(raw)
-            payload = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+            payload = json.loads(raw, object_pairs_hook=unique_json_object, parse_constant=reject_json_constant)
             _preflight(payload, self.max_bytes)
             if type(payload) is not dict:
                 raise RecoveryError('Invalid snapshot object.')
@@ -610,7 +599,7 @@ class RecoveryStore:
                     pass
                 verify()
                 proposed = Snapshot(deepcopy(data), token, info['saved_at'], changed=True)
-                atomic_write(path, payload)
+                atomic_write(path, payload, max_bytes=self.max_bytes)
                 return proposed
         except OSError as error:
             if proposed is not None:
