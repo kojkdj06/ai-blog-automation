@@ -15,11 +15,10 @@ from datetime import datetime
 from urllib.parse import urlsplit, parse_qsl
 
 from http_fetcher import DocumentStore
-from html_extraction import extract_html, MAX_HTML_BYTES
+from html_extraction import EXTRACTION_VERSIONS, MAX_HTML_BYTES, extract_html
 from manual_sources import validate_sources
 
 MAX_METADATA_BYTES=16*1024
-EXTRACTION_VERSION='html-extraction-v1'
 FIELDS={'version','source_id','raw_path','raw_sha256','extracted_text_sha256','registered_text_sha256',
         'requested_url','final_url','collected_at','extraction_version'}
 
@@ -68,7 +67,7 @@ def _read(path,limit):
 def _validate(data,source_id):
     if type(data) is not dict or set(data)!=FIELDS or type(data['version']) is not int or data['version']!=1:
         raise ProvenanceError('invalid_metadata')
-    if data['source_id']!=source_id or data['extraction_version']!=EXTRACTION_VERSION:
+    if data['source_id']!=source_id or data['extraction_version'] not in EXTRACTION_VERSIONS:
         raise ProvenanceError('invalid_metadata')
     if type(data['raw_path']) is not str or re.fullmatch(r'[0-9a-f]{32}\.bin',data['raw_path']) is None:
         raise ProvenanceError('unsafe_path')
@@ -106,7 +105,7 @@ def _verify_raw(root,data):
     path=root/'data/private/documents'/data['raw_path']
     raw=_read(path,MAX_HTML_BYTES)
     if hashlib.sha256(raw).hexdigest()!=data['raw_sha256']:raise ProvenanceError('raw_hash_mismatch')
-    extracted=extract_html(raw)
+    extracted=extract_html(raw, extraction_version=data['extraction_version'])
     if extracted.text_sha256!=data['extracted_text_sha256']:raise ProvenanceError('extracted_hash_mismatch')
     return path
 
@@ -121,7 +120,7 @@ def save_provenance(project_root,preview,row):
     data=dict(version=1,source_id=source_id,raw_path=original.name,raw_sha256=preview.raw_sha256,
               extracted_text_sha256=preview.text_sha256,registered_text_sha256=row['sha256'],
               requested_url=preview.requested_url,final_url=preview.final_url,
-              collected_at=preview.collected_at,extraction_version=EXTRACTION_VERSION)
+              collected_at=preview.collected_at,extraction_version=preview.extraction_version)
     _validate(data,source_id);_verify_raw(root,data)
     encoded=json.dumps(data,ensure_ascii=False,sort_keys=True).encode('utf8')
     if len(encoded)>MAX_METADATA_BYTES:raise ProvenanceError('metadata_size')

@@ -14,9 +14,20 @@ MAX_TEXT_BYTES = 256 * 1024
 MAX_TITLE_BYTES = 8 * 1024
 MAX_EVENTS = 100_000
 MAX_DEPTH = 256
+LEGACY_EXTRACTION_VERSION = 'html-extraction-v1'
+EXTRACTION_VERSION = 'html-extraction-v2'
+EXTRACTION_VERSIONS = (LEGACY_EXTRACTION_VERSION, EXTRACTION_VERSION)
 VOID = frozenset('area base br col embed hr img input link meta param source track wbr'.split())
 EXCLUDE = frozenset('script style noscript nav navigation footer header aside template iframe object embed svg canvas form button select textarea'.split())
 BLOCK = frozenset('address article blockquote br dd div dl dt figure figcaption h1 h2 h3 h4 h5 h6 hr li main ol p pre section table tr td th ul'.split())
+HEADINGS = frozenset(('h1', 'h2', 'h3', 'h4', 'h5', 'h6'))
+CHROME_MARKERS = frozenset(
+    'breadcrumb breadcrumbs skip-link skip-links gnb lnb site-header site-footer '
+    'global-nav site-nav global-menu site-menu cookie-banner cookie-consent '
+    'site-notice global-notice common-notice'.split()
+)
+CHROME_ROLES = frozenset(('menu', 'menubar', 'complementary', 'search'))
+LOADING_LABELS = frozenset(('loading', 'loading content', 'loading data', '로딩 중', '불러오는 중', '불러오는 중입니다'))
 
 
 class HTMLExtractionError(ValueError):
@@ -26,6 +37,7 @@ class HTMLExtractionError(ValueError):
         super().__init__({'encoding': '지원하지 않거나 충돌하는 HTML 문자 인코딩입니다.',
                           'decode': 'HTML 바이트를 선언된 인코딩으로 해석할 수 없습니다.',
                           'empty': '추출할 본문 텍스트가 없습니다.',
+                          'insufficient': '초기 HTML에서 본문을 확보하지 못했습니다. 브라우저에서 확인한 원문을 직접 등록하세요.',
                           'limit': 'HTML 추출 크기 또는 복잡도 제한을 초과했습니다.',
                           'input': 'HTML 바이트와 양의 정수 제한이 필요합니다.',
                           'parse': 'HTML을 안전하게 해석할 수 없습니다.'}[code])
@@ -40,6 +52,7 @@ class ExtractedHTML:
     text_sha256: str
     # Offsets supplied to future excerpt builders address text, never raw HTML.
     position_unit: str = 'python_unicode_codepoint'
+    quality_warning: str | None = None
 
 
 def _encoding(label):
@@ -136,16 +149,106 @@ class _Text(HTMLParser):
             self.parts.append(re.sub(r'\s+', ' ', data))
 
 
-def extract_html(raw, *, max_html_bytes=MAX_HTML_BYTES, max_text_bytes=MAX_TEXT_BYTES):
+def _lines(parts):
+    return [line for part in ''.join(parts).splitlines() if (line := ' '.join(part.split()))]
+
+
+class _Region:
+    def __init__(self, kind):
+        self.kind = kind
+        self.parts = []
+        self.prose_parts = []
+        self.prose_chars = 0
+        self.link_chars = 0
+
+
+class _BodyText(_Text):
+    def __init__(self, encoding):
+        super().__init__(encoding)
+        self.fallback = _Region('body')
+        self.region = self.fallback
+        self.parts = self.region.parts
+        self.regions = []
+        self.region_depth = 0
+        self.has_script = False
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        role = (attributes.get('role') or '').strip().lower()
+        markers = ((attributes.get('id') or '') + ' ' + (attributes.get('class') or '')).lower().split()
+        if tag == 'script':
+            self.has_script = True
+        if role in CHROME_ROLES or CHROME_MARKERS.intersection(markers) or tag in ('menu', 'dialog'):
+            attrs = [*attrs, ('hidden', None)]
+        super().handle_starttag(tag, attrs)
+        if self.region is self.fallback and tag not in VOID and not self.stack[-1][2]:
+            if tag in ('main', 'article') or role == 'main':
+                self.region = _Region('main' if tag == 'main' or role == 'main' else 'article')
+                self.region_depth = len(self.stack)
+                self.regions.append(self.region)
+                self.parts = self.region.parts
+        if tag in BLOCK:
+            self.region.prose_parts.append('\n')
+        if tag not in VOID and (attributes.get('aria-busy') or '').strip().lower() == 'true':
+            # Keep an explicitly marked main region authoritative even while busy.
+            self.stack[-1] = (tag, True, True, False)
+
+    def handle_endtag(self, tag):
+        super().handle_endtag(tag)
+        if tag in BLOCK:
+            self.region.prose_parts.append('\n')
+        if len(self.stack) < self.region_depth:
+            self.region = self.fallback
+            self.parts = self.region.parts
+            self.region_depth = 0
+
+    def handle_data(self, data):
+        super().handle_data(data)
+        if self.stack and self.stack[-1][2]:
+            return
+        tags = {frame[0] for frame in self.stack}
+        if 'a' in tags:
+            self.region.link_chars += sum(char.isalnum() for char in data)
+        elif not HEADINGS.intersection(tags):
+            self.region.prose_chars += sum(char.isalnum() for char in data)
+            self.region.prose_parts.append(re.sub(r'\s+', ' ', data))
+
+    def body(self):
+        if self.regions:
+            readable = [region for region in self.regions if self._has_prose(region)]
+            if not readable:
+                raise HTMLExtractionError('insufficient')
+            region = max(readable, key=lambda item: (item.kind == 'main', item.prose_chars))
+            warning = ('추출 영역에 링크가 많습니다. 필요한 본문이 포함됐는지 원문과 비교하세요.'
+                       if region.link_chars > 2 * region.prose_chars else None)
+            return _lines(region.parts), warning
+        lines = _lines(self.fallback.parts)
+        if lines and not self._has_prose(self.fallback):
+            raise HTMLExtractionError('insufficient')
+        return lines, (
+            '본문 영역을 특정하지 못했습니다. 공통 안내나 누락된 내용이 있는지 원문과 비교하세요.')
+
+    def _has_prose(self, region):
+        if not region.prose_chars:
+            return False
+        if not self.has_script:
+            return True
+        return any(line.casefold().rstrip(' .…!') not in LOADING_LABELS and any(c.isalnum() for c in line)
+                   for line in _lines(region.prose_parts))
+
+
+def extract_html(raw, *, max_html_bytes=MAX_HTML_BYTES, max_text_bytes=MAX_TEXT_BYTES,
+                 extraction_version=EXTRACTION_VERSION):
     """Return detached text/hash metadata; no fallback decoding or invented title.
 
     Supports UTF-8 (optional BOM), explicit EUC-KR and CP949 aliases. Encoding meta
     is sniffed in the first 4096 bytes before body; conflicting/unsupported or late
     incompatible declarations fail. Decode errors are strict. Paragraph whitespace
-    is normalized, not preserved byte-for-byte. No CSS/layout/JS interpretation.
+    is normalized. No CSS/layout/JS interpretation. v1 is kept for provenance replay.
     """
     if (type(raw) is not bytes or any(type(v) is not int or v < 1
-                                    for v in (max_html_bytes,max_text_bytes))):
+                                    for v in (max_html_bytes,max_text_bytes))
+            or extraction_version not in EXTRACTION_VERSIONS):
         raise HTMLExtractionError('input')
     if len(raw) > max_html_bytes:
         raise HTMLExtractionError('limit')
@@ -164,18 +267,19 @@ def extract_html(raw, *, max_html_bytes=MAX_HTML_BYTES, max_text_bytes=MAX_TEXT_
             html = (raw[len(codecs.BOM_UTF8):] if raw.startswith(codecs.BOM_UTF8) else raw).decode(encoding, errors='strict')
         except UnicodeError:
             raise HTMLExtractionError('decode') from None
-        parser = _Text(encoding)
+        parser = _Text(encoding) if extraction_version == LEGACY_EXTRACTION_VERSION else _BodyText(encoding)
         parser.feed(html)
         parser.close()
-        text = '\n\n'.join(line for part in ''.join(parser.parts).splitlines()
-                           if (line := ' '.join(part.split())))
+        lines, warning = parser.body() if isinstance(parser, _BodyText) else (_lines(parser.parts), None)
+        text = '\n\n'.join(lines)
         title = ' '.join(''.join(parser.title_parts).split()) or None
         encoded = text.encode('utf-8')
         if len(encoded) > max_text_bytes or (title is not None and len(title.encode('utf-8')) > MAX_TITLE_BYTES):
             raise HTMLExtractionError('limit')
         if not text:
             raise HTMLExtractionError('empty')
-        return ExtractedHTML(title,text,encoding,hashlib.sha256(raw).hexdigest(),hashlib.sha256(encoded).hexdigest())
+        return ExtractedHTML(title,text,encoding,hashlib.sha256(raw).hexdigest(),hashlib.sha256(encoded).hexdigest(),
+                             quality_warning=warning)
     except HTMLExtractionError:
         raise
     except Exception:
