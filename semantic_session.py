@@ -1,4 +1,5 @@
-"""Session-only review workflow; no persistence, approval writes or automatic POST."""
+"""Live review controls and explicit archival into the current work."""
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -10,6 +11,9 @@ from manual_sources import revision
 from openai_review import prepare_review, run_review
 from semantic_review import validate_result
 from recovery_restore import restore_incomplete
+from semantic_records import (SemanticRecordError, append_record, create_record,
+                              evaluate_currentness, validate_records)
+from storage import AI_REVIEW_RECORDS
 
 
 def reset(state):
@@ -23,7 +27,7 @@ def restore_keys(state):
     # Streamlit trigger/button values cannot be assigned during transaction rollback.
     # Remove the epoch instead; old buttons disappear when widgets are rebuilt.
     return tuple(k for k in state if k.startswith('semantic_') and not
-                 re.fullmatch(r'semantic_(local|prepare|execute|retry|ack)_[0-9a-f-]{36}',k))
+                 re.fullmatch(r'semantic_(local|prepare|execute|retry|ack|archive)_[0-9a-f-]{36}',k))
 
 
 def identity(state):
@@ -50,7 +54,8 @@ def synchronize(state):
 
 
 def clear_request(state):
-    for key in ('semantic_preview','semantic_result','semantic_ack_revision','semantic_consent_revision','semantic_error'):
+    for key in ('semantic_preview', 'semantic_result', 'semantic_ack_revision', 'semantic_ack_at',
+                'semantic_ack_record_id', 'semantic_consent_revision', 'semantic_error', 'semantic_archive_error'):
         state.pop(key,None)
     state['semantic_consent_epoch']=str(uuid.uuid4())
     # A running attempt is never made retryable by an ordinary widget change.
@@ -75,6 +80,31 @@ def allowed(state):
     return state.get('semantic_mode_'+state['semantic_epoch'])=='OpenAI 실제 외부 전송'
 
 
+def _archive(state, root, token):
+    state.pop('semantic_archive_error', None)
+    try:
+        confirmed_revision = state.get('semantic_ack_revision')
+        if not confirmed_revision or not token or state.get('semantic_ack_record_id') != token:
+            raise SemanticRecordError('현재 AI 결과를 먼저 사람이 확인해야 합니다.')
+        current = prepare_current(state, root)
+        selections, radius = options(state)
+        provenance = {candidate['source_id']: candidate['provenance_status']
+                      for claim in current['input']['claims'] for candidate in claim['candidates']}
+        record = create_record(
+            state['semantic_result'], state['semantic_review'], state.get('draft', ''),
+            state.get('manual_sources', []), state.get('draft_title', ''),
+            selections=selections, model=json.loads(current['body'])['model'], context_radius=radius,
+            provenance=provenance, record_id=state['semantic_ack_record_id'],
+            created_at=datetime.now(timezone.utc).isoformat(), origin_work_id=state['active_work_id'],
+            confirmed_at=state['semantic_ack_at'], confirmed_revision=confirmed_revision)
+        state[AI_REVIEW_RECORDS] = append_record(state.get(AI_REVIEW_RECORDS), record)
+        state['semantic_archived_record_id'] = record['record_id']
+    except SemanticRecordError as error:
+        state['semantic_archive_error'] = str(error)
+    except (ValueError, KeyError, OSError):
+        state['semantic_archive_error'] = '현재 AI 결과 또는 입력·원본 상태를 다시 확인하세요.'
+
+
 def action(state,root,name,token=None):
     """Callbacks run before Streamlit's script; repeat recovery/owner gates here."""
     import streamlit as st
@@ -82,6 +112,9 @@ def action(state,root,name,token=None):
         st.stop()
         return
     if not synchronize(state):
+        return
+    if name == 'archive':
+        _archive(state, root, token)
         return
     if name=='changed':
         clear_request(state)
@@ -130,8 +163,10 @@ def action(state,root,name,token=None):
             state['semantic_attempt']={'phase':'succeeded','revision':current['request_revision']}
         elif name=='ack':
             result=validate_result(state['semantic_result'],current)
-            if token==result['request_revision']:
+            if token==result['request_revision'] and state.get('semantic_ack_revision') != token:
                 state['semantic_ack_revision']=token
+                state['semantic_ack_at']=datetime.now(timezone.utc).isoformat()
+                state['semantic_ack_record_id']=str(uuid.uuid4())
     except Exception:
         if name=='execute' and state.get('semantic_attempt',{}).get('phase')=='running':
             state['semantic_attempt']={'phase':'failed'}
@@ -175,7 +210,7 @@ def render(state,root):
         st.json(review)
     st.subheader('OpenAI 의미 대조 — 실제 외부 전송')
     st.warning('AI 판단은 사실 검증·게시 승인이 아닙니다. supports_in_context도 사람의 확인이 필요합니다.')
-    st.caption('AI 결과·사람 확인은 현재 세션에만 유지되며 수동 저장·자동 저장·복구본에 포함되지 않습니다.')
+    st.caption('현재 AI 실행 상태와 확인 권한은 세션에만 유지됩니다. 확인한 결과를 명시적으로 추가하면 작업의 과거 기록으로 보관됩니다.')
     mode=st.radio('의미 대조 실행 모드',['외부 전송 꺼짐 (기본)','OpenAI 실제 외부 전송'],
                   key='semantic_mode_'+epoch,on_change=callback,args=('changed',))
     sentences={s['sentence_id']:s for s in review['sentences']}
@@ -256,6 +291,53 @@ def render(state,root):
         with st.expander('AI 결과 전체 JSON'): st.json(result)
         st.button('이 결과를 사람이 확인함 (승인 아님)',key='semantic_ack_'+epoch,on_click=callback,
                   args=('ack',result['request_revision']))
-        if state.get('semantic_ack_revision')==result['request_revision']: st.info('현재 결과를 확인했습니다. 게시 승인과 무관합니다.')
+        if state.get('semantic_ack_revision') == result['request_revision']:
+            st.info('현재 결과를 확인했습니다. 게시 승인과 무관합니다.')
+            if result['execution'] == 'ai_assisted':
+                archived = state.get('semantic_archived_record_id') == state['semantic_ack_record_id']
+                st.button('확인한 AI 검토 결과를 과거 기록으로 추가', key='semantic_archive_'+epoch,
+                          on_click=callback, args=('archive', state['semantic_ack_record_id']), disabled=archived)
+                if archived:
+                    st.caption('과거 기록에 추가했습니다. 작업을 저장하면 기록도 함께 저장됩니다.')
+    if state.get('semantic_archive_error'):
+        st.error(state['semantic_archive_error'])
     if state.get('semantic_error'): st.error(state['semantic_error'])
     st.caption('세션 메모리만으로 브라우저 재시작·다중 탭의 중복 과금을 완전히 방지하지 못합니다. 시간 초과·중단 후 재요청도 과금될 수 있습니다.')
+
+
+def render_records(state):
+    import streamlit as st
+    if restore_incomplete(state) or AI_REVIEW_RECORDS not in state:
+        return
+    if not st.checkbox('과거 AI 검토 기록 보기', key='show_ai_review_records'):
+        return
+    st.caption('과거 AI 검토 기록은 참고용입니다. 현재 사실 검증·게시 승인과 무관하며 AI를 다시 실행하지 않습니다.')
+    try:
+        records = validate_records(state[AI_REVIEW_RECORDS])['records']
+        for record in reversed(records):
+            current = evaluate_currentness(record, state.get('draft', ''),
+                                           state.get('manual_sources', []), state.get('draft_title', ''))
+            claims = {claim['sentence_id']: claim for claim in record['claims']}
+            with st.expander('AI 검토 기록 · ' + record['created_at']):
+                st.text('모델: ' + record['model'])
+                st.text('알고리즘: ' + record['review_algorithm'] + ' / ' + record['semantic_algorithm'])
+                st.text('당시 사용자 확인 시각: ' + record['confirmed_at'])
+                if current['input_match']:
+                    st.info('현재 원고·등록 자료와 일치합니다. 별도의 검토가 필요합니다.')
+                else:
+                    st.warning('현재 원고·자료와의 일치를 확인하지 못했습니다. 재검토가 필요합니다.')
+                for assessment in record['ai_result']['assessments']:
+                    claim = claims[assessment['sentence_id']]
+                    st.text('검토 문장: ' + claim['text'])
+                    for candidate in claim['candidates']:
+                        st.text('근거 후보: ' + candidate['source_title'] + ' / ' + candidate['source_id'])
+                        st.text(candidate['context']['text'])
+                        st.text('원본 관찰 상태: ' + candidate['provenance_status'])
+                    st.text('AI 판단: ' + assessment['outcome'])
+                    st.text('설명: ' + assessment['reason'])
+                    for citation in assessment['citations']:
+                        st.text('당시 AI 인용: ' + citation['text'])
+                if record['ai_result']['source_relations']:
+                    st.json(record['ai_result']['source_relations'])
+    except SemanticRecordError as error:
+        st.error(str(error))

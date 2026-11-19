@@ -1,4 +1,4 @@
-from semantic_session import render as render_semantic_review, reset as reset_semantic_review, restore_keys as semantic_restore_keys
+from semantic_session import render as render_semantic_review, render_records, reset as reset_semantic_review, restore_keys as semantic_restore_keys
 from blogger_ui import render as render_blogger, reset_work as reset_blogger_work
 from dataclasses import replace
 import json
@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from storage import validate_work, atomic_write, digest
+from storage import AI_REVIEW_RECORDS, atomic_write, digest, read_work_json
 from source_provenance import save_provenance
 from fetch_policy import FetchPolicyError, validate_url
 from web_import import collect_preview, confirmed_source, WebImportError
@@ -119,12 +119,12 @@ def metadata(work_id=None):
                 draft_version=draft_version(), approved_version=st.session_state.get("approved_version", ""),
                 draft_title=st.session_state.get("draft_title", ""),
                 draft_body=st.session_state.get("draft", ""),
-                improvements=[r for r in st.session_state.get("verification", []) if r['status'] != 'verified'])
+                improvements=[r for r in st.session_state.get("verification", []) if r['status'] != 'verified'],
+                **({AI_REVIEW_RECORDS: st.session_state[AI_REVIEW_RECORDS]} if AI_REVIEW_RECORDS in st.session_state else {}))
 
 
 def read_work(file_path):
-    with file_path.open(encoding="utf-8") as file:
-        data = validate_work(json.load(file))
+    data = read_work_json(file_path)
     if "document_states" in data.get("v0.2", {}):
         validate_book(data["v0.2"]["document_states"],
                       search_results(data["v0.2"].get("sources", []), data["v0.2"].get("common_search_results", [])),
@@ -184,6 +184,9 @@ def load_selected_file():
     st.session_state["references"] = data["참고자료"]
     st.session_state["draft"] = data.get("원고", "")
     meta = data.get("v0.2", {})
+    st.session_state.pop(AI_REVIEW_RECORDS, None)
+    if AI_REVIEW_RECORDS in meta:
+        st.session_state[AI_REVIEW_RECORDS] = meta[AI_REVIEW_RECORDS]
     st.session_state['draft_revision_history'] = meta.get('draft_revision_history', [])
     st.session_state["manual_sources"] = meta.get("manual_sources", [])
     st.session_state["manual_checked_revision"] = meta.get("manual_checked_revision", "")
@@ -499,14 +502,15 @@ def restore_selected_candidate():
                          'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
                          'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
                          'web_error', 'web_notice') or key in AI_GENERATION_SESSION_KEYS or
-              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_')) or
-               key in semantic_restore_keys(st.session_state)]
+              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_'))]
     updates = dict(prepared, recovery_contexts=contexts, recovery_loaded_manual=False,
         recovery_restored_work_id=new_id, recovery_setup_failed=False,
         candidate_widget_epoch=new_id, manual_form_epoch=new_id, recovery_candidate_choice='restored')
     # Revoke outside the journal: failed/interrupted rollback must not revive consent.
     # Keep OAuth handle and the same draft client's duplicate-attempt guards.
     reset_blogger_work(st.session_state)
+    for key in semantic_restore_keys(st.session_state):
+        st.session_state.pop(key, None)
     try:
         apply_session_patch(st.session_state, updates, remove)
     except Exception:
@@ -1077,6 +1081,7 @@ with review_section:
 
 with review_section:
     render_semantic_review(st.session_state, data_dir.parent)
+    render_records(st.session_state)
 
 with input_section:
     selected_file = st.session_state.get("selected_file") if filenames else None

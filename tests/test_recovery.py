@@ -727,8 +727,8 @@ class RecoveryTests(unittest.TestCase):
     def test_directory_change_after_first_commit_is_uncertain_not_not_saved(self):
         original = recovery.atomic_write
         moved = self.store.root.with_name('recovery-after-commit')
-        def publish_then_swap(path, payload):
-            original(path, payload)
+        def publish_then_swap(path, payload, **options):
+            original(path, payload, **options)
             try:
                 self.store.root.rename(moved)
             except PermissionError:

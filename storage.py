@@ -9,10 +9,48 @@ from document_state import validate_book, search_results, evidence_revision
 from manual_sources import validate_sources as validate_manual_sources, revision as manual_revision
 from evidence_candidates import validate_book as validate_candidates
 from draft_revisions import validate_history
+from semantic_records import validate_records
+
+
+MAX_WORK_BYTES = 16 * 1024 * 1024
+AI_REVIEW_RECORDS = 'ai_review_records'
+
+
+def _read_bytes(path, max_bytes):
+    with path.open('rb') as file:
+        if os.fstat(file.fileno()).st_size > max_bytes:
+            raise ValueError('작업 파일 크기 제한을 초과했습니다.')
+        raw = file.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError('작업 파일 크기 제한을 초과했습니다.')
+    return raw
+
+
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('JSON에 중복 키가 있습니다.')
+        result[key] = value
+    return result
+
+
+def reject_json_constant(_):
+    raise ValueError('JSON 숫자 값이 올바르지 않습니다.')
+
+
+def read_work_json(path, *, max_bytes=MAX_WORK_BYTES):
+    raw = _read_bytes(path, max_bytes)
+    try:
+        data = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_json_object,
+                          parse_constant=reject_json_constant)
+    except (UnicodeError, RecursionError, json.JSONDecodeError):
+        raise ValueError('작업 JSON 형식 또는 중첩이 올바르지 않습니다.') from None
+    return validate_work(data)
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(_read_bytes(path, MAX_WORK_BYTES)).hexdigest()
 
 
 def validate_work(data):
@@ -30,6 +68,9 @@ def validate_work(data):
     typed(data, 'work_id', str, '작업', True)
     meta = data.get('v0.2', {})
     require(type(meta) is dict, 'v0.2')
+    if AI_REVIEW_RECORDS in meta:
+        require(type(meta[AI_REVIEW_RECORDS]) is dict, 'AI 검토 기록 묶음')
+        validate_records(meta[AI_REVIEW_RECORDS])
     validate_history(meta.get('draft_revision_history', []))
     manual = validate_manual_sources(meta.get('manual_sources', []))
     if 'manual_sources_revision' in meta:
@@ -107,14 +148,26 @@ def validate_work(data):
     return data
 
 
-def atomic_write(path, data, new=False):
+def atomic_write(path, data, new=False, *, max_bytes=MAX_WORK_BYTES):
     validate_work(data)
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
                                          prefix='.draft_', suffix='.tmp', delete=False) as file:
             temp=Path(file.name)
-            json.dump(data,file,ensure_ascii=False,indent=2)
+            remaining = max_bytes
+
+            class BoundedWriter:
+                def write(self, chunk):
+                    nonlocal remaining
+                    remaining -= len(chunk.encode('utf-8'))
+                    if os.linesep == '\r\n':
+                        remaining -= chunk.count('\n')
+                    if remaining < 0:
+                        raise ValueError('저장할 작업 JSON의 크기 제한을 초과했습니다.')
+                    file.write(chunk)
+
+            json.dump(data, BoundedWriter(), ensure_ascii=False, indent=2, allow_nan=False)
             file.flush()
             os.fsync(file.fileno())
         if new:
