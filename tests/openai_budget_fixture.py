@@ -9,6 +9,7 @@ from openai_budget import Approval, Permit, authorize, configured_limits, initia
 
 LIMITS_ENV = {f'OPENAI_BUDGET_{key}_MICROUSD': value for key, value in
               (('CALL', '1000000'), ('WORK', '10000000'), ('MONTH', '20000000'))}
+LIMITS_ENV['AIBLOG_AI_MODE'] = 'legacy-openai'
 
 
 def use_budget(test):

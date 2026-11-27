@@ -23,7 +23,7 @@ def main(argv=None, *, inspector=None, fetcher_factory=None, output=None):
     def emit(value):
         # 환경변수는 출력하지 않습니다. 보고 대상 URL 등이 비밀 값을 반사해도 제거합니다.
         text=json.dumps(value,ensure_ascii=False)
-        for name in ('TAVILY_API_KEY','OPENAI_API_KEY'):
+        for name in ('TAVILY_API_KEY','OPENAI_API_KEY','GEMINI_API_KEY'):
             secret=os.environ.get(name)
             if secret: text=text.replace(secret,'[REDACTED]')
         sink(json.loads(text))

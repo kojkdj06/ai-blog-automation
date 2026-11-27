@@ -6,25 +6,19 @@ import os
 import re
 from pathlib import Path
 import socket
-from urllib import error, request
+from urllib import error
 
 from evaluation.fact_review import prepare_case, read_json, validate_cases
 from evaluation.review_worksheets import DATA
-from openai_transport import MAX_RESPONSE_BYTES, TIMEOUT_SECONDS
+from gemini_wire import (ENDPOINT, MODEL, MAX_RESPONSE_BYTES, build_body, decode, encoded,
+                         post_gemini, response_text, semantic_envelope)
 from semantic_review import SUPPORTED_MODELS, parse_response
 
 
-MODEL = 'gemini-3.5-flash-lite'
 CASES = ('synthetic-01', 'synthetic-04', 'synthetic-06', 'synthetic-20', 'synthetic-37')
-ENDPOINT = f'https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent'
 DATASET_HASH = 'bd8e21503f4d0cc8cff15f9e0b21a861915a5690bd83c38d12bd28d63f1b7a5e'
 APPROVAL_HASH = '761ae4c1b3a15b56a656f203524c1477a7f805014ed1fa3885ffc6d2d39c157b'
 STATE_NAME = '.ai-blog-gemini-fact-review-pilot-v1'
-
-
-def encoded(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'),
-                      allow_nan=False).encode('utf-8')
 
 
 def pinned_json(name, digest):
@@ -59,67 +53,16 @@ def prepare(prepared_file, case_id, model=MODEL):
         raise ValueError('Local prepared request differs from regenerated request.')
     contents = payload['input'][0]['content']
     schema = payload['text']['format']['schema']
-    # Reduce Gemini schema compilation complexity. The local validator keeps all bounds.
-    def gemini_schema(node):
-        return {key: (gemini_schema(value) if key == 'items' else
-                      {name: gemini_schema(field) for name, field in value.items()}
-                      if key == 'properties' else value)
-                for key, value in node.items()
-                if key not in ('minLength', 'maxLength', 'minItems', 'maxItems')}
-
-    body = encoded(dict(
-        systemInstruction=dict(parts=[dict(text=payload['instructions'])]),
-        contents=[dict(role='user', parts=[dict(text=item['text']) for item in contents])],
-        generationConfig=dict(candidateCount=1, maxOutputTokens=payload['max_output_tokens'],
-                              responseMimeType='application/json',
-                              responseJsonSchema=gemini_schema(schema)),
-    ))
+    body = build_body(payload['instructions'], [item['text'] for item in contents],
+                      payload['max_output_tokens'], schema)
     # Approval binds the actual Gemini model endpoint as well as the body.
     digest = sha256(encoded(dict(endpoint=ENDPOINT, body=json.loads(body)))).hexdigest()
     return dict(case_id=case_id, model=model, baseline=baseline, body=body, request_sha256=digest)
 
 
-def post_gemini(body, key):
-    class NoRedirect(request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-
-    req = request.Request(ENDPOINT, data=body, method='POST',
-                          headers={'x-goog-api-key': key, 'Content-Type': 'application/json'})
-    with request.build_opener(NoRedirect).open(req, timeout=TIMEOUT_SECONDS) as response:
-        return response.read(MAX_RESPONSE_BYTES + 1)
-
-
 def normalize(raw, prepared):
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise ValueError('Gemini response exceeded the size limit.')
-
-    def unique(pairs):
-        value = dict(pairs)
-        if len(value) != len(pairs):
-            raise ValueError('Duplicate Gemini response key.')
-        return value
-
-    response = json.loads(raw, object_pairs_hook=unique)
-    candidate, = response['candidates']
-    if response.get('promptFeedback', {}).get('blockReason') or candidate['finishReason'] != 'STOP':
-        raise ValueError('Gemini response was blocked or incomplete.')
-    content = candidate['content']
-    if content['role'] != 'model' or not content['parts']:
-        raise ValueError('Expected a Gemini model response.')
-    parts = []
-    for part in content['parts']:
-        if part.get('thought') is True:
-            continue
-        if set(part) != {'text'} or type(part['text']) is not str:
-            raise ValueError('Unexpected Gemini output part.')
-        parts.append(part['text'])
-    if not parts:
-        raise ValueError('Expected structured Gemini response text.')
-    envelope = dict(status='completed', output=[dict(
-        type='message', role='assistant', status='completed',
-        content=[dict(type='output_text', text=''.join(parts))])])
-    return parse_response(encoded(envelope), prepared['baseline'])
+    text = response_text(decode(raw))
+    return parse_response(semantic_envelope(text), prepared['baseline'])
 
 
 def write_new(path, raw):

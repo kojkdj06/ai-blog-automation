@@ -1,5 +1,6 @@
 """Tavily 준비 어댑터. 기본 비활성, 원문 수집·사실 검증 없음."""
 import hashlib
+import hmac
 import json
 import os
 import socket
@@ -43,9 +44,21 @@ def approval_binding(payload, work_id, key, work_version=None):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def require_free_plan(key, period):
+    fingerprint = hashlib.sha256(key.encode('utf-8')).hexdigest()
+    if (os.environ.get('TAVILY_FREE_CONFIRMED_PERIOD') != period
+            or not hmac.compare_digest(os.environ.get('TAVILY_FREE_KEY_SHA256', '').encode('utf-8'),
+                                       fingerprint.encode('ascii'))):
+        raise TavilyError('free_plan_unconfirmed',
+                          '이 Tavily 키의 당월 무료 플랜과 종량제 비활성을 확인하세요.')
+
+
 def live_search(payload, key, timeout=10, *, allow_network=False):
-    if not allow_network:
+    if not allow_network or os.environ.get('TAVILY_ENABLE_NETWORK') != '1':
         raise TavilyError('disabled','실제 Tavily 요청은 기본 비활성화되어 있습니다.')
+    require_free_plan(key, datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y-%m'))
+    if type(payload) is not dict or payload != search_payload(payload.get('query')):
+        raise TavilyError('invalid_query','승인된 Tavily Basic 검색 형식만 전송할 수 있습니다.')
     req=request.Request('https://api.tavily.com/search',data=json.dumps(payload).encode('utf-8'),
                         headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},method='POST')
     # 인증 헤더가 다른 호스트로 전달되지 않게 redirect를 차단합니다.
@@ -98,6 +111,8 @@ class TavilyProvider:
             raise TavilyError('invalid_query','검색 주제를 입력해 주세요.')
         if self.ledger is None:
             raise BudgetError('무료 예산 원장이 설정되지 않아 호출을 차단했습니다.')
+        if self.transport is None:
+            require_free_plan(key, datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y-%m'))
         return key
 
     def approve(self, topic, *, work_id, approval_id, work_version=None):

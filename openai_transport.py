@@ -1,5 +1,6 @@
 """Minimal fixed-host Responses POST; no retries, logging, redirects or state."""
 from urllib import request
+from ai_mode import legacy_openai_enabled
 
 MAX_RESPONSE_BYTES = 256 * 1024
 TIMEOUT_SECONDS = 30
@@ -10,6 +11,8 @@ class OpenAITransportError(ValueError):
 
 
 def post_response(body, key, *, max_response_bytes=MAX_RESPONSE_BYTES, timeout=TIMEOUT_SECONDS):
+    if not legacy_openai_enabled():
+        raise OpenAITransportError('무료 운영 모드에서 OpenAI 호출이 차단됩니다.')
     class NoRedirect(request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None

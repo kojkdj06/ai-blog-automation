@@ -5,9 +5,10 @@ import os
 import re
 import socket
 from urllib import error
+from ai_mode import legacy_openai_enabled
 
 from claim_review import check_web_provenance
-from semantic_review import build_request, parse_response, SemanticReviewError
+from semantic_review import build_request, parse_response, SemanticReviewError, SUPPORTED_MODELS
 from openai_transport import post_response
 from openai_budget import BudgetError, metered_post
 
@@ -24,6 +25,8 @@ def prepare_review(review, draft, sources, title='', *, selections, context_radi
     Never accepts a cached caller claim that a damaged source is intact.
     """
     model=os.environ.get('OPENAI_REVIEW_MODEL','')
+    if model not in SUPPORTED_MODELS:
+        raise OpenAIReviewError('OPENAI_REVIEW_MODEL이 없거나 문서상 지원이 확인되지 않은 모델입니다.')
     prepared=build_request(review,draft,sources,title,selections=selections,model=model,context_radius=context_radius,standard_tier=True)
     if provenance_root is not None:
         ids={c['source_id'] for s in prepared['input']['claims'] for c in s['candidates']}
@@ -60,6 +63,8 @@ def run_review(review, draft, sources, title='', *, selections, context_radius=1
             raw=json.dumps(dict(status='completed',output=[dict(type='message',role='assistant',status='completed',
                                 content=[dict(type='output_text',text=json.dumps(data))])])).encode()
         else:
+            if not legacy_openai_enabled():
+                raise OpenAIReviewError('무료 운영 모드에서 OpenAI 호출이 차단됩니다.')
             key=os.environ.get('OPENAI_API_KEY','').strip()
             if not key or '\r' in key or '\n' in key:
                 raise OpenAIReviewError('환경변수 OPENAI_API_KEY를 안전하게 설정하세요.')

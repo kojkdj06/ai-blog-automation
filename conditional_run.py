@@ -118,7 +118,7 @@ def advance(path, state, url, run, stage, handlers):
         stage = next_stage
 
 
-def render(st, root, execute_generation, semantic_action):
+def render(st, root, execute_generation, semantic_action, *, preserve_failure=None):
     from workspace_ui import action_button
     from recovery_restore import restore_incomplete
     from work_topic import draft_pending, transition_pending
@@ -136,7 +136,7 @@ def render(st, root, execute_generation, semantic_action):
     path = Path(root) / 'data/private/workflow-v30.sqlite3'
     with st.expander('조건부 통합 실행'):
         url = st.text_input('기관에서 직접 확인한 공식 원문 주소', key='workflow_url_input')
-        st.caption('현재 주제로 Tavily 1회 → 지정 주소 HTML 1건 → 등록 확인 → OpenAI 생성·의미 검토 각 1회 → 품질 점검 → 사람 검수. 각 API의 기존 승인과 비용 한도를 사용합니다.')
+        st.caption('현재 주제로 Tavily 1회 → 지정 주소 HTML 1건 → 등록 확인 → AI 생성·의미 검토 각 1회 → 품질 점검 → 사람 검수. 각 호출에 승인과 사용량 제한이 적용됩니다.')
         try:
             row = status(path, owner[0])
             if restore_incomplete(state) or draft_pending(state) or transition_pending(state):
@@ -237,7 +237,7 @@ def render(st, root, execute_generation, semantic_action):
                                    dispatch_guard=partial(result_guard, dispatch=True))
                 if (state.get('ai_generation_attempt') != dict(id=prepared[0], phase='completed')
                         or state.get('ai_generation_error')):
-                    raise Halt(state.get('ai_generation_error') or '생성 결과와 비용 예약을 확인하세요.')
+                    raise Halt(state.get('ai_generation_error') or '생성 결과와 사용량 예약을 확인하세요.')
                 return {'workflow_draft_revision': digest([state['draft_title'], state['draft']])}
 
             def current():
@@ -279,7 +279,7 @@ def render(st, root, execute_generation, semantic_action):
                 if (result.get('request_revision') != revision or covered != required or state.get('semantic_attempt', {}).get('phase') != 'succeeded' or not data.get('assessments')
                         or result.get('local_results') or any(a['outcome'] != 'supports_in_context' for a in data['assessments'])
                         or any(r['content_relation'] != 'consistent' for r in data['source_relations'])):
-                    raise Halt('의미 검토 실패·근거 부족·상충 가능성이 있습니다. 사실 검토 결과와 비용을 확인하세요.')
+                    raise Halt('의미 검토 실패·근거 부족·상충 가능성이 있습니다. 검토 결과와 사용량을 확인하세요.')
                 return {}
 
             def quality(result_guard):
@@ -300,6 +300,12 @@ def render(st, root, execute_generation, semantic_action):
             advance(path, state, url, run, stage, dict(search=search, collect=collect, registered=registered,
                     generate=generate, evidence=evidence, review=review, quality=quality))
             updated = status(path, owner[0])
+            if (preserve_failure and updated and updated[0] == run and updated[2] == 'stopped'
+                    and STEPS[updated[1]] in ('generate', 'review') and owns_response(state, owner)):
+                if preserve_failure():
+                    st.info('중단 직전 작업을 별도 복구 후보로 저장했습니다.')
+                else:
+                    st.warning('복구 사본을 저장하지 못했습니다. 화면의 작업을 수동 저장하세요.')
             st.info(FINAL if updated[2] == 'done' else updated[3] or LABELS[STEPS[updated[1]]])
         except (ValueError, OSError, sqlite3.Error):
             st.warning('실행 계획을 확인할 수 없습니다. 공식 주소, 작업 상태 및 로컬 기록 위치를 확인하세요.')

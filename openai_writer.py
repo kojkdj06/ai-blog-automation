@@ -4,6 +4,7 @@ import os
 import re
 import socket
 from urllib import request, error
+from ai_mode import legacy_openai_enabled
 
 from writer import build_generation_input
 from openai_transport import post_response, OpenAITransportError
@@ -99,6 +100,8 @@ def prepare_draft_request(topic, references, manual_sources):
 
 
 def send_draft_request(body, *, allow_network=False, permit=None, dispatch_guard=None):
+    if not legacy_openai_enabled():
+        raise OpenAIWriterError('무료 운영 모드에서 OpenAI 호출이 차단됩니다.')
     """Send the body the caller has prepared and authorized, without rebuilding it."""
     if allow_network is not True:
         raise OpenAIWriterError('실제 AI 생성은 명시적 선택과 전송 동의가 필요합니다.')

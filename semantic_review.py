@@ -5,6 +5,7 @@ from itertools import combinations
 import json
 
 from claim_review import validate_review, ClaimReviewError
+from gemini_wire import MODEL as GEMINI_MODEL
 
 MAX_REQUEST_BYTES = 64 * 1024
 MAX_SEMANTIC_BYTES = 32 * 1024
@@ -82,8 +83,8 @@ def build_request(review, draft, sources, title='', *, selections, model, contex
     can fit entirely in the bounded context; no separate full document is attached.
     provenance is bounded observation data; the I/O coordinator obtains it afresh.
     """
-    if type(model) is not str or model not in SUPPORTED_MODELS:
-        raise SemanticReviewError('OPENAI_REVIEW_MODEL이 없거나 문서상 지원이 확인되지 않은 모델입니다.')
+    if type(model) is not str or model not in SUPPORTED_MODELS | {GEMINI_MODEL}:
+        raise SemanticReviewError('의미 검토 모델이 없거나 지원되지 않습니다.')
     if type(context_radius) is not int or context_radius not in (120,400):
         raise SemanticReviewError('문맥은 120자 또는 명시적으로 선택한 400자만 지원합니다.')
     if (type(selections) is not dict or not 1 <= len(selections) <= 3 or
