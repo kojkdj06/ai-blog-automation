@@ -1,0 +1,249 @@
+.2026-11-08 23:37:21.816 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:21.816 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.103 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.103 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.251 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+..2026-11-08 23:37:22.254 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.254 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.254 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.254 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.254 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.254 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:22.812 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.812 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.812 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.812 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.812 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:22.812 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.041 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.236 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:23.524 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.524 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.524 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.524 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.524 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.524 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:23.991 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+..............2026-11-08 23:37:24.287 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.287 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.287 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.287 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.287 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:24.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.659 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.659 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.659 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:24.659 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:25.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:25.499 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.500 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.500 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.500 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.500 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:25.774 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.775 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.775 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.775 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:25.775 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:26.124 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+..........2026-11-08 23:37:26.408 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:27.012 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:27.353 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:27.824 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:28.339 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:28.835 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:29.112 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+...............2026-11-08 23:37:29.686 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:29.686 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:29.686 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:29.686 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:29.686 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:29.686 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:30.160 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.160 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.160 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.160 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.160 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.160 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:30.710 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.710 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.710 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.710 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.710 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:30.710 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.239 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:31.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:31.898 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.898 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.898 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.898 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.898 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:31.898 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:32.245 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.246 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.246 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.246 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.246 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.246 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:32.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.658 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:32.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:32.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+........2026-11-08 23:37:33.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:33.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:33.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:33.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:33.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:33.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:34.022 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.022 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.022 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.022 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.022 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.022 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:34.345 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.345 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.345 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.345 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.345 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.345 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:34.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:34.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:35.370 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:35.370 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:35.370 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:35.371 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:35.371 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:35.371 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:35.848 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:36.084 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.085 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.085 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.085 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.085 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.085 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:36.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:36.879 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.880 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.880 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.880 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.880 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:36.880 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.............................2026-11-08 23:37:37.447 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:37.960 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:38.471 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:38.826 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:39.169 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:39.494 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:39.724 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:40.038 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:40.460 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:40.772 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:41.184 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+........2026-11-08 23:37:41.522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:41.923 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.923 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.923 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.923 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.923 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:41.923 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.....................usage: run_offline.py [-h] [--dataset DATASET]
+                      [--method {lexical_v1,lexical_v2,lexical_v3,lexical_v4,lexical_v5}]
+                      [--baseline-method {lexical_v1,lexical_v2,lexical_v3,lexical_v4}]
+                      [--output-dir OUTPUT_DIR]
+run_offline.py: error: ����� data �������� �� ����� ����� �� �����ϴ�.
+..........2026-11-08 23:37:42.701 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:42.701 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:42.701 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:42.701 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:42.701 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:43.073 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.073 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.073 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.073 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.073 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.300 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.494 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+..............2026-11-08 23:37:43.837 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.837 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:43.837 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:44.126 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:44.408 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:44.963 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:45.333 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:45.699 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:45.974 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:46.325 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:46.888 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:47.258 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:47.911 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+................................................................2026-11-08 23:37:48.581 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:49.240 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.................2026-11-08 23:37:49.845 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:50.300 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:50.786 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:51.220 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:51.642 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:52.230 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:52.415 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:52.942 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:53.173 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:53.616 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 23:37:54.078 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+................2026-11-08 23:37:54.644 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+..............................................2026-11-08 23:37:55.731 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:55.931 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:56.121 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:56.388 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:56.852 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 23:37:57.357 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.
+----------------------------------------------------------------------
+Ran 335 tests in 35.854s
+
+OK
+{"case_count": 60, "positive_cases": 49, "no_evidence_cases": 11, "precision_at_1": {"value": 0.9795918367346939, "numerator": 48, "denominator": 49}, "recall_at_5": {"value": 0.9795918367346939, "numerator": 48.0, "denominator": 49}, "no_evidence_false_positive_rate": {"value": 0.0, "numerator": 0, "denominator": 11}, "numeric_precision": {"value": 1.0, "numerator": 25, "denominator": 25}, "numeric_recall": {"value": 0.9259259259259259, "numerator": 25, "denominator": 27}, "numeric_confusion": {"tp": 25, "fp": 0, "fn": 2, "tn": 55}}
+TC-010 | input=legacy 3-field JSON | expected=empty draft | actual=empty draft | PASS
+UI workflow | save/load/edit/revalidate/approval/atomic failure/no sources | PASS; user JSON unchanged
+{"test": "TC-001", "input": "A/B/C ��", "expected": "B �⺻ 60, C ���Ǻ� 70 ����", "actual": {"claim": "���ǿ� ���� �ִ� �� 70�� �� ����", "error_type": "conditional_amount", "status": "review_needed", "reason": "���� ���α��� ���Ǻ� ����. ���� ������߰� ���� ������ ���� �������� Ȯ���ؾ� �մϴ�.", "source_ids": ["C", "B"]}, "passed": true}
+{"test": "TC-002", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "amount: review_needed", "actual": [{"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "amount", "status": "review_needed", "reason": "���� �⺻ �ݾ��� �� 60�� ���Դϴ�. 70�� ���� ���Ǻ� �������� �߰� Ȯ�� �ʿ�.", "source_ids": ["B"]}], "passed": true}
+{"test": "TC-003", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "age: review_needed", "actual": [{"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "age", "status": "review_needed", "reason": "���� ������ �� 19~34���Դϴ�.", "source_ids": ["B"]}], "passed": true}
+{"test": "TC-004", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "eligibility: review_needed", "actual": [{"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "eligibility", "status": "review_needed", "reason": "�ҵ� ������ �����ϸ� ���� ���¡���û �ڰ� Ȯ���� �ʿ��մϴ�.", "source_ids": ["B"]}, {"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "eligibility", "status": "review_needed", "reason": "�ҵ� ������ �����ϸ� ���� ���¡���û �ڰ� Ȯ���� �ʿ��մϴ�.", "source_ids": ["B"]}], "passed": true}
+{"test": "TC-005", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "documents: review_needed", "actual": [{"claim": "��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.", "error_type": "documents", "status": "review_needed", "reason": "D�� �������� ���� �ʿ�. ���α� �Ǵ� ������ �����ϹǷ� ���� ��û �ȳ� ��Ȯ�� �ʿ�.", "source_ids": ["C", "D"]}], "passed": true}
+{"test": "TC-006", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "future: review_needed", "actual": [{"claim": "�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "error_type": "future", "status": "review_needed", "reason": "���� 50��60�� �� ���������� �̷� Ȯ�븦 �޹�ħ�� �� �����ϴ�.", "source_ids": ["A", "B"]}], "passed": true}
+{"test": "TC-007", "input": "���� ����", "expected": "����� �ʿ�", "actual": true, "passed": true}
+{"test": "TC-008", "input": "���� �ڷ� ����", "expected": "verified ����", "actual": [{"claim": "2026�� ���� ����", "error_type": "missing_official", "status": "insufficient", "reason": "�ش� ���� ���� ������ ���� ���� �Ϸ�� ó���� �� �����ϴ�.", "source_ids": ["C", "D"]}, {"claim": "���ǿ� ���� �ִ� �� 70�� �� ����", "error_type": "conditional_amount", "status": "review_needed", "reason": "���� ���α��� ���Ǻ� ����. ���� ������߰� ���� ������ ���� �������� Ȯ���ؾ� �մϴ�.", "source_ids": ["C"]}, {"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "amount", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "eligibility", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "age", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "eligibility", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.", "error_type": "documents", "status": "review_needed", "reason": "D�� �������� ���� �ʿ�. ���α� �Ǵ� ������ �����ϹǷ� ���� ��û �ȳ� ��Ȯ�� �ʿ�.", "source_ids": ["C", "D"]}, {"claim": "�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "error_type": "future", "status": "review_needed", "reason": "���� 50��60�� �� ���������� �̷� Ȯ�븦 �޹�ħ�� �� �����ϴ�.", "source_ids": []}], "passed": true}
+{"test": "TC-009", "input": "�˻� ��� ����", "expected": "insufficient", "actual": [{"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "error_type": "missing_sources", "status": "insufficient", "reason": "�˻� ��� ����. �߰� �ڷᰡ �ʿ��մϴ�.", "source_ids": []}], "passed": true}
+User JSON / Tavily ledger unchanged: True
+Timing: {"wall_seconds": 36.30722730001435, "collection_seconds": 0.4497847000020556, "execution_seconds": 35.8538983000326, "cpu_seconds": 13.25, "tests": 335, "skipped": 0, "passed": true, "user_data_unchanged": true, "app_runs": 485, "python": "3.13.6 (tags/v3.13.6:4e66535, Aug  6 2025, 14:36:00) [MSC v.1944 64 bit (AMD64)]", "command": ["tests/run_offline.py", "--timings-json", "tests/timing_v033d8.json"]}

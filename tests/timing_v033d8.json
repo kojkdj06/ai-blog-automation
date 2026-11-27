@@ -1,0 +1,1694 @@
+{
+  "wall_seconds": 36.30722730001435,
+  "collection_seconds": 0.4497847000020556,
+  "execution_seconds": 35.8538983000326,
+  "cpu_seconds": 13.25,
+  "tests": 335,
+  "skipped": 0,
+  "passed": true,
+  "user_data_unchanged": true,
+  "app_runs": 485,
+  "per_test": [
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_approval_and_mutable_fixture_injection_are_rejected",
+      "seconds": 0.000125400023534894,
+      "app_runs": 0
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_fresh_sessions_never_share_mutable_state",
+      "seconds": 0.4357734999503009,
+      "app_runs": 2
+    },
+    {
+      "test": "test_app_test_support.AppPreparationTests.test_only_immutable_source_is_cached_and_roots_are_distinct",
+      "seconds": 0.0014190000365488231,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisAppTests.test_equal_numbers_no_candidate_and_no_comparison_stay_safe",
+      "seconds": 0.5579064000048675,
+      "app_runs": 8
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisAppTests.test_v1_load_keeps_approval_and_selection_until_explicit_research",
+      "seconds": 0.7117288000299595,
+      "app_runs": 9
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisAppTests.test_warning_selection_save_reload_and_safety",
+      "seconds": 0.7531899999594316,
+      "app_runs": 10
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_100_vs_50_won_warning",
+      "seconds": 0.00016300001880154014,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_ambiguous_context_missing_values_or_range_granularity",
+      "seconds": 0.001001099997665733,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_amount_ranked_above_period_and_target",
+      "seconds": 0.000937500037252903,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_application_period_ranked_above_shared_generic_keywords",
+      "seconds": 0.0009092999971471727,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_conditional_or_different_policy_context_is_not_comparable",
+      "seconds": 0.00046170002315193415,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_currency_unit_normalization_never_verifies",
+      "seconds": 0.00025129999266937375,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_equal_or_different_numbers_under_different_conditions_need_review",
+      "seconds": 0.0007384999771602452,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_mixed_fields_do_not_claim_comparability",
+      "seconds": 0.00020840001525357366,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_new_warning_and_rank_tampering_rejected",
+      "seconds": 0.0015703000244684517,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_reordered_candidates_do_not_rebind_by_index",
+      "seconds": 0.0008336000028066337,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_target_ranked_above_amount",
+      "seconds": 0.00046930002281442285,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_v1_retained_and_common_identity_is_unchanged",
+      "seconds": 0.0007488999981433153,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_analysis.AnalysisTests.test_year_age_dates_duration_differences",
+      "seconds": 0.000764199998229742,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_clear_exclusion_reason_is_visible",
+      "seconds": 0.37209230003645644,
+      "app_runs": 5
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_edit_history_and_invalidation_work_with_review_only",
+      "seconds": 0.4185931000392884,
+      "app_runs": 6
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_personal_approval_and_mock_check_do_not_validate_review",
+      "seconds": 0.42260549997445196,
+      "app_runs": 6
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_review_visible_with_reason_and_no_approval_or_selection",
+      "seconds": 0.27479789999779314,
+      "app_runs": 3
+    },
+    {
+      "test": "test_candidate_triage.TriageAppTests.test_save_reload_preserves_review_without_promoting_it",
+      "seconds": 0.584278299997095,
+      "app_runs": 6
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_abbreviation_and_punctuation_are_not_automatically_same",
+      "seconds": 0.00017640000442042947,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_different_explicit_names_and_items_remain_excluded",
+      "seconds": 0.0001556000206619501,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_fixed_dataset_numeric_pairs_and_separate_metrics",
+      "seconds": 0.04504820000147447,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_json_cannot_promote_review_or_forge_selection",
+      "seconds": 0.0015962999896146357,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_old_v3_reproduction_and_candidate_id_are_stable",
+      "seconds": 0.0008529999759048223,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_omitted_name_and_unnamed_are_review_only",
+      "seconds": 0.00010310002835467458,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_pools_disjoint_and_review_cannot_be_selected",
+      "seconds": 0.0008836999768391252,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_relative_date_is_review_not_general",
+      "seconds": 0.00010030000703409314,
+      "app_runs": 0
+    },
+    {
+      "test": "test_candidate_triage.TriageTests.test_same_policy_applicant_count_is_general_without_numeric_promotion",
+      "seconds": 8.049997268244624e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateAppTests.test_failure_isolation_editing_approval_evidence_and_roundtrip",
+      "seconds": 0.9446033999556676,
+      "app_runs": 14
+    },
+    {
+      "test": "test_document_state.DocumentStateAppTests.test_malformed_saved_state_shows_error_not_app_crash",
+      "seconds": 0.4706972999847494,
+      "app_runs": 7
+    },
+    {
+      "test": "test_document_state.DocumentStateAppTests.test_new_save_is_separate_work_and_old_saved_file_unchanged",
+      "seconds": 0.51512300001923,
+      "app_runs": 8
+    },
+    {
+      "test": "test_document_state.DocumentStateAppTests.test_new_search_resets_collection_only_and_keeps_same_draft_approval",
+      "seconds": 0.49639009998645633,
+      "app_runs": 8
+    },
+    {
+      "test": "test_document_state.DocumentStateAppTests.test_old_json_load_defaults_to_not_attempted_without_auto_write",
+      "seconds": 0.2769420999684371,
+      "app_runs": 3
+    },
+    {
+      "test": "test_document_state.DocumentStateAppTests.test_real_search_summary_state_does_not_use_actual_fetcher",
+      "seconds": 0.5644514999585226,
+      "app_runs": 10
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_actual_collection_blocked_without_invoking_fetcher",
+      "seconds": 0.0006508000078611076,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_duplicate_search_items_do_not_create_widget_collisions",
+      "seconds": 0.0005383999668993056,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_evidence_changes_do_not_imply_publication_or_revoke_approval",
+      "seconds": 0.0005380000220611691,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_failure_isolated_then_other_document_succeeds",
+      "seconds": 0.0007662000134587288,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_initial_states_and_mock_success_are_distinct",
+      "seconds": 0.0005672000115737319,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_legacy_three_field_and_old_v02_compatible",
+      "seconds": 0.000597700010985136,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_malformed_state_and_source_link_rejected",
+      "seconds": 0.0008141000289469957,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_mock_path_rejects_actual_method_result",
+      "seconds": 0.0006062999600544572,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_new_work_copy_does_not_mutate_previous_book",
+      "seconds": 0.0004228000179864466,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_real_success_reference_is_unconfirmed_without_file_access",
+      "seconds": 0.0014213999966159463,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_saved_status_flags_cannot_forge_publication",
+      "seconds": 0.0009903000318445265,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_search_run_and_work_scopes_do_not_reuse_states",
+      "seconds": 0.000615999975707382,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_source_data_unmodified_no_summary_as_original",
+      "seconds": 0.0005577999982051551,
+      "app_runs": 0
+    },
+    {
+      "test": "test_document_state.DocumentStateTests.test_tls_diagnostic_fields_preserved_in_metadata_and_history",
+      "seconds": 0.0006041000015102327,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_direct_edit_invalidates_and_preserves_untouched_sentences",
+      "seconds": 0.4741912999888882,
+      "app_runs": 7
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_invalid_or_unchanged_edit_preserves_approval_and_history",
+      "seconds": 0.5495170999784023,
+      "app_runs": 8
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_json_roundtrip_and_previous_draft_visible",
+      "seconds": 0.7775354000041261,
+      "app_runs": 10
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_multiple_edits_keep_all_snapshots",
+      "seconds": 0.41102800000226125,
+      "app_runs": 6
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_no_candidate_sentence_can_be_edited",
+      "seconds": 0.3473770000273362,
+      "app_runs": 4
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_old_work_load_does_not_leak_revision_history",
+      "seconds": 0.4116482000099495,
+      "app_runs": 6
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_stale_form_cannot_overwrite_new_draft",
+      "seconds": 0.3257242999970913,
+      "app_runs": 4
+    },
+    {
+      "test": "test_draft_revisions.RevisionAppTests.test_warning_selected_excerpt_and_no_automatic_edit",
+      "seconds": 0.42965529998764396,
+      "app_runs": 6
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_duplicate_sentence_edits_only_chosen_occurrence",
+      "seconds": 0.0004848999669775367,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_edit_preserves_rest_and_snapshot",
+      "seconds": 0.00040820002323016524,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_empty_unchanged_and_stale_edits_rejected",
+      "seconds": 0.00042559998109936714,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_history_corruption_is_rejected",
+      "seconds": 0.0007496000034734607,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_history_survives_deleted_source_and_unrelated_later_draft",
+      "seconds": 0.00040880002779886127,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_legacy_json_and_multiple_independent_edits",
+      "seconds": 0.0004829999525099993,
+      "app_runs": 0
+    },
+    {
+      "test": "test_draft_revisions.RevisionContractTests.test_three_sentence_states_and_selected_candidate",
+      "seconds": 0.0006797999958507717,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_deselection_revokes_approval_and_research_discards_choices",
+      "seconds": 0.605711699987296,
+      "app_runs": 10
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_display_candidates_no_match_and_no_publication",
+      "seconds": 0.3225768000120297,
+      "app_runs": 4
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_draft_change_clears_before_save_and_return_does_not_restore",
+      "seconds": 0.6172024999978021,
+      "app_runs": 10
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_legacy_load_clears_previous_candidates",
+      "seconds": 0.4084028999786824,
+      "app_runs": 6
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_save_fresh_session_reload_selection_and_approval",
+      "seconds": 0.7141168999951333,
+      "app_runs": 9
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_source_delete_clears",
+      "seconds": 0.42963590001454577,
+      "app_runs": 6
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_source_edit_clears",
+      "seconds": 0.3654218000010587,
+      "app_runs": 5
+    },
+    {
+      "test": "test_evidence_candidates.CandidateAppTests.test_title_change_clears",
+      "seconds": 0.36873069999273866,
+      "app_runs": 5
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_candidate_provenance_and_excerpt_offsets",
+      "seconds": 0.0004002000205218792,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_empty_and_deterministic_context",
+      "seconds": 0.0006655000033788383,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_exact_and_keywords_and_no_candidate",
+      "seconds": 0.0005110999918542802,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_legacy_and_additive_json",
+      "seconds": 0.0008303999784402549,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_long_excerpt_is_bounded_original_substring",
+      "seconds": 0.0029564000433310866,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_mock_sources_never_enter_manual_contract",
+      "seconds": 0.000824799994006753,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_selection_and_deselection_without_mutating_input",
+      "seconds": 0.0007639999967068434,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_split_offsets_and_duplicate_sentence_identity",
+      "seconds": 0.0003628000267781317,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_stale_draft_title_source_edit_and_deletion_rejected",
+      "seconds": 0.0012928000069223344,
+      "app_runs": 0
+    },
+    {
+      "test": "test_evidence_candidates.CandidateContractTests.test_tampered_excerpt_identity_and_selection_rejected",
+      "seconds": 0.0024940999574027956,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.ACLTests.test_broad_write_blocks_and_preserves_inheritance_report",
+      "seconds": 0.00443139998242259,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.ACLTests.test_missing_or_malformed_acl_nodes_block",
+      "seconds": 0.004873500030953437,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.ACLTests.test_readonly_users_group_allowed",
+      "seconds": 0.0038920999504625797,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.ACLTests.test_safe_missing_candidate_not_created",
+      "seconds": 0.004138800024520606,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.ACLTests.test_sandbox_user_and_wrong_location_block",
+      "seconds": 0.004794100008439273,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.ACLTests.test_unknown_owner_or_reparse_or_null_acl_blocks",
+      "seconds": 0.007482199987862259,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_default_inspection_no_network_no_creation",
+      "seconds": 0.0012256000190973282,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_execute_requires_explicit_url",
+      "seconds": 0.0009390999912284315,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_execute_requires_separate_approval",
+      "seconds": 0.000837799976579845,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_failure_no_retry_and_disabled",
+      "seconds": 0.0015343999839387834,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_fake_transport_cli_success_and_disablement",
+      "seconds": 0.00501369999255985,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_inspection_exception_fails_closed",
+      "seconds": 0.0008654000121168792,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_invalid_url_not_echoed",
+      "seconds": 0.0008473999914713204,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_missing_directory_requires_own_approval",
+      "seconds": 0.00111109996214509,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_report_redacts_secret_if_reflected_in_inspection_reason",
+      "seconds": 0.0015480000292882323,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_second_check_failure_blocks",
+      "seconds": 0.001285600010305643,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_subprocess_missing_approval_does_not_inspect_or_spawn_dns",
+      "seconds": 0.14129360002698377,
+      "app_runs": 0
+    },
+    {
+      "test": "test_fetch_once.CLITests.test_unsafe_storage_blocks_even_with_all_options",
+      "seconds": 0.0010445000370964408,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_delete_invalidates_and_stays_deleted_after_reload",
+      "seconds": 0.5130125000141561,
+      "app_runs": 8
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_edit_invalidates_and_survives_save_reload",
+      "seconds": 0.5110144999925978,
+      "app_runs": 8
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_invalid_edit_preserves_registered_data_and_approval",
+      "seconds": 0.3551460000453517,
+      "app_runs": 5
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_missing_each_required_field_does_not_mutate_state",
+      "seconds": 0.34314839995931834,
+      "app_runs": 5
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_mock_and_manual_remain_separate_during_search_and_generation",
+      "seconds": 0.32477849995484576,
+      "app_runs": 4
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_normal_register_display_and_no_execution",
+      "seconds": 0.22950840002158657,
+      "app_runs": 2
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_old_file_load_clears_manual_state_without_writing",
+      "seconds": 0.3144313999800943,
+      "app_runs": 4
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_recomputed_hash_cannot_reuse_old_approval",
+      "seconds": 0.4222237999783829,
+      "app_runs": 6
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_registration_revokes_existing_approval",
+      "seconds": 0.3119460999732837,
+      "app_runs": 4
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_save_load_exact_data_and_approval_compatibility",
+      "seconds": 0.4116152999922633,
+      "app_runs": 6
+    },
+    {
+      "test": "test_manual_sources.ManualAppTests.test_tampered_text_prevents_load_without_replacing_session",
+      "seconds": 0.3369197999709286,
+      "app_runs": 4
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_edit_preserves_identity_registration_and_updates_revision",
+      "seconds": 0.00016140000661835074,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_invalid_url_and_date_rejected_without_lookup",
+      "seconds": 0.00036939996061846614,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_legacy_and_additive_storage_contract",
+      "seconds": 0.00012290000449866056,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_optional_fields",
+      "seconds": 4.4899992644786835e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_original_inputs_hash_and_unverified_status",
+      "seconds": 7.98000255599618e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_required_fields",
+      "seconds": 0.00010000000474974513,
+      "app_runs": 0
+    },
+    {
+      "test": "test_manual_sources.ManualContractTests.test_saved_corruption_and_status_promotion_rejected",
+      "seconds": 0.0002902999985963106,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericAppTests.test_people_warning_display_with_unverified_publication",
+      "seconds": 0.4007279999786988,
+      "app_runs": 6
+    },
+    {
+      "test": "test_numeric_analysis.NumericAppTests.test_percent_warning_render_roundtrip_and_edit_protection",
+      "seconds": 0.6568170000100508,
+      "app_runs": 11
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_ambiguous_and_multiple_values_remain_review",
+      "seconds": 0.0007719999994151294,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_compound_amount_difference",
+      "seconds": 0.0001303000026382506,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_compound_amount_values",
+      "seconds": 0.00011289998656138778,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_different_business_and_conditional_values_are_not_compared",
+      "seconds": 0.0003139000036753714,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_different_percent_basis_and_limits_defer",
+      "seconds": 0.0002471000188961625,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_equal_compound_normalization_does_not_verify",
+      "seconds": 0.0003128000535070896,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_existing_age_range_not_mistaken_for_money_range",
+      "seconds": 0.00013110000872984529,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_fixed_dataset_and_no_new_pair_errors",
+      "seconds": 0.05004240002017468,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_income_and_assets_money_are_comparable_but_not_other_items",
+      "seconds": 0.00040600000647827983,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_invalid_amount_units_not_partially_parsed",
+      "seconds": 0.0001618000096641481,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_old_candidate_numeric_snapshot_and_id_remain_valid",
+      "seconds": 0.0010850999969989061,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_people_difference_and_scope",
+      "seconds": 0.00018580001778900623,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_people_households_applicants_selected_and_region_do_not_mix",
+      "seconds": 0.0002375999465584755,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_people_unit_normalization",
+      "seconds": 0.0001346999779343605,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_percent_difference",
+      "seconds": 0.00011139997513964772,
+      "app_runs": 0
+    },
+    {
+      "test": "test_numeric_analysis.NumericTests.test_percent_synonym_and_decimal_normalization",
+      "seconds": 0.00013509998098015785,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_bad_gold_and_incomplete_numeric_annotation_fail",
+      "seconds": 0.003248099994380027,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_cli_outputs_json_markdown_provenance_and_keeps_dataset",
+      "seconds": 0.04947189998347312,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_frozen_dataset_count_distribution_and_checksum",
+      "seconds": 0.0006752999615855515,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_network_fence",
+      "seconds": 0.001783000014256686,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_output_cannot_write_user_data",
+      "seconds": 0.0013331000227481127,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_real_algorithms_called_and_annotations_not_mutated",
+      "seconds": 0.0031442000181414187,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_repeated_evaluation_is_deterministic",
+      "seconds": 0.00492050003958866,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.EvaluationTests.test_unknown_excerpt_does_not_get_credit_by_matching_source_only",
+      "seconds": 0.0014075000071898103,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.MetricTests.test_hand_calculated_multi_gold_missing_prediction_and_negative_queries",
+      "seconds": 4.630000330507755e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.MetricTests.test_no_gold_numeric_positives_with_predictions_has_zero_precision_undefined_recall",
+      "seconds": 2.5500019546598196e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.MetricTests.test_no_numeric_predictions_with_gold_positive_has_undefined_precision_zero_recall",
+      "seconds": 2.2899999748915434e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.MetricTests.test_rank_six_does_not_count",
+      "seconds": 2.3999949917197227e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.MetricTests.test_top1_wrong_but_recall_complete_and_duplicate_not_double_counted",
+      "seconds": 2.2799998987466097e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_offline_evaluation.MetricTests.test_zero_denominators_are_none_not_perfect",
+      "seconds": 2.1299987565726042e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityAppTests.test_different_policy_returns_none_and_roundtrips",
+      "seconds": 0.3723683999851346,
+      "app_runs": 5
+    },
+    {
+      "test": "test_policy_identity.IdentityAppTests.test_v2_selection_roundtrip_warns_and_research_invalidates",
+      "seconds": 0.7240091999992728,
+      "app_runs": 9
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_additional_program_suffixes_do_not_share_numeric_evidence",
+      "seconds": 0.0002843000111170113,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_comparison_reports_lost_gold_and_unchanged_numeric_pairs",
+      "seconds": 0.03700170002412051,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_different_items_or_only_entity_and_number_abstain",
+      "seconds": 0.00011389999417588115,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_different_names_excluded_even_with_exact_numbers",
+      "seconds": 0.00011010002344846725,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_missing_one_name_or_conflicting_titles_abstain",
+      "seconds": 7.160002132877707e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_mock_contract_still_rejected",
+      "seconds": 0.0005020999815315008,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_multiple_names_are_uncertain",
+      "seconds": 5.23999915458262e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_quoted_names_explicit_suffix_and_no_alias_inference",
+      "seconds": 8.149998029693961e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_same_literal_name_and_whitespace",
+      "seconds": 0.00016920000780373812,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_same_name_does_not_make_unrelated_fact_evidence",
+      "seconds": 0.00011560000712051988,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_title_fallback_does_not_override_conflicting_excerpt",
+      "seconds": 9.210000280290842e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_unnamed_candidates_never_claim_policy_identity",
+      "seconds": 5.470000905916095e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_policy_identity.IdentityTests.test_v1_v2_unchanged_and_v3_identity_is_not_in_candidate_id",
+      "seconds": 0.0012676999904215336,
+      "app_runs": 0
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_changed_work_id_blocked",
+      "seconds": 0.2811014999751933,
+      "app_runs": 3
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_consecutive_saves_refresh_baseline",
+      "seconds": 0.5557180999894626,
+      "app_runs": 9
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_different_file_selection_blocked",
+      "seconds": 0.36991870001656935,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_draft_edit_saves_and_reloads",
+      "seconds": 0.36601379996864125,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_external_change_blocked_without_updating_baseline",
+      "seconds": 0.27476659999229014,
+      "app_runs": 3
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_failed_write_preserves_file_and_save_baseline",
+      "seconds": 0.3506908999988809,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_legacy_file_without_work_id_remains_editable",
+      "seconds": 0.562783400004264,
+      "app_runs": 10
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_references_edit_saves_and_reloads",
+      "seconds": 0.37063510000007227,
+      "app_runs": 5
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_topic_and_references_revoke_approval_and_need_revalidation",
+      "seconds": 0.6529426000197418,
+      "app_runs": 12
+    },
+    {
+      "test": "test_save_policy.SavePolicyTests.test_topic_edit_saves_same_work_and_reloads",
+      "seconds": 0.36945709999417886,
+      "app_runs": 5
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_bad_diagnostic_values_rejected",
+      "seconds": 0.0005808999994769692,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_certificate_categories_are_allowlisted",
+      "seconds": 0.00137489999178797,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_chain_verification_with_numeric_code",
+      "seconds": 0.000633200048469007,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_cleanup_error_does_not_mask_certificate_details",
+      "seconds": 0.0007026999955996871,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_cli_reports_diagnostics_and_disables_both_objects",
+      "seconds": 0.001379599969368428,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_dns_and_tcp_failures",
+      "seconds": 0.0007762000313960016,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_expired_deadline_takes_precedence_over_certificate_error",
+      "seconds": 0.000659800018183887,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_generic_tls_protocol_error",
+      "seconds": 0.0006383999716490507,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_handshake_timeout",
+      "seconds": 0.0006231000297702849,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_hostname_mismatch",
+      "seconds": 0.0006206000107340515,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_http_body_failure_records_status_and_closes_response",
+      "seconds": 0.0006265999982133508,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_http_header_failure_is_not_handshake_failure",
+      "seconds": 0.0006163999787531793,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_legacy_document_without_diagnostics_loads",
+      "seconds": 0.00046959996689110994,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_storage_failure_cleanup",
+      "seconds": 0.0033233999856747687,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_success_has_null_diagnostics",
+      "seconds": 0.0031315000378526747,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSDiagnosticTests.test_unknown_or_malformed_verify_code_is_not_raw_message",
+      "seconds": 0.0009699999936856329,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSStageTransportTests.test_actual_transport_tags_stage_preserves_type_and_closes",
+      "seconds": 0.0034939999459311366,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_diagnostics.TLSStageTransportTests.test_hostname_verification_still_enabled_in_real_context",
+      "seconds": 0.03459080000175163,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_chain_size_and_format_limits",
+      "seconds": 0.0001249000197276473,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_intermediate_absent_from_server_local_candidate_exists",
+      "seconds": 3.940000897273421e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_invalid_der_parser_fails_safely",
+      "seconds": 6.809999467805028e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_loop_does_not_recurse_indefinitely",
+      "seconds": 3.190001007169485e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_missing_issuer_everywhere",
+      "seconds": 2.6399968191981316e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_no_python_anchor_candidate",
+      "seconds": 2.4200009647756815e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_root_omission_not_intermediate_gap",
+      "seconds": 2.5900022592395544e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.ChainTests.test_self_issued_is_not_verified",
+      "seconds": 2.0900042727589607e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.LocalStoreTests.test_keylog_setting_blocks_context_creation",
+      "seconds": 0.0018141000182367861,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.LocalStoreTests.test_local_query_failure_safe_no_raw_exception",
+      "seconds": 0.0009445000323466957,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.LocalStoreTests.test_purpose_filter_and_pkcs7_skipped",
+      "seconds": 0.0009849999914877117,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.LocalStoreTests.test_readonly_comparison_unique_counts_and_safe_summary",
+      "seconds": 0.0008603999740444124,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.LocalStoreTests.test_snapshot_repr_does_not_expose_records",
+      "seconds": 0.0008030000026337802,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.LocalStoreTests.test_unsafe_context_is_rejected",
+      "seconds": 0.0007758000283502042,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_close_failure_is_reported_without_raw_exception",
+      "seconds": 0.00013969995779916644,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_empty_chain_is_safe_unavailable",
+      "seconds": 0.00011639995500445366,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_getter_failure_no_retry_no_exception_leak",
+      "seconds": 0.00020159996347501874,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_no_getter_after_unsafe_context",
+      "seconds": 9.180000051856041e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_only_reads_presented_chain_and_always_closes",
+      "seconds": 0.00019829999655485153,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_raw_certificate_never_serialized_in_report",
+      "seconds": 0.00010849995305761695,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_offline.TLSObjectTests.test_untrusted_diagnostic_exception_is_redacted",
+      "seconds": 0.00011679995805025101,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeCLITests.test_approval_without_execute_is_disabled",
+      "seconds": 0.0005614000256173313,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeCLITests.test_arbitrary_target_option_rejected",
+      "seconds": 0.0003907000063918531,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeCLITests.test_default_cli_subprocess_is_disabled",
+      "seconds": 0.17999889998463914,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeCLITests.test_execute_without_approval_stays_blocked",
+      "seconds": 0.000394799979403615,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeCLITests.test_unknown_options_do_not_echo_secret_values",
+      "seconds": 0.00039109995122998953,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_certificate_failure_still_queries_chain_without_bypass",
+      "seconds": 0.001635399996303022,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_cleanup_failure_is_not_silently_successful",
+      "seconds": 0.0017217000131495297,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_default_disabled_no_dns_tcp_tls_or_trust_query",
+      "seconds": 0.000868000031914562,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_default_tls_security_is_required",
+      "seconds": 0.0317969000316225,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_dns_failure_no_connect",
+      "seconds": 0.0011112999636679888,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_empty_chain_unavailable_and_closed",
+      "seconds": 0.0013221999979577959,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_explicit_approval_required",
+      "seconds": 0.0008527000318281353,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_failed_handshake_chain_getter_raises_no_retry",
+      "seconds": 0.0013766999472863972,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_first_ip_failure_does_not_try_second",
+      "seconds": 0.0011242000036872923,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_handshake_timeout_no_chain_retry",
+      "seconds": 0.0013868999667465687,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_keylog_configuration_blocked_before_context",
+      "seconds": 0.0015601999475620687,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_mixed_public_private_dns_blocked_before_socket",
+      "seconds": 0.0009247999987564981,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_object_cannot_be_reused_for_second_connection",
+      "seconds": 0.0013043999788351357,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_peer_mismatch_blocks_before_tls",
+      "seconds": 0.001172600022982806,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_success_one_pinned_connection_original_sni_and_cleanup",
+      "seconds": 0.001456799975130707,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_tls_peer_mismatch_blocks_chain_query",
+      "seconds": 0.0012942000175826252,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_total_deadline_precedes_certificate_error",
+      "seconds": 0.0013634999631904066,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_unsafe_context_blocked_before_dns",
+      "seconds": 0.0011076999944634736,
+      "app_runs": 0
+    },
+    {
+      "test": "test_tls_probe.ProbeTests.test_watchdog_closes_active_tls_socket",
+      "seconds": 0.0013801000313833356,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.AppTests.test_010_and_workflow",
+      "seconds": 1.263567799993325,
+      "app_runs": 21
+    },
+    {
+      "test": "test_v02.MockTests.test_001",
+      "seconds": 0.00012390001211315393,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_002",
+      "seconds": 8.920003892853856e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_003",
+      "seconds": 7.660000119358301e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_004",
+      "seconds": 7.499998901039362e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_005",
+      "seconds": 7.970002479851246e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_006",
+      "seconds": 7.22000258974731e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_007",
+      "seconds": 6.46000262349844e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_008",
+      "seconds": 0.00012169999536126852,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v02.MockTests.test_009",
+      "seconds": 7.770000956952572e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_age_and_income_independently",
+      "seconds": 5.21000474691391e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_amount_and_eligibility_independently",
+      "seconds": 3.779999678954482e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_blog_reason",
+      "seconds": 2.9699993319809437e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_definite_future",
+      "seconds": 9.380001574754715e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_media_reason",
+      "seconds": 2.8999987989664078e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_official_reason",
+      "seconds": 2.559996210038662e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v021.MaintenanceTests.test_uncertain_future",
+      "seconds": 7.6299998909235e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v022.StableTests.test_atomic_new_failure_cleanup_and_no_overwrite",
+      "seconds": 0.45471400005044416,
+      "app_runs": 7
+    },
+    {
+      "test": "test_v022.StableTests.test_changed_inputs_save_and_external_change_blocked",
+      "seconds": 0.4856198000488803,
+      "app_runs": 8
+    },
+    {
+      "test": "test_v022.StableTests.test_edit_invalidates_approval_and_check",
+      "seconds": 0.4348815000266768,
+      "app_runs": 7
+    },
+    {
+      "test": "test_v022.StableTests.test_legacy_approval_not_trusted",
+      "seconds": 0.4217441999935545,
+      "app_runs": 6
+    },
+    {
+      "test": "test_v022.StableTests.test_malformed_nested_json_shows_error",
+      "seconds": 0.5878822999657132,
+      "app_runs": 10
+    },
+    {
+      "test": "test_v022.StableTests.test_nested_claim_types",
+      "seconds": 0.1853164000203833,
+      "app_runs": 1
+    },
+    {
+      "test": "test_v022.StableTests.test_unchanged_save_rerun_and_reload_keep_approval",
+      "seconds": 0.7579335999907926,
+      "app_runs": 11
+    },
+    {
+      "test": "test_v022.StableTests.test_wrong_target_even_same_fields_blocked",
+      "seconds": 0.44303710001986474,
+      "app_runs": 7
+    },
+    {
+      "test": "test_v031.SearchAppTests.test_ui_roundtrip_and_approval_and_error",
+      "seconds": 0.8952374000218697,
+      "app_runs": 13
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_all_scenarios_preserved",
+      "seconds": 0.0029079000232741237,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_common_mock_contract",
+      "seconds": 0.0003254999755881727,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_evidence_distinct_from_summary_and_no_mock_adapter_for_real",
+      "seconds": 9.139999747276306e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_missing_metadata_unknown_not_fabricated",
+      "seconds": 4.110002191737294e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_reject_malformed_results",
+      "seconds": 0.0001917000045068562,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_saved_common_structure_validation",
+      "seconds": 0.001542000041808933,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v031.SearchContractTests.test_unconnected_provider_no_network_or_fallback",
+      "seconds": 0.00020459998631849885,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_auth_timeout_429_separate_no_key_in_errors",
+      "seconds": 0.021411599998828024,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_budget_expected_and_reserved_boundary",
+      "seconds": 0.023758700001053512,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_concurrent_reservation_and_persistence",
+      "seconds": 0.017493900028057396,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_conversion_and_no_verified_evidence",
+      "seconds": 0.011785499984398484,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_disabled_transport_and_default_mock_no_network",
+      "seconds": 0.006222299998626113,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_fixed_safe_payload_and_key_redaction",
+      "seconds": 0.011252399999648333,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_invalid_responses_keep_reservation",
+      "seconds": 0.022851400019135326,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_missing_key_and_missing_ledger_block",
+      "seconds": 0.0077535000164061785,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_ui_disabled_and_fake_result_roundtrip",
+      "seconds": 0.45471360004739836,
+      "app_runs": 7
+    },
+    {
+      "test": "test_v032a.TavilyTests.test_unexpected_credit_usage_halts_following_calls",
+      "seconds": 0.012808000028599054,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032b_config.ConfigurationTests.test_default_path_stable_across_fresh_process_and_cwd",
+      "seconds": 0.15642510005272925,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032b_config.ConfigurationTests.test_exact_1000_credit_boundary_and_no_reinitialize",
+      "seconds": 0.009385199984535575,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032b_config.ConfigurationTests.test_git_exclusions_using_disposable_repository",
+      "seconds": 0.38181739998981357,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v032b_config.ConfigurationTests.test_override_relative_to_project_and_network_stays_disabled",
+      "seconds": 0.002159999974537641,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_failure_states_do_not_claim_success",
+      "seconds": 0.00041749997762963176,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_hash_matches_original_bytes_and_rejects_tamper",
+      "seconds": 0.00018909998470917344,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_invalid_document_structures",
+      "seconds": 0.00025129999266937375,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_invalid_url_is_blocked_by_fetcher",
+      "seconds": 0.00010760000441223383,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_mock_success_and_common_roundtrip",
+      "seconds": 0.00017900002421811223,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_pdf_and_html_distinct_without_parsing",
+      "seconds": 0.0001449999981559813,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_real_fetcher_unavailable_without_network",
+      "seconds": 0.00038050004513934255,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_size_and_time_limits_return_failure",
+      "seconds": 0.00016250001499429345,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_summary_never_becomes_original_or_verified",
+      "seconds": 0.0002174999681301415,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.DocumentTests.test_unknown_values_and_mock_source_without_url",
+      "seconds": 0.00021399999968707561,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.FetchSecurityTests.test_dns_requires_all_public_addresses_no_resolution",
+      "seconds": 0.00026790000265464187,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.FetchSecurityTests.test_every_redirect_target_revalidated",
+      "seconds": 0.0004539999645203352,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.FetchSecurityTests.test_internal_ipv4_ipv6_and_metadata_denied",
+      "seconds": 0.0011780000058934093,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.FetchSecurityTests.test_invalid_urls_and_credentials",
+      "seconds": 0.00025509996339678764,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033a.FetchSecurityTests.test_policy_config_and_unsupported_content",
+      "seconds": 4.850002005696297e-05,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_ambiguous_framing_and_compression_rejected",
+      "seconds": 0.0008023999980650842,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_connect_and_read_timeout",
+      "seconds": 0.0008079999824985862,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_decompressed_size_exceeded",
+      "seconds": 0.0006941999890841544,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_disabled_has_no_dns_or_transport",
+      "seconds": 0.0007392000406980515,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_dns_pinned_once_peer_mismatch_rejected",
+      "seconds": 0.0006827999604865909,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_dns_process_timeout_is_terminated_without_dns",
+      "seconds": 0.001033000007737428,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_existing_content_preserved_on_collision",
+      "seconds": 0.0041454999591223896,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_gzip_success_and_truncated_stream",
+      "seconds": 0.003487100009806454,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_midstream_failure_and_content_length_truncation",
+      "seconds": 0.0008393999887630343,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_mixed_dns_internal_rejected_before_connect",
+      "seconds": 0.0007941999938338995,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_non200_partial_and_type_mismatch",
+      "seconds": 0.0011243000044487417,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_public_redirect_rechecks_dns_and_peer",
+      "seconds": 0.003345099976286292,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_redirect_internal_and_rebinding_rejected",
+      "seconds": 0.0010389999952167273,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_save_completes_after_deadline_removes_published_file",
+      "seconds": 0.003360500035341829,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_storage_fsync_and_publish_failure_cleanup",
+      "seconds": 0.004874699981883168,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_success_separate_atomic_storage_and_source_unchanged",
+      "seconds": 0.003917000023648143,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_tls_validation_failure",
+      "seconds": 0.0006308999727480114,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_total_timeout_during_dns",
+      "seconds": 0.0005941999843344092,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_total_timeout_during_read",
+      "seconds": 0.0006202000076882541,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.HTTPFetcherTests.test_wire_size_exceeded_without_length",
+      "seconds": 0.0006223000236786902,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.TransportTests.test_deadline_watchdog_closes_active_tls_socket",
+      "seconds": 0.0018319999799132347,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.TransportTests.test_default_tls_context_requires_certificate_and_hostname",
+      "seconds": 0.030576199991628528,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.TransportTests.test_real_transport_disabled_before_socket",
+      "seconds": 0.0001666999887675047,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.TransportTests.test_socket_is_numeric_tls_uses_original_host_and_no_secrets",
+      "seconds": 0.001338200003374368,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033b1.TransportTests.test_tls_failure_closes_socket_before_request",
+      "seconds": 0.0008724000072106719,
+      "app_runs": 0
+    },
+    {
+      "test": "test_v033c2.UserInterfaceTests.test_all_json_calls_are_inside_collapsed_expanders",
+      "seconds": 0.2002399999764748,
+      "app_runs": 1
+    },
+    {
+      "test": "test_v033c2.UserInterfaceTests.test_four_sections_and_save_controls_in_first_section",
+      "seconds": 0.1901009000139311,
+      "app_runs": 1
+    },
+    {
+      "test": "test_v033c2.UserInterfaceTests.test_mock_cards_show_source_summary_status_and_warning",
+      "seconds": 0.26677389995893463,
+      "app_runs": 3
+    },
+    {
+      "test": "test_v033c2.UserInterfaceTests.test_mock_collection_and_approval_do_not_enable_publication",
+      "seconds": 0.4645094000152312,
+      "app_runs": 7
+    },
+    {
+      "test": "test_v033c2.UserInterfaceTests.test_new_save_and_existing_save_keep_schema_and_selection",
+      "seconds": 0.50434760004282,
+      "app_runs": 8
+    },
+    {
+      "test": "test_v033c2.UserInterfaceTests.test_real_summary_card_never_becomes_verified",
+      "seconds": 0.3140115999849513,
+      "app_runs": 4
+    }
+  ],
+  "python": "3.13.6 (tags/v3.13.6:4e66535, Aug  6 2025, 14:36:00) [MSC v.1944 64 bit (AMD64)]",
+  "command": [
+    "tests/run_offline.py",
+    "--timings-json",
+    "tests/timing_v033d8.json"
+  ]
+}

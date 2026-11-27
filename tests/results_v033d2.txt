@@ -1,0 +1,74 @@
+2026-11-08 14:15:20.022 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 14:15:20.713 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:21.025 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:21.426 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:21.871 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:22.316 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:22.570 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+...............2026-11-08 14:15:23.065 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:23.589 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:23.901 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:24.442 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:24.827 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 14:15:25.255 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:25.471 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:25.851 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:26.198 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.............................2026-11-08 14:15:26.736 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:27.158 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:27.596 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:27.908 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:28.207 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:28.505 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:28.711 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:28.994 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:29.363 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:29.632 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:29.991 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+........2026-11-08 14:15:30.304 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:30.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:31.256 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:31.693 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:32.136 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:32.514 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:32.953 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:33.568 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:34.017 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:34.717 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+................................................................2026-11-08 14:15:35.458 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 14:15:36.033 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.................2026-11-08 14:15:36.535 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:36.910 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:37.335 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:37.724 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:38.109 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:38.614 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:38.806 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 14:15:39.251 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:39.467 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:39.846 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-08 14:15:40.244 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+................2026-11-08 14:15:40.760 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+..............................................2026-11-08 14:15:41.793 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:41.983 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:42.163 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:42.406 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:42.795 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.2026-11-08 14:15:43.235 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+.
+----------------------------------------------------------------------
+Ran 240 tests in 23.489s
+
+OK
+TC-010 | input=legacy 3-field JSON | expected=empty draft | actual=empty draft | PASS
+UI workflow | save/load/edit/revalidate/approval/atomic failure/no sources | PASS; user JSON unchanged
+{"test": "TC-001", "input": "A/B/C ��", "expected": "B �⺻ 60, C ���Ǻ� 70 ����", "actual": {"claim": "���ǿ� ���� �ִ� �� 70�� �� ����", "error_type": "conditional_amount", "status": "review_needed", "reason": "���� ���α��� ���Ǻ� ����. ���� ������߰� ���� ������ ���� �������� Ȯ���ؾ� �մϴ�.", "source_ids": ["C", "B"]}, "passed": true}
+{"test": "TC-002", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "amount: review_needed", "actual": [{"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "amount", "status": "review_needed", "reason": "���� �⺻ �ݾ��� �� 60�� ���Դϴ�. 70�� ���� ���Ǻ� �������� �߰� Ȯ�� �ʿ�.", "source_ids": ["B"]}], "passed": true}
+{"test": "TC-003", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "age: review_needed", "actual": [{"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "age", "status": "review_needed", "reason": "���� ������ �� 19~34���Դϴ�.", "source_ids": ["B"]}], "passed": true}
+{"test": "TC-004", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "eligibility: review_needed", "actual": [{"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "eligibility", "status": "review_needed", "reason": "�ҵ� ������ �����ϸ� ���� ���¡���û �ڰ� Ȯ���� �ʿ��մϴ�.", "source_ids": ["B"]}, {"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "eligibility", "status": "review_needed", "reason": "�ҵ� ������ �����ϸ� ���� ���¡���û �ڰ� Ȯ���� �ʿ��մϴ�.", "source_ids": ["B"]}], "passed": true}
+{"test": "TC-005", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "documents: review_needed", "actual": [{"claim": "��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.", "error_type": "documents", "status": "review_needed", "reason": "D�� �������� ���� �ʿ�. ���α� �Ǵ� ������ �����ϹǷ� ���� ��û �ȳ� ��Ȯ�� �ʿ�.", "source_ids": ["C", "D"]}], "passed": true}
+{"test": "TC-006", "input": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "expected": "future: review_needed", "actual": [{"claim": "�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "error_type": "future", "status": "review_needed", "reason": "���� 50��60�� �� ���������� �̷� Ȯ�븦 �޹�ħ�� �� �����ϴ�.", "source_ids": ["A", "B"]}], "passed": true}
+{"test": "TC-007", "input": "���� ����", "expected": "����� �ʿ�", "actual": true, "passed": true}
+{"test": "TC-008", "input": "���� �ڷ� ����", "expected": "verified ����", "actual": [{"claim": "2026�� ���� ����", "error_type": "missing_official", "status": "insufficient", "reason": "�ش� ���� ���� ������ ���� ���� �Ϸ�� ó���� �� �����ϴ�.", "source_ids": ["C", "D"]}, {"claim": "���ǿ� ���� �ִ� �� 70�� �� ����", "error_type": "conditional_amount", "status": "review_needed", "reason": "���� ���α��� ���Ǻ� ����. ���� ������߰� ���� ������ ���� �������� Ȯ���ؾ� �մϴ�.", "source_ids": ["C"]}, {"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "amount", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.", "error_type": "eligibility", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "age", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.", "error_type": "eligibility", "status": "insufficient", "reason": "���� ���� ����. ���� Ȯ�� �ʿ�.", "source_ids": []}, {"claim": "��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.", "error_type": "documents", "status": "review_needed", "reason": "D�� �������� ���� �ʿ�. ���α� �Ǵ� ������ �����ϹǷ� ���� ��û �ȳ� ��Ȯ�� �ʿ�.", "source_ids": ["C", "D"]}, {"claim": "�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "error_type": "future", "status": "review_needed", "reason": "���� 50��60�� �� ���������� �̷� Ȯ�븦 �޹�ħ�� �� �����ϴ�.", "source_ids": []}], "passed": true}
+{"test": "TC-009", "input": "�˻� ��� ����", "expected": "insufficient", "actual": [{"claim": "2026����� ���δ� ��� û�� �����ڿ��� �ſ� 70�� ���� �����մϴ�.\n���� ����� �� 19������ 39�������̸�, �ҵ��̳� ��� ���¿� ������� ������ ��û�� �� �ֽ��ϴ�.\n��û ����� ���� Ȩ���������� �¶������� ��û�ϸ� �Ǹ�, ������ ���� ������ �ʿ����� �ʽ��ϴ�.\n�ش� ��å�� 2025�⺸�� ���� �ݾ��� Ȯ��Ǿ�����, �����ε� ���������� Ȯ��� �����Դϴ�.", "error_type": "missing_sources", "status": "insufficient", "reason": "�˻� ��� ����. �߰� �ڷᰡ �ʿ��մϴ�.", "source_ids": []}], "passed": true}
+User JSON / Tavily ledger unchanged: True

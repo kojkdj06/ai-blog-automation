@@ -1,0 +1,204 @@
+test_failure_isolation_editing_approval_evidence_and_roundtrip (test_document_state.DocumentStateAppTests.test_failure_isolation_editing_approval_evidence_and_roundtrip) ... ok
+test_malformed_saved_state_shows_error_not_app_crash (test_document_state.DocumentStateAppTests.test_malformed_saved_state_shows_error_not_app_crash) ... ok
+test_new_save_is_separate_work_and_old_saved_file_unchanged (test_document_state.DocumentStateAppTests.test_new_save_is_separate_work_and_old_saved_file_unchanged) ... ok
+test_new_search_resets_collection_only_and_keeps_same_draft_approval (test_document_state.DocumentStateAppTests.test_new_search_resets_collection_only_and_keeps_same_draft_approval) ... ok
+test_old_json_load_defaults_to_not_attempted_without_auto_write (test_document_state.DocumentStateAppTests.test_old_json_load_defaults_to_not_attempted_without_auto_write) ... ok
+test_real_search_summary_state_does_not_use_actual_fetcher (test_document_state.DocumentStateAppTests.test_real_search_summary_state_does_not_use_actual_fetcher) ... ok
+test_actual_collection_blocked_without_invoking_fetcher (test_document_state.DocumentStateTests.test_actual_collection_blocked_without_invoking_fetcher) ... ok
+test_duplicate_search_items_do_not_create_widget_collisions (test_document_state.DocumentStateTests.test_duplicate_search_items_do_not_create_widget_collisions) ... ok
+test_evidence_changes_do_not_imply_publication_or_revoke_approval (test_document_state.DocumentStateTests.test_evidence_changes_do_not_imply_publication_or_revoke_approval) ... ok
+test_failure_isolated_then_other_document_succeeds (test_document_state.DocumentStateTests.test_failure_isolated_then_other_document_succeeds) ... ok
+test_initial_states_and_mock_success_are_distinct (test_document_state.DocumentStateTests.test_initial_states_and_mock_success_are_distinct) ... ok
+test_legacy_three_field_and_old_v02_compatible (test_document_state.DocumentStateTests.test_legacy_three_field_and_old_v02_compatible) ... ok
+test_malformed_state_and_source_link_rejected (test_document_state.DocumentStateTests.test_malformed_state_and_source_link_rejected) ... ok
+test_mock_path_rejects_actual_method_result (test_document_state.DocumentStateTests.test_mock_path_rejects_actual_method_result) ... ok
+test_new_work_copy_does_not_mutate_previous_book (test_document_state.DocumentStateTests.test_new_work_copy_does_not_mutate_previous_book) ... ok
+test_real_success_reference_is_unconfirmed_without_file_access (test_document_state.DocumentStateTests.test_real_success_reference_is_unconfirmed_without_file_access) ... ok
+test_saved_status_flags_cannot_forge_publication (test_document_state.DocumentStateTests.test_saved_status_flags_cannot_forge_publication) ... ok
+test_search_run_and_work_scopes_do_not_reuse_states (test_document_state.DocumentStateTests.test_search_run_and_work_scopes_do_not_reuse_states) ... ok
+test_source_data_unmodified_no_summary_as_original (test_document_state.DocumentStateTests.test_source_data_unmodified_no_summary_as_original) ... ok
+test_tls_diagnostic_fields_preserved_in_metadata_and_history (test_document_state.DocumentStateTests.test_tls_diagnostic_fields_preserved_in_metadata_and_history) ... ok
+test_broad_write_blocks_and_preserves_inheritance_report (test_fetch_once.ACLTests.test_broad_write_blocks_and_preserves_inheritance_report) ... ok
+test_missing_or_malformed_acl_nodes_block (test_fetch_once.ACLTests.test_missing_or_malformed_acl_nodes_block) ... ok
+test_readonly_users_group_allowed (test_fetch_once.ACLTests.test_readonly_users_group_allowed) ... ok
+test_safe_missing_candidate_not_created (test_fetch_once.ACLTests.test_safe_missing_candidate_not_created) ... ok
+test_sandbox_user_and_wrong_location_block (test_fetch_once.ACLTests.test_sandbox_user_and_wrong_location_block) ... ok
+test_unknown_owner_or_reparse_or_null_acl_blocks (test_fetch_once.ACLTests.test_unknown_owner_or_reparse_or_null_acl_blocks) ... ok
+test_default_inspection_no_network_no_creation (test_fetch_once.CLITests.test_default_inspection_no_network_no_creation) ... ok
+test_execute_requires_explicit_url (test_fetch_once.CLITests.test_execute_requires_explicit_url) ... ok
+test_execute_requires_separate_approval (test_fetch_once.CLITests.test_execute_requires_separate_approval) ... ok
+test_failure_no_retry_and_disabled (test_fetch_once.CLITests.test_failure_no_retry_and_disabled) ... ok
+test_fake_transport_cli_success_and_disablement (test_fetch_once.CLITests.test_fake_transport_cli_success_and_disablement) ... ok
+test_inspection_exception_fails_closed (test_fetch_once.CLITests.test_inspection_exception_fails_closed) ... ok
+test_invalid_url_not_echoed (test_fetch_once.CLITests.test_invalid_url_not_echoed) ... ok
+test_missing_directory_requires_own_approval (test_fetch_once.CLITests.test_missing_directory_requires_own_approval) ... ok
+test_report_redacts_secret_if_reflected_in_inspection_reason (test_fetch_once.CLITests.test_report_redacts_secret_if_reflected_in_inspection_reason) ... ok
+test_second_check_failure_blocks (test_fetch_once.CLITests.test_second_check_failure_blocks) ... ok
+test_subprocess_missing_approval_does_not_inspect_or_spawn_dns (test_fetch_once.CLITests.test_subprocess_missing_approval_does_not_inspect_or_spawn_dns) ... ok
+test_unsafe_storage_blocks_even_with_all_options (test_fetch_once.CLITests.test_unsafe_storage_blocks_even_with_all_options) ... ok
+test_bad_diagnostic_values_rejected (test_tls_diagnostics.TLSDiagnosticTests.test_bad_diagnostic_values_rejected) ... ok
+test_certificate_categories_are_allowlisted (test_tls_diagnostics.TLSDiagnosticTests.test_certificate_categories_are_allowlisted) ... ok
+test_chain_verification_with_numeric_code (test_tls_diagnostics.TLSDiagnosticTests.test_chain_verification_with_numeric_code) ... ok
+test_cleanup_error_does_not_mask_certificate_details (test_tls_diagnostics.TLSDiagnosticTests.test_cleanup_error_does_not_mask_certificate_details) ... ok
+test_cli_reports_diagnostics_and_disables_both_objects (test_tls_diagnostics.TLSDiagnosticTests.test_cli_reports_diagnostics_and_disables_both_objects) ... ok
+test_dns_and_tcp_failures (test_tls_diagnostics.TLSDiagnosticTests.test_dns_and_tcp_failures) ... ok
+test_expired_deadline_takes_precedence_over_certificate_error (test_tls_diagnostics.TLSDiagnosticTests.test_expired_deadline_takes_precedence_over_certificate_error) ... ok
+test_generic_tls_protocol_error (test_tls_diagnostics.TLSDiagnosticTests.test_generic_tls_protocol_error) ... ok
+test_handshake_timeout (test_tls_diagnostics.TLSDiagnosticTests.test_handshake_timeout) ... ok
+test_hostname_mismatch (test_tls_diagnostics.TLSDiagnosticTests.test_hostname_mismatch) ... ok
+test_http_body_failure_records_status_and_closes_response (test_tls_diagnostics.TLSDiagnosticTests.test_http_body_failure_records_status_and_closes_response) ... ok
+test_http_header_failure_is_not_handshake_failure (test_tls_diagnostics.TLSDiagnosticTests.test_http_header_failure_is_not_handshake_failure) ... ok
+test_legacy_document_without_diagnostics_loads (test_tls_diagnostics.TLSDiagnosticTests.test_legacy_document_without_diagnostics_loads) ... ok
+test_storage_failure_cleanup (test_tls_diagnostics.TLSDiagnosticTests.test_storage_failure_cleanup) ... ok
+test_success_has_null_diagnostics (test_tls_diagnostics.TLSDiagnosticTests.test_success_has_null_diagnostics) ... ok
+test_unknown_or_malformed_verify_code_is_not_raw_message (test_tls_diagnostics.TLSDiagnosticTests.test_unknown_or_malformed_verify_code_is_not_raw_message) ... ok
+test_actual_transport_tags_stage_preserves_type_and_closes (test_tls_diagnostics.TLSStageTransportTests.test_actual_transport_tags_stage_preserves_type_and_closes) ... ok
+test_hostname_verification_still_enabled_in_real_context (test_tls_diagnostics.TLSStageTransportTests.test_hostname_verification_still_enabled_in_real_context) ... ok
+test_chain_size_and_format_limits (test_tls_offline.ChainTests.test_chain_size_and_format_limits) ... ok
+test_intermediate_absent_from_server_local_candidate_exists (test_tls_offline.ChainTests.test_intermediate_absent_from_server_local_candidate_exists) ... ok
+test_invalid_der_parser_fails_safely (test_tls_offline.ChainTests.test_invalid_der_parser_fails_safely) ... ok
+test_loop_does_not_recurse_indefinitely (test_tls_offline.ChainTests.test_loop_does_not_recurse_indefinitely) ... ok
+test_missing_issuer_everywhere (test_tls_offline.ChainTests.test_missing_issuer_everywhere) ... ok
+test_no_python_anchor_candidate (test_tls_offline.ChainTests.test_no_python_anchor_candidate) ... ok
+test_root_omission_not_intermediate_gap (test_tls_offline.ChainTests.test_root_omission_not_intermediate_gap) ... ok
+test_self_issued_is_not_verified (test_tls_offline.ChainTests.test_self_issued_is_not_verified) ... ok
+test_keylog_setting_blocks_context_creation (test_tls_offline.LocalStoreTests.test_keylog_setting_blocks_context_creation) ... ok
+test_local_query_failure_safe_no_raw_exception (test_tls_offline.LocalStoreTests.test_local_query_failure_safe_no_raw_exception) ... ok
+test_purpose_filter_and_pkcs7_skipped (test_tls_offline.LocalStoreTests.test_purpose_filter_and_pkcs7_skipped) ... ok
+test_readonly_comparison_unique_counts_and_safe_summary (test_tls_offline.LocalStoreTests.test_readonly_comparison_unique_counts_and_safe_summary) ... ok
+test_snapshot_repr_does_not_expose_records (test_tls_offline.LocalStoreTests.test_snapshot_repr_does_not_expose_records) ... ok
+test_unsafe_context_is_rejected (test_tls_offline.LocalStoreTests.test_unsafe_context_is_rejected) ... ok
+test_close_failure_is_reported_without_raw_exception (test_tls_offline.TLSObjectTests.test_close_failure_is_reported_without_raw_exception) ... ok
+test_empty_chain_is_safe_unavailable (test_tls_offline.TLSObjectTests.test_empty_chain_is_safe_unavailable) ... ok
+test_getter_failure_no_retry_no_exception_leak (test_tls_offline.TLSObjectTests.test_getter_failure_no_retry_no_exception_leak) ... ok
+test_no_getter_after_unsafe_context (test_tls_offline.TLSObjectTests.test_no_getter_after_unsafe_context) ... ok
+test_only_reads_presented_chain_and_always_closes (test_tls_offline.TLSObjectTests.test_only_reads_presented_chain_and_always_closes) ... ok
+test_raw_certificate_never_serialized_in_report (test_tls_offline.TLSObjectTests.test_raw_certificate_never_serialized_in_report) ... ok
+test_untrusted_diagnostic_exception_is_redacted (test_tls_offline.TLSObjectTests.test_untrusted_diagnostic_exception_is_redacted) ... ok
+test_approval_without_execute_is_disabled (test_tls_probe.ProbeCLITests.test_approval_without_execute_is_disabled) ... ok
+test_arbitrary_target_option_rejected (test_tls_probe.ProbeCLITests.test_arbitrary_target_option_rejected) ... ok
+test_default_cli_subprocess_is_disabled (test_tls_probe.ProbeCLITests.test_default_cli_subprocess_is_disabled) ... ok
+test_execute_without_approval_stays_blocked (test_tls_probe.ProbeCLITests.test_execute_without_approval_stays_blocked) ... ok
+test_unknown_options_do_not_echo_secret_values (test_tls_probe.ProbeCLITests.test_unknown_options_do_not_echo_secret_values) ... ok
+test_certificate_failure_still_queries_chain_without_bypass (test_tls_probe.ProbeTests.test_certificate_failure_still_queries_chain_without_bypass) ... ok
+test_cleanup_failure_is_not_silently_successful (test_tls_probe.ProbeTests.test_cleanup_failure_is_not_silently_successful) ... ok
+test_default_disabled_no_dns_tcp_tls_or_trust_query (test_tls_probe.ProbeTests.test_default_disabled_no_dns_tcp_tls_or_trust_query) ... ok
+test_default_tls_security_is_required (test_tls_probe.ProbeTests.test_default_tls_security_is_required) ... ok
+test_dns_failure_no_connect (test_tls_probe.ProbeTests.test_dns_failure_no_connect) ... ok
+test_empty_chain_unavailable_and_closed (test_tls_probe.ProbeTests.test_empty_chain_unavailable_and_closed) ... ok
+test_explicit_approval_required (test_tls_probe.ProbeTests.test_explicit_approval_required) ... ok
+test_failed_handshake_chain_getter_raises_no_retry (test_tls_probe.ProbeTests.test_failed_handshake_chain_getter_raises_no_retry) ... ok
+test_first_ip_failure_does_not_try_second (test_tls_probe.ProbeTests.test_first_ip_failure_does_not_try_second) ... ok
+test_handshake_timeout_no_chain_retry (test_tls_probe.ProbeTests.test_handshake_timeout_no_chain_retry) ... ok
+test_keylog_configuration_blocked_before_context (test_tls_probe.ProbeTests.test_keylog_configuration_blocked_before_context) ... ok
+test_mixed_public_private_dns_blocked_before_socket (test_tls_probe.ProbeTests.test_mixed_public_private_dns_blocked_before_socket) ... ok
+test_object_cannot_be_reused_for_second_connection (test_tls_probe.ProbeTests.test_object_cannot_be_reused_for_second_connection) ... ok
+test_peer_mismatch_blocks_before_tls (test_tls_probe.ProbeTests.test_peer_mismatch_blocks_before_tls) ... ok
+test_success_one_pinned_connection_original_sni_and_cleanup (test_tls_probe.ProbeTests.test_success_one_pinned_connection_original_sni_and_cleanup) ... ok
+test_tls_peer_mismatch_blocks_chain_query (test_tls_probe.ProbeTests.test_tls_peer_mismatch_blocks_chain_query) ... ok
+test_total_deadline_precedes_certificate_error (test_tls_probe.ProbeTests.test_total_deadline_precedes_certificate_error) ... ok
+test_unsafe_context_blocked_before_dns (test_tls_probe.ProbeTests.test_unsafe_context_blocked_before_dns) ... ok
+test_watchdog_closes_active_tls_socket (test_tls_probe.ProbeTests.test_watchdog_closes_active_tls_socket) ... ok
+test_010_and_workflow (test_v02.AppTests.test_010_and_workflow) ... TC-010 | input=legacy 3-field JSON | expected=empty draft | actual=empty draft | PASS
+UI workflow | save/load/edit/revalidate/approval/atomic failure/no sources | PASS; user JSON unchanged
+ok
+test_001 (test_v02.MockTests.test_001) ... {"test": "TC-001", "input": "A/B/C 비교", "expected": "B 기본 60, C 조건부 70 검토", "actual": {"claim": "조건에 따라 최대 월 70만 원 가능", "error_type": "conditional_amount", "status": "review_needed", "reason": "개인 블로그의 조건부 주장. 별도 사업·추가 지원 조건을 공식 원문에서 확인해야 합니다.", "source_ids": ["C", "B"]}, "passed": true}
+ok
+test_002 (test_v02.MockTests.test_002) ... {"test": "TC-002", "input": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.\n지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.\n신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.\n해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "expected": "amount: review_needed", "actual": [{"claim": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.", "error_type": "amount", "status": "review_needed", "reason": "공식 기본 금액은 월 60만 원입니다. 70만 원은 조건부 주장으로 추가 확인 필요.", "source_ids": ["B"]}], "passed": true}
+ok
+test_003 (test_v02.MockTests.test_003) ... {"test": "TC-003", "input": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.\n지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.\n신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.\n해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "expected": "age: review_needed", "actual": [{"claim": "지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.", "error_type": "age", "status": "review_needed", "reason": "공식 연령은 만 19~34세입니다.", "source_ids": ["B"]}], "passed": true}
+ok
+test_004 (test_v02.MockTests.test_004) ... {"test": "TC-004", "input": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.\n지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.\n신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.\n해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "expected": "eligibility: review_needed", "actual": [{"claim": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.", "error_type": "eligibility", "status": "review_needed", "reason": "소득 조건이 존재하며 구직 상태·신청 자격 확인이 필요합니다.", "source_ids": ["B"]}, {"claim": "지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.", "error_type": "eligibility", "status": "review_needed", "reason": "소득 조건이 존재하며 구직 상태·신청 자격 확인이 필요합니다.", "source_ids": ["B"]}], "passed": true}
+ok
+test_005 (test_v02.MockTests.test_005) ... {"test": "TC-005", "input": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.\n지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.\n신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.\n해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "expected": "documents: review_needed", "actual": [{"claim": "신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.", "error_type": "documents", "status": "review_needed", "reason": "D는 증빙서류 제출 필요. 블로그 또는 원고와 상충하므로 공식 신청 안내 재확인 필요.", "source_ids": ["C", "D"]}], "passed": true}
+ok
+test_006 (test_v02.MockTests.test_006) ... {"test": "TC-006", "input": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.\n지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.\n신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.\n해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "expected": "future: review_needed", "actual": [{"claim": "해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "error_type": "future", "status": "review_needed", "reason": "과거 50→60만 원 증가만으로 미래 확대를 뒷받침할 수 없습니다.", "source_ids": ["A", "B"]}], "passed": true}
+ok
+test_007 (test_v02.MockTests.test_007) ... {"test": "TC-007", "input": "원고 변경", "expected": "재검증 필요", "actual": true, "passed": true}
+ok
+test_008 (test_v02.MockTests.test_008) ... {"test": "TC-008", "input": "공식 자료 없음", "expected": "verified 없음", "actual": [{"claim": "2026년 지원 조건", "error_type": "missing_official", "status": "insufficient", "reason": "해당 연도 공식 원문이 없어 검증 완료로 처리할 수 없습니다.", "source_ids": ["C", "D"]}, {"claim": "조건에 따라 최대 월 70만 원 가능", "error_type": "conditional_amount", "status": "review_needed", "reason": "개인 블로그의 조건부 주장. 별도 사업·추가 지원 조건을 공식 원문에서 확인해야 합니다.", "source_ids": ["C"]}, {"claim": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.", "error_type": "amount", "status": "insufficient", "reason": "공식 원문 부족. 조건 확인 필요.", "source_ids": []}, {"claim": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.", "error_type": "eligibility", "status": "insufficient", "reason": "공식 원문 부족. 조건 확인 필요.", "source_ids": []}, {"claim": "지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.", "error_type": "age", "status": "insufficient", "reason": "공식 원문 부족. 조건 확인 필요.", "source_ids": []}, {"claim": "지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.", "error_type": "eligibility", "status": "insufficient", "reason": "공식 원문 부족. 조건 확인 필요.", "source_ids": []}, {"claim": "신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.", "error_type": "documents", "status": "review_needed", "reason": "D는 증빙서류 제출 필요. 블로그 또는 원고와 상충하므로 공식 신청 안내 재확인 필요.", "source_ids": ["C", "D"]}, {"claim": "해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "error_type": "future", "status": "review_needed", "reason": "과거 50→60만 원 증가만으로 미래 확대를 뒷받침할 수 없습니다.", "source_ids": []}], "passed": true}
+ok
+test_009 (test_v02.MockTests.test_009) ... {"test": "TC-009", "input": "검색 결과 없음", "expected": "insufficient", "actual": [{"claim": "2026년부터 정부는 모든 청년 구직자에게 매월 70만 원을 지급합니다.\n지원 대상은 만 19세부터 39세까지이며, 소득이나 취업 상태와 관계없이 누구나 신청할 수 있습니다.\n신청 방법은 정부 홈페이지에서 온라인으로 신청하면 되며, 별도의 서류 제출은 필요하지 않습니다.\n해당 정책은 2025년보다 지원 금액이 확대되었으며, 앞으로도 지속적으로 확대될 전망입니다.", "error_type": "missing_sources", "status": "insufficient", "reason": "검색 결과 없음. 추가 자료가 필요합니다.", "source_ids": []}], "passed": true}
+ok
+test_age_and_income_independently (test_v021.MaintenanceTests.test_age_and_income_independently) ... ok
+test_amount_and_eligibility_independently (test_v021.MaintenanceTests.test_amount_and_eligibility_independently) ... ok
+test_blog_reason (test_v021.MaintenanceTests.test_blog_reason) ... ok
+test_definite_future (test_v021.MaintenanceTests.test_definite_future) ... ok
+test_media_reason (test_v021.MaintenanceTests.test_media_reason) ... ok
+test_official_reason (test_v021.MaintenanceTests.test_official_reason) ... ok
+test_uncertain_future (test_v021.MaintenanceTests.test_uncertain_future) ... ok
+test_atomic_new_failure_cleanup_and_no_overwrite (test_v022.StableTests.test_atomic_new_failure_cleanup_and_no_overwrite) ... ok
+test_changed_inputs_and_external_change_blocked (test_v022.StableTests.test_changed_inputs_and_external_change_blocked) ... ok
+test_edit_invalidates_approval_and_check (test_v022.StableTests.test_edit_invalidates_approval_and_check) ... ok
+test_legacy_approval_not_trusted (test_v022.StableTests.test_legacy_approval_not_trusted) ... ok
+test_malformed_nested_json_shows_error (test_v022.StableTests.test_malformed_nested_json_shows_error) ... ok
+test_nested_claim_types (test_v022.StableTests.test_nested_claim_types) ... ok
+test_unchanged_save_rerun_and_reload_keep_approval (test_v022.StableTests.test_unchanged_save_rerun_and_reload_keep_approval) ... ok
+test_wrong_target_even_same_fields_blocked (test_v022.StableTests.test_wrong_target_even_same_fields_blocked) ... ok
+test_ui_roundtrip_and_approval_and_error (test_v031.SearchAppTests.test_ui_roundtrip_and_approval_and_error) ... ok
+test_all_scenarios_preserved (test_v031.SearchContractTests.test_all_scenarios_preserved) ... ok
+test_common_mock_contract (test_v031.SearchContractTests.test_common_mock_contract) ... ok
+test_evidence_distinct_from_summary_and_no_mock_adapter_for_real (test_v031.SearchContractTests.test_evidence_distinct_from_summary_and_no_mock_adapter_for_real) ... ok
+test_missing_metadata_unknown_not_fabricated (test_v031.SearchContractTests.test_missing_metadata_unknown_not_fabricated) ... ok
+test_reject_malformed_results (test_v031.SearchContractTests.test_reject_malformed_results) ... ok
+test_saved_common_structure_validation (test_v031.SearchContractTests.test_saved_common_structure_validation) ... ok
+test_unconnected_provider_no_network_or_fallback (test_v031.SearchContractTests.test_unconnected_provider_no_network_or_fallback) ... ok
+test_auth_timeout_429_separate_no_key_in_errors (test_v032a.TavilyTests.test_auth_timeout_429_separate_no_key_in_errors) ... ok
+test_budget_expected_and_reserved_boundary (test_v032a.TavilyTests.test_budget_expected_and_reserved_boundary) ... ok
+test_concurrent_reservation_and_persistence (test_v032a.TavilyTests.test_concurrent_reservation_and_persistence) ... ok
+test_conversion_and_no_verified_evidence (test_v032a.TavilyTests.test_conversion_and_no_verified_evidence) ... ok
+test_disabled_transport_and_default_mock_no_network (test_v032a.TavilyTests.test_disabled_transport_and_default_mock_no_network) ... ok
+test_fixed_safe_payload_and_key_redaction (test_v032a.TavilyTests.test_fixed_safe_payload_and_key_redaction) ... ok
+test_invalid_responses_keep_reservation (test_v032a.TavilyTests.test_invalid_responses_keep_reservation) ... ok
+test_missing_key_and_missing_ledger_block (test_v032a.TavilyTests.test_missing_key_and_missing_ledger_block) ... ok
+test_ui_disabled_and_fake_result_roundtrip (test_v032a.TavilyTests.test_ui_disabled_and_fake_result_roundtrip) ... ok
+test_unexpected_credit_usage_halts_following_calls (test_v032a.TavilyTests.test_unexpected_credit_usage_halts_following_calls) ... ok
+test_default_path_stable_across_fresh_process_and_cwd (test_v032b_config.ConfigurationTests.test_default_path_stable_across_fresh_process_and_cwd) ... ok
+test_exact_1000_credit_boundary_and_no_reinitialize (test_v032b_config.ConfigurationTests.test_exact_1000_credit_boundary_and_no_reinitialize) ... ok
+test_git_exclusions_using_disposable_repository (test_v032b_config.ConfigurationTests.test_git_exclusions_using_disposable_repository) ... ok
+test_override_relative_to_project_and_network_stays_disabled (test_v032b_config.ConfigurationTests.test_override_relative_to_project_and_network_stays_disabled) ... ok
+test_failure_states_do_not_claim_success (test_v033a.DocumentTests.test_failure_states_do_not_claim_success) ... ok
+test_hash_matches_original_bytes_and_rejects_tamper (test_v033a.DocumentTests.test_hash_matches_original_bytes_and_rejects_tamper) ... ok
+test_invalid_document_structures (test_v033a.DocumentTests.test_invalid_document_structures) ... ok
+test_invalid_url_is_blocked_by_fetcher (test_v033a.DocumentTests.test_invalid_url_is_blocked_by_fetcher) ... ok
+test_mock_success_and_common_roundtrip (test_v033a.DocumentTests.test_mock_success_and_common_roundtrip) ... ok
+test_pdf_and_html_distinct_without_parsing (test_v033a.DocumentTests.test_pdf_and_html_distinct_without_parsing) ... ok
+test_real_fetcher_unavailable_without_network (test_v033a.DocumentTests.test_real_fetcher_unavailable_without_network) ... ok
+test_size_and_time_limits_return_failure (test_v033a.DocumentTests.test_size_and_time_limits_return_failure) ... ok
+test_summary_never_becomes_original_or_verified (test_v033a.DocumentTests.test_summary_never_becomes_original_or_verified) ... ok
+test_unknown_values_and_mock_source_without_url (test_v033a.DocumentTests.test_unknown_values_and_mock_source_without_url) ... ok
+test_dns_requires_all_public_addresses_no_resolution (test_v033a.FetchSecurityTests.test_dns_requires_all_public_addresses_no_resolution) ... ok
+test_every_redirect_target_revalidated (test_v033a.FetchSecurityTests.test_every_redirect_target_revalidated) ... ok
+test_internal_ipv4_ipv6_and_metadata_denied (test_v033a.FetchSecurityTests.test_internal_ipv4_ipv6_and_metadata_denied) ... ok
+test_invalid_urls_and_credentials (test_v033a.FetchSecurityTests.test_invalid_urls_and_credentials) ... ok
+test_policy_config_and_unsupported_content (test_v033a.FetchSecurityTests.test_policy_config_and_unsupported_content) ... ok
+test_ambiguous_framing_and_compression_rejected (test_v033b1.HTTPFetcherTests.test_ambiguous_framing_and_compression_rejected) ... ok
+test_connect_and_read_timeout (test_v033b1.HTTPFetcherTests.test_connect_and_read_timeout) ... ok
+test_decompressed_size_exceeded (test_v033b1.HTTPFetcherTests.test_decompressed_size_exceeded) ... ok
+test_disabled_has_no_dns_or_transport (test_v033b1.HTTPFetcherTests.test_disabled_has_no_dns_or_transport) ... ok
+test_dns_pinned_once_peer_mismatch_rejected (test_v033b1.HTTPFetcherTests.test_dns_pinned_once_peer_mismatch_rejected) ... ok
+test_dns_process_timeout_is_terminated_without_dns (test_v033b1.HTTPFetcherTests.test_dns_process_timeout_is_terminated_without_dns) ... ok
+test_existing_content_preserved_on_collision (test_v033b1.HTTPFetcherTests.test_existing_content_preserved_on_collision) ... ok
+test_gzip_success_and_truncated_stream (test_v033b1.HTTPFetcherTests.test_gzip_success_and_truncated_stream) ... ok
+test_midstream_failure_and_content_length_truncation (test_v033b1.HTTPFetcherTests.test_midstream_failure_and_content_length_truncation) ... ok
+test_mixed_dns_internal_rejected_before_connect (test_v033b1.HTTPFetcherTests.test_mixed_dns_internal_rejected_before_connect) ... ok
+test_non200_partial_and_type_mismatch (test_v033b1.HTTPFetcherTests.test_non200_partial_and_type_mismatch) ... ok
+test_public_redirect_rechecks_dns_and_peer (test_v033b1.HTTPFetcherTests.test_public_redirect_rechecks_dns_and_peer) ... ok
+test_redirect_internal_and_rebinding_rejected (test_v033b1.HTTPFetcherTests.test_redirect_internal_and_rebinding_rejected) ... ok
+test_save_completes_after_deadline_removes_published_file (test_v033b1.HTTPFetcherTests.test_save_completes_after_deadline_removes_published_file) ... ok
+test_storage_fsync_and_publish_failure_cleanup (test_v033b1.HTTPFetcherTests.test_storage_fsync_and_publish_failure_cleanup) ... ok
+test_success_separate_atomic_storage_and_source_unchanged (test_v033b1.HTTPFetcherTests.test_success_separate_atomic_storage_and_source_unchanged) ... ok
+test_tls_validation_failure (test_v033b1.HTTPFetcherTests.test_tls_validation_failure) ... ok
+test_total_timeout_during_dns (test_v033b1.HTTPFetcherTests.test_total_timeout_during_dns) ... ok
+test_total_timeout_during_read (test_v033b1.HTTPFetcherTests.test_total_timeout_during_read) ... ok
+test_wire_size_exceeded_without_length (test_v033b1.HTTPFetcherTests.test_wire_size_exceeded_without_length) ... ok
+test_deadline_watchdog_closes_active_tls_socket (test_v033b1.TransportTests.test_deadline_watchdog_closes_active_tls_socket) ... ok
+test_default_tls_context_requires_certificate_and_hostname (test_v033b1.TransportTests.test_default_tls_context_requires_certificate_and_hostname) ... ok
+test_real_transport_disabled_before_socket (test_v033b1.TransportTests.test_real_transport_disabled_before_socket) ... ok
+test_socket_is_numeric_tls_uses_original_host_and_no_secrets (test_v033b1.TransportTests.test_socket_is_numeric_tls_uses_original_host_and_no_secrets) ... ok
+test_tls_failure_closes_socket_before_request (test_v033b1.TransportTests.test_tls_failure_closes_socket_before_request) ... ok
+
+----------------------------------------------------------------------
+Ran 188 tests in 7.766s
+
+OK

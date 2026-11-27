@@ -1,0 +1,1874 @@
+from workspace_ui import (PAGE, PAGES, VISIT, action_button, bind, go_to, guarded,
+                          navigation, new_visit, widget_key)
+from review_comparison import render_pair, render_source, sentence_priority
+from content_quality import (render as render_content_quality, reset as reset_content_quality,
+                             refresh_view as refresh_quality, summary as summarize_quality)
+from final_review import (render as render_final_review, reset as reset_final_review,
+                          refresh_view as refresh_final)
+from semantic_session import render as render_semantic_review, render_records, reset as reset_semantic_review, restore_keys as semantic_restore_keys, refresh_view as refresh_semantic
+from blogger_ui import (render as render_blogger, reset_work as reset_blogger_work,
+                        refresh as refresh_blogger, summary as summarize_blogger)
+from collections import Counter
+from contextlib import nullcontext
+from dataclasses import replace
+import json
+import os
+import hashlib
+import uuid
+from functools import wraps
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import streamlit as st
+
+from storage import AI_REVIEW_RECORDS, atomic_write, digest, read_work_json, read_work_snapshot, replace_work
+from source_provenance import ProvenanceError, save_provenance
+from html_extraction import HTMLExtractionError
+from fetch_policy import FetchPolicyError, validate_url
+from web_import import collect_preview, confirmed_source, WebImportError
+from writer import generate_draft, validate_generation_text
+from openai_writer import prepare_draft_request, send_draft_request, OpenAIWriterError
+import openai_work
+from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
+from tavily_provider import TavilyError, approval_binding, search_payload
+from search_budget import BudgetError
+from work_topic import (REVIEW, MATERIALS, TOPIC_BLOCKED, DRAFT_BLOCKED, transition_pending,
+                        draft_pending, request_owner, owns_response, carried_material, item_key,
+                        relevance_hint, release_material)
+from validator import evaluate_sources, validate, needs_revalidation
+from manual_sources import make_source, revision as manual_revision
+from evidence_candidates import (CLASSIFIED_METHODS, CURRENT_METHOD, build_candidates, context_revision, select_candidate, spans)
+from review_scope import (STATE as SCOPE_STATE, render_scope_choice, render_scope_panel, scope_binding,
+                          sentence_scope, synchronize_scope)
+from review_scope_records import HISTORY as SCOPE_HISTORY
+from candidate_analysis import assess_numbers, LABELS
+from draft_revisions import edit_sentence, sentence_review
+from policy_identity import candidate_gate
+from document_state import (search_results, new_book, for_work, validate_book, source_key,
+                            attempt_mock, state_label, document_availability, evidence_status)
+
+from recovery import RecoveryStore, RecoveryError, RecoveryDiscoveryLimit
+from recovery_adapter import build_recovery_work
+from recovery_restore import (prepare_restored_state, apply_session_patch,
+                              restore_incomplete, recover_interrupted_patch)
+from recovery_context import (Contexts, activate, candidates_checked, can_save,
+                              save_succeeded, save_failed, inspection_failed, acknowledge_cleanup_warning, owns_only_candidate)
+
+data_dir = Path(__file__).resolve().parent / "data"
+AI_GENERATION_SESSION_KEYS = (
+    'ai_generation_source_ids', 'ai_generation_selection_revision', 'ai_generation_review_needed',
+)
+AI_GENERATION_MODE = 'OpenAI (실제 API)'
+GENERATION_CHANGED = '전송할 내용이 바뀌었습니다. 현재 요청을 다시 준비하고 외부 전송에 동의하세요.'
+
+
+def guard_restore_callback(callback):
+    """Old widget callbacks run before the script's pre-render recovery guard."""
+    @wraps(callback)
+    def guarded(*args, **kwargs):
+        if restore_incomplete(st.session_state):
+            st.stop()
+        return callback(*args, **kwargs)
+    return guarded
+
+
+def active_results():
+    return search_results(st.session_state.get("sources", []), st.session_state.get("common_search_results", []))
+
+
+def ensure_document_states(new_search=False):
+    if "active_work_id" not in st.session_state:
+        st.session_state["active_work_id"] = str(uuid.uuid4())
+    results = active_results()
+    book = st.session_state.get("document_states")
+    if new_search or book is None:
+        book = new_book(results, st.session_state["active_work_id"])
+    else:
+        validate_book(book, results, st.session_state["active_work_id"])
+    st.session_state["document_states"] = book
+    return book
+
+
+def snapshot():
+    return [st.session_state.get(k, "") for k in ("topic", "references", "draft", "draft_title")] + [st.session_state.get("sources", [])]
+
+
+def revalidation_pending():
+    return (needs_revalidation(snapshot(), st.session_state.get("checked")) or
+            manual_revision(st.session_state.get("manual_sources", [])) !=
+            st.session_state.get("manual_checked_revision", ""))
+
+
+def current_candidates():
+    book = st.session_state.get('evidence_candidates')
+    context = context_revision(st.session_state.get('draft', ''),
+                               st.session_state.get('manual_sources', []),
+                               st.session_state.get('draft_title', ''))
+    if book is not None and book['context_revision'] != context:
+        st.session_state['evidence_candidates'] = None
+        st.session_state['candidate_widget_epoch'] = str(uuid.uuid4())
+        return None
+    return book
+
+
+def metadata(work_id=None):
+    pending = revalidation_pending()
+    book = ensure_document_states()
+    if work_id is not None:
+        book = for_work(book, work_id)
+    evidence = evidence_status(book)
+    return dict(schema_version="0.2.2", mock=not bool(st.session_state.get("common_search_results") or st.session_state.get("manual_sources")),
+                manual_sources=st.session_state.get("manual_sources", []),
+                manual_sources_revision=manual_revision(st.session_state.get("manual_sources", [])),
+                manual_checked_revision=st.session_state.get("manual_checked_revision", ""),
+                evidence_candidates=current_candidates(),
+                draft_revision_history=st.session_state.get('draft_revision_history', []),
+                document_states=book,
+                evidence_revision=evidence["evidence_revision"],
+                evidence_review_required=evidence["evidence_review_required"],
+                evidence_verification_status=evidence["evidence_verification_status"],
+                publication_ready=evidence["publication_ready"],
+                common_search_results=st.session_state.get("common_search_results", []),
+                sources=st.session_state.get("sources", []),
+                source_evaluations=st.session_state.get("evaluations", []),
+                verification=st.session_state.get("verification", []),
+                checked=st.session_state.get("checked"), revalidation_needed=pending,
+                approval=not scope_binding(st.session_state) and st.session_state.get("approval", False)
+                         and st.session_state.get("approved_version") == draft_version(),
+                draft_version=draft_version(), approved_version=('' if scope_binding(st.session_state)
+                    else st.session_state.get("approved_version", "")),
+                draft_title=st.session_state.get("draft_title", ""),
+                draft_body=st.session_state.get("draft", ""),
+                improvements=[r for r in st.session_state.get("verification", []) if r['status'] != 'verified'],
+                **{key: st.session_state[key] for key in (AI_REVIEW_RECORDS, SCOPE_HISTORY, REVIEW) if key in st.session_state})
+
+
+def validate_loaded_work(file_path, data):
+    if "document_states" in data.get("v0.2", {}):
+        validate_book(data["v0.2"]["document_states"],
+                      search_results(data["v0.2"].get("sources", []), data["v0.2"].get("common_search_results", [])),
+                      data.get("work_id", "legacy:" + file_path.name))
+    return data
+
+
+def read_work(file_path):
+    return validate_loaded_work(file_path, read_work_json(file_path))
+
+
+def draft_version():
+    content = [st.session_state.get(k, "") for k in ("topic", "references", "draft_title", "draft")]
+    manual = manual_revision(st.session_state.get("manual_sources", []))
+    if manual:
+        content.append(manual)
+    candidates = current_candidates()
+    if candidates and candidates['selections']:
+        content.append(['evidence_selections', candidates['context_revision'], candidates['selections']])
+    return hashlib.sha256(json.dumps(content, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def sync_version():
+    version = draft_version()
+    if st.session_state.get("observed_version", version) != version:
+        st.session_state["approval"] = False
+        st.session_state["approved_version"] = ""
+        st.session_state["checked"] = None
+    st.session_state["observed_version"] = version
+
+
+@guard_restore_callback
+def approve_version(scope_token):
+    if transition_pending(st.session_state) or draft_pending(st.session_state) or scope_token != scope_binding(st.session_state):
+        st.session_state["approval"] = False
+    st.session_state["approved_version"] = draft_version() if st.session_state["approval"] else ""
+
+
+def bind_work(path, data, file_digest):
+    # Keep the session tuple layout; topic/references are editable snapshots, not identity.
+    st.session_state["editing_work"] = (path.name, data.get("work_id", "legacy:" + path.name),
+                                        data["블로그 주제"], data["참고자료"], file_digest)
+
+
+def confirm_saved_work(path, data):
+    try:
+        bind_work(path, data, digest(path, expected=data))
+    except (OSError, ValueError):
+        st.warning(f"저장 결과 확인 불가: {path.name}. 파일은 반영됐을 수 있습니다. "
+                   "다시 저장하기 전에 디스크의 파일과 현재 편집본을 비교하세요. "
+                   "내용이 다르면 편집본을 별도 파일로 보관한 뒤 불러오세요.")
+        return False
+    return True
+
+
+@guard_restore_callback
+def load_selected_file():
+    filename = st.session_state.get("selected_file")
+    if not filename:
+        return
+
+    try:
+        path = data_dir / filename
+        data, file_digest = read_work_snapshot(path)
+        validate_loaded_work(path, data)
+        bind_work(path, data, file_digest)
+    except (OSError, ValueError) as error:
+        st.session_state["load_error"] = f"파일을 불러올 수 없습니다: {error}"
+        return
+
+    st.session_state["topic_epoch"] = str(uuid.uuid4())
+    st.session_state["topic"] = data["블로그 주제"]
+    st.session_state["references"] = data["참고자료"]
+    st.session_state["draft"] = data.get("원고", "")
+    meta = data.get("v0.2", {})
+    for key in (AI_REVIEW_RECORDS, SCOPE_HISTORY, REVIEW):
+        st.session_state.pop(key, None)
+        if key in meta:
+            st.session_state[key] = meta[key]
+    st.session_state['draft_revision_history'] = meta.get('draft_revision_history', [])
+    st.session_state["manual_sources"] = meta.get("manual_sources", [])
+    st.session_state["manual_checked_revision"] = meta.get("manual_checked_revision", "")
+    st.session_state['evidence_candidates'] = meta.get('evidence_candidates')
+    st.session_state['candidate_widget_epoch'] = str(uuid.uuid4())
+    st.session_state["common_search_results"] = meta.get("common_search_results", [])
+    for key, default in [("sources", []), ("evaluations", []), ("verification", []),
+                         ("checked", None), ("approval", False), ("draft_title", "")]:
+        stored_key = {"evaluations": "source_evaluations"}.get(key, key)
+        value = meta.get(stored_key, default)
+        st.session_state[key] = value if (key == "checked" and isinstance(value, list)) or isinstance(value, type(default)) else default
+    st.session_state["active_work_id"] = data.get("work_id", "legacy:" + filename)
+    st.session_state["topic_committed"] = data["블로그 주제"]
+    st.session_state.pop('topic_pending', None)
+    st.session_state.pop('topic_notice', None)
+    st.session_state["document_states"] = meta.get("document_states") or new_book(active_results(), st.session_state["active_work_id"])
+    st.session_state["observed_version"] = draft_version()
+    approved = meta.get("approved_version", "")
+    valid = meta.get("draft_version") == draft_version() and approved == draft_version()
+    st.session_state["approval"] = bool(meta.get("approval", False) and valid and not draft_pending(st.session_state))
+    st.session_state["approved_version"] = approved if valid else ""
+    st.session_state['web_preview'] = None
+    st.session_state['web_confirmed_fingerprint'] = None
+    st.session_state['web_confirm'] = False
+    st.session_state['web_notice'] = ''
+    clear_generation_request()
+    st.session_state.pop('ai_generation_error', None)
+    for key in AI_GENERATION_SESSION_KEYS:
+        st.session_state.pop(key, None)
+    reset_semantic_review(st.session_state)
+    reset_final_review(st.session_state)
+    reset_content_quality(st.session_state)
+    reset_blogger_work(st.session_state)
+    if VISIT in st.session_state:
+        new_visit(st.session_state)
+    st.session_state["recovery_loaded_manual"] = True
+    st.session_state["load_success"] = f"불러왔습니다: {filename}"
+    st.session_state['workspace_saved_stamp'] = work_stamp()
+
+
+def manual_review_reset():
+    return dict(approval=False, approved_version='', checked=None, manual_checked_revision='',
+                verification=[], evidence_candidates=None, candidate_widget_epoch=str(uuid.uuid4()))
+
+
+def invalidate_manual_review():
+    st.session_state.update(manual_review_reset())
+
+
+def clear_generation_request():
+    prepared = st.session_state.pop('ai_generation_prepared', None)
+    if prepared:
+        st.session_state.pop('ai_generation_consent_' + prepared[0], None)
+    st.session_state.pop('ai_generation_consent_revision', None)
+    st.session_state.pop('ai_generation_budget_preview', None)
+    st.session_state.pop('ai_generation_permit', None)
+
+
+def invalidate_generation_selection():
+    openai_work.refresh(st.session_state)
+    invalidate_manual_review()
+    reset_semantic_review(st.session_state)
+    reset_blogger_work(st.session_state, request_changed=True)
+    clear_generation_request()
+    if st.session_state.get('draft', '').strip():
+        st.session_state['ai_generation_review_needed'] = True
+
+
+@guard_restore_callback
+def record_generation_consent(prepared, widget_key):
+    state = st.session_state
+    if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE or prepared is None
+            or prepared != state.get('ai_generation_prepared')):
+        return
+    state.pop('ai_generation_consent_revision', None)
+    previous = state.pop('ai_generation_permit', None)
+    budget_preview = state['ai_generation_budget_preview']
+    try:
+        if state.get(widget_key) is not True:
+            if previous is not None and not budget_preview.reuse:
+                openai_work.cancel(state, previous.approval)
+                clear_generation_request()
+            return
+        body, binding = current_generation_request()
+        if binding != prepared[1]:
+            raise OpenAIWriterError(GENERATION_CHANGED)
+        state['ai_generation_permit'] = openai_work.consent(state, budget_preview, body)
+        state['ai_generation_consent_revision'] = prepared
+        state.pop('ai_generation_error', None)
+    except ValueError as failure:
+        state['ai_generation_error'] = str(failure)
+
+
+def selected_generation_sources():
+    registered = {row['source_id']: row for row in st.session_state.get('manual_sources', [])}
+    return [registered[source_id] for source_id in st.session_state.get('ai_generation_source_ids', [])
+            if source_id in registered]
+
+
+def current_generation_request():
+    state = st.session_state
+    if transition_pending(state):
+        raise OpenAIWriterError(TOPIC_BLOCKED)
+    owner = request_owner(state)
+    topic, references = state.get('topic', ''), state.get('references', '')
+    sources = selected_generation_sources()
+    if not sources:
+        raise OpenAIWriterError('실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.')
+    selection_revision = manual_revision(sources)
+    body = prepare_draft_request(topic, references, sources)
+    if (not owns_response(state, owner) or references != state.get('references', '')
+            or selection_revision != manual_revision(selected_generation_sources())):
+        raise OpenAIWriterError(GENERATION_CHANGED)
+    return body, (hashlib.sha256(body).hexdigest(), selection_revision, owner)
+
+
+@guard_restore_callback
+def prepare_generation_request():
+    state = st.session_state
+    if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE
+            or state.get('ai_generation_attempt', {}).get('phase') == 'running'):
+        return
+    clear_generation_request()
+    state.pop('ai_generation_error', None)
+    try:
+        body, binding = current_generation_request()
+        request_id = str(uuid.uuid4())
+        state['ai_generation_budget_preview'] = openai_work.prepare(state, 'generation', body, request_id)
+    except ValueError as error:
+        state['ai_generation_error'] = str(error)
+    else:
+        state['ai_generation_prepared'] = (request_id, binding)
+
+
+@guard_restore_callback
+def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=None):
+    state = st.session_state
+    if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE
+            or state.get('ai_generation_attempt', {}).get('phase') == 'running'):
+        return
+    if prepared is None or prepared != state.get('ai_generation_prepared'):
+        state['ai_generation_error'] = ('실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.'
+                                        if not selected_generation_sources() else GENERATION_CHANGED)
+        return
+    try:
+        body, binding = current_generation_request()
+        if prepared[1] != binding:
+            raise OpenAIWriterError(GENERATION_CHANGED)
+    except ValueError as error:
+        clear_generation_request()
+        state['ai_generation_error'] = str(error)
+        return
+    consent_key = 'ai_generation_consent_' + prepared[0]
+    if state.get('ai_generation_consent_revision') != prepared or state.get(consent_key) is not True:
+        state['ai_generation_error'] = '현재 요청의 외부 전송 범위와 비용을 확인하고 동의하세요.'
+        return
+
+    try:
+        permit = openai_work.permit(state, state.get('ai_generation_permit'), body)
+    except ValueError as failure:
+        clear_generation_request()
+        state['ai_generation_error'] = str(failure)
+        return
+    topic = state['topic']
+    owner = binding[2]
+    if not owns_response(state, owner):
+        return
+    clear_generation_request()
+    state.pop('ai_generation_error', None)
+    attempt = dict(id=prepared[0], phase='running')
+    state['ai_generation_attempt'] = attempt
+    try:
+        generated = send_draft_request(body, allow_network=True, permit=permit, dispatch_guard=dispatch_guard)
+        with result_guard() if result_guard else nullcontext(True) as active:
+            if not active:
+                if state.get('ai_generation_attempt') == attempt:
+                    state['ai_generation_attempt'] = dict(attempt, phase='discarded')
+                return
+            if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
+                return
+            if current_generation_request()[1] != binding or openai_work.refresh(state) != permit.approval:
+                raise OpenAIWriterError('요청 중 입력 또는 작업이 바뀌어 생성 결과를 반영하지 않았습니다.')
+            next_approval = None
+            try:
+                next_approval = openai_work.accept_generated(state, permit, topic, generated)
+            except openai_work.BudgetError as failure:
+                state['ai_generation_error'] = str(failure)
+            updates = dict(draft=generated, draft_title=topic,
+                           ai_generation_attempt=dict(attempt, phase='completed'), **manual_review_reset())
+            if draft_pending(state):
+                updates.update({REVIEW: {**state[REVIEW], 'draft_pending': False}})
+            if next_approval:
+                updates[openai_work.APPROVAL_KEY] = next_approval
+            apply_session_patch(state, updates, ['ai_generation_review_needed'])
+    except Exception as error:
+        with result_guard() if result_guard else nullcontext(True) as active:
+            if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
+                return
+            state['ai_generation_attempt'] = dict(attempt, phase='uncertain' if active else 'discarded')
+            if not active:
+                return
+            if isinstance(error, (OpenAIWriterError, openai_work.BudgetError)):
+                state['ai_generation_error'] = str(error)
+            else:
+                state['ai_generation_error'] = 'AI 요청 또는 원고 반영 결과를 확인하지 못했습니다.'
+
+
+def render_generation_request():
+    state = st.session_state
+    prepared = state.get('ai_generation_prepared')
+    if prepared is not None:
+        try:
+            body, binding = current_generation_request()
+            if (binding != prepared[1] or openai_work.work_binding(state) !=
+                    (state['ai_generation_budget_preview'].approval.work,
+                     state['ai_generation_budget_preview'].approval.scope,
+                     state['ai_generation_budget_preview'].approval.draft)):
+                raise OpenAIWriterError(GENERATION_CHANGED)
+        except ValueError:
+            clear_generation_request()
+            state['ai_generation_error'] = GENERATION_CHANGED
+            prepared = None
+
+    attempt = state.get('ai_generation_attempt', {})
+    if attempt.get('phase') == 'uncertain':
+        st.warning('이전 요청은 서버에서 처리되거나 과금됐을 수 있습니다. 자동 재시도하지 않습니다. '
+                   '사용량을 확인한 뒤 새 요청을 준비하고 다시 동의하세요.')
+    elif attempt.get('phase') == 'completed' and prepared is None and not state.get('ai_generation_error'):
+        st.info('직전 AI 요청의 미검증 초안을 반영했습니다. 인용 ID를 원문과 대조하고 다시 검토하세요. '
+                '추가 생성에는 새 요청과 동의가 필요합니다.')
+
+    action_button(st.button, 'AI 원고 생성 요청 준비', key='ai_generation_prepare', on_click=prepare_generation_request)
+    if prepared is None:
+        st.caption('요청을 준비한 뒤 실제 전송 내용과 비용을 확인하세요.')
+    else:
+        with st.expander('실제 AI 원고 생성 요청 (인증 정보 제외)', expanded=False):
+            st.caption('요청 SHA-256 ' + prepared[1][0])
+            st.json(json.loads(body))
+        consent_key = 'ai_generation_consent_' + prepared[0]
+        budget_preview = state['ai_generation_budget_preview']
+        openai_work.render_cost(st, 'generation', body, budget_preview)
+        label = ('이 원고 생성 요청의 실제 전송 내용을 확인했습니다.' if budget_preview.reuse
+                 else '전송 범위와 비용 한도를 확인했으며 이 작업의 OpenAI 호출을 승인합니다.')
+        bind(st.checkbox, label,
+                    key=consent_key, on_change=record_generation_consent, args=(prepared, consent_key))
+    attempt_key = prepared[0] if prepared else 'unprepared'
+    action_button(st.button, '실제 AI 원고 생성', key='ai_generation_execute_' + attempt_key,
+              on_click=execute_generation_request, args=(prepared,),
+              disabled=prepared is None or state.get('ai_generation_consent_revision') != prepared)
+    if state.get('ai_generation_error'):
+        st.error(state['ai_generation_error'])
+
+
+@guard_restore_callback
+def find_candidates():
+    st.session_state['evidence_candidates'] = build_candidates(
+        st.session_state.get('draft', ''), st.session_state.get('manual_sources', []),
+        st.session_state.get('draft_title', ''), method=CURRENT_METHOD)
+    st.session_state['candidate_widget_epoch'] = str(uuid.uuid4())
+    st.session_state['approval'] = False
+    st.session_state['approved_version'] = ''
+    st.session_state['checked'] = None
+
+
+@guard_restore_callback
+def choose_candidate(widget_key, sentence_id, context):
+    book = current_candidates()
+    if book is None or book['method'] != CURRENT_METHOD or book['context_revision'] != context:
+        return
+    st.session_state['evidence_candidates'] = select_candidate(
+        book, sentence_id, st.session_state[widget_key])
+    st.session_state['approval'] = False
+    st.session_state['approved_version'] = ''
+    st.session_state['checked'] = None
+
+
+@guard_restore_callback
+def apply_sentence_edit(widget_key, sentence_id, context):
+    book = current_candidates()
+    if book is None or book['context_revision'] != context:
+        st.session_state['revision_error'] = '원고 또는 자료가 변경되었습니다. 근거 후보를 다시 탐색하세요.'
+        return
+    sentence = next((s for s in book['sentences'] if s['sentence_id'] == sentence_id), None)
+    if sentence is None:
+        st.session_state['revision_error'] = '현재 원고에서 수정할 문장을 찾지 못했습니다.'
+        return
+    try:
+        after, entry = edit_sentence(st.session_state['draft'], sentence, st.session_state[widget_key],
+                                     context, book['selections'].get(sentence_id, ''))
+    except ValueError as error:
+        st.session_state['revision_error'] = str(error)
+        return
+    st.session_state['draft_revision_history'] = st.session_state.get('draft_revision_history', []) + [entry]
+    st.session_state['draft'] = after
+    invalidate_manual_review()
+    st.session_state['revision_success'] = '문장을 수정하고 이전 원고를 이력에 보존했습니다. 근거 후보 재탐색·재검증 후 작업을 저장하세요.'
+
+
+def render_sentence_revision(sentence, book):
+    selected_id = book['selections'].get(sentence['sentence_id'], '')
+    selected = next((c for c in sentence['candidates'] if c['candidate_id'] == selected_id), None)
+    review = sentence_review(sentence, selected_id)
+    st.caption('문장 수정 검토')
+    if review['label'] == '수치 불일치 의심':
+        st.warning('문장 상태: ' + review['label'] + ' — ' + review['reason'])
+    else:
+        st.info('문장 상태: ' + review['label'] + ' — ' + review['reason'])
+    if selected:
+        st.text('선택한 근거 후보: ' + selected['title'] + ' / 출처: ' + selected['publisher'])
+        st.text('선택한 원문 발췌: ' + selected['excerpt'])
+    else:
+        st.text('선택한 근거 후보: 없음 — 아래 후보를 확인하고 선택하세요.')
+        if sentence['candidates']:
+            st.caption('현재 경고는 미선택 후보들을 기준으로 한 검토 안내입니다.')
+    names = {'amount': '금액(원)', 'year': '연도', 'age': '연령(세)', 'date': '기간·날짜', 'duration': '기간 길이',
+             'percent': '백분율(%)', 'people': '인원(명)', 'households': '가구 수'}
+    for diff in review['differences']:
+        st.warning('**수정 검토 값 — ' + names[diff['kind']] + ': 원고 ' + ', '.join(diff['claim']) +
+                   ' / 근거 ' + ', '.join(diff['source']) + '**')
+    st.caption('원문도 사실 검증 전입니다. 값을 자동으로 바꾸지 않으며 수정할 문장을 직접 입력해야 합니다.')
+    name = 'sentence_revision_' + st.session_state.get('candidate_widget_epoch', '') + '_' + sentence['sentence_id']
+    prefix = widget_key(st.session_state, name)
+    with st.form(prefix + '_form'):
+        st.text_area('직접 수정할 문장', value=sentence['text'], key=prefix)
+        action_button(st.form_submit_button, '문장 수정 반영', on_click=apply_sentence_edit,
+                              args=(prefix, sentence['sentence_id'], book['context_revision']))
+
+
+@guard_restore_callback
+def submit_manual(prefix, source_id=None):
+    rows = st.session_state.get("manual_sources", [])
+    previous = next((r for r in rows if r['source_id'] == source_id), None)
+    try:
+        if source_id and previous is None:
+            raise ValueError("수정할 자료가 현재 작업에 없습니다.")
+        row = make_source(**{k: st.session_state[prefix + k]
+                             for k in ('title', 'publisher', 'url', 'published_at', 'text')},
+                          previous=previous)
+    except ValueError as error:
+        st.session_state['manual_error'] = str(error)
+        return
+    if previous:
+        rows = [row if r['source_id'] == source_id else r for r in rows]
+    else:
+        rows = rows + [row]
+    st.session_state['manual_sources'] = rows
+    invalidate_manual_review()
+    st.session_state['manual_success'] = "자료를 반영했습니다. 작업 저장 버튼으로 파일에 저장하세요."
+
+
+@guard_restore_callback
+def delete_manual(source_id):
+    st.session_state['manual_sources'] = [r for r in st.session_state.get('manual_sources', [])
+                                          if r['source_id'] != source_id]
+    invalidate_manual_review()
+
+
+@guard_restore_callback
+def clear_web_confirmation():
+    st.session_state.pop('web_notice', None)
+    st.session_state['web_confirmed_fingerprint'] = None
+    st.session_state['web_confirm'] = False
+
+
+@guard_restore_callback
+def reset_web_preview():
+    st.session_state['web_preview'] = None
+    st.session_state.pop('web_error', None)
+    clear_web_confirmation()
+
+
+def tavily_import_url(result):
+    if result.provider == 'tavily' and result.url:
+        try:
+            return validate_url(result.url)
+        except FetchPolicyError:
+            pass
+    return None
+
+
+@guard_restore_callback
+def choose_web_import_url(url):
+    reset_web_preview()
+    st.session_state['web_url'] = url
+
+
+def web_fingerprint():
+    preview = st.session_state.get('web_preview')
+    fields = [st.session_state.get(k, '') for k in ('web_url','web_title','web_publisher','web_text')]
+    return hashlib.sha256(json.dumps([preview.source_id if preview else None, fields],
+                                    ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@guard_restore_callback
+def confirm_web_preview():
+    st.session_state['web_confirmed_fingerprint'] = web_fingerprint() if st.session_state.get('web_confirm') else None
+
+
+@guard_restore_callback
+def register_web_preview():
+    if transition_pending(st.session_state):
+        return
+    st.session_state.pop('web_notice', None)
+    preview = st.session_state.get('web_preview')
+    rows = st.session_state.get('manual_sources', [])
+    if preview is not None and any(old['source_id'] == preview.source_id for old in rows):
+        st.session_state['web_error'] = '이미 등록한 수집 결과입니다. 등록 자료에서 수정하세요.'
+        return
+    try:
+        if st.session_state.get('web_confirmed_fingerprint') != web_fingerprint():
+            raise WebImportError('자료가 변경되었습니다. 현재 내용을 다시 확인하세요.')
+        row = confirmed_source(preview, st.session_state.get('web_url'),
+            st.session_state.get('web_title',''), st.session_state.get('web_publisher',''),
+            st.session_state.get('web_text',''), st.session_state.get('web_confirm',False))
+    except WebImportError as error:
+        st.session_state['web_error'] = str(error)
+        return
+    except ValueError:
+        st.session_state['web_error'] = '자료를 등록하지 못했습니다. 제목·출처·본문의 입력 형식과 길이를 확인하세요.'
+        return
+    try:
+        save_provenance(data_dir.parent, preview, row)
+    except ProvenanceError as error:
+        if error.code in ('file_changed', 'raw_hash_mismatch', 'extracted_hash_mismatch'):
+            st.session_state['web_error'] = '원본 또는 추출 본문을 미리보기와 대조하지 못했습니다. 새로 수집한 뒤 확인하세요.'
+        elif error.code == 'missing_file':
+            st.session_state['web_error'] = '원본 파일 또는 출처 기록을 찾지 못했습니다. 파일을 확인하거나 새로 수집하세요.'
+        else:
+            st.session_state['web_error'] = '출처 기록을 검증하거나 저장하지 못했습니다. 원본과 저장 위치를 확인하세요.'
+        return
+    except HTMLExtractionError:
+        st.session_state['web_error'] = '보관한 원본에서 본문을 다시 추출하지 못했습니다. 새로 수집한 뒤 확인하세요.'
+        return
+    except OSError:
+        st.session_state['web_error'] = '출처 기록을 저장하지 못했습니다. 저장 위치와 쓰기 권한을 확인하세요.'
+        return
+    except Exception:
+        st.session_state['web_error'] = '출처 확인 중 오류가 발생했습니다. 등록 자료 목록을 확인한 뒤 다시 시도하세요.'
+        return
+
+    try:
+        updates = dict(manual_sources=rows+[row], approval=False, approved_version='', checked=None,
+                       manual_checked_revision='', verification=[], evidence_candidates=None,
+                       candidate_widget_epoch=str(uuid.uuid4()), web_confirm=False,
+                       web_confirmed_fingerprint=None, web_notice='확인한 본문을 미검증 사용자 자료로 등록했습니다.')
+        apply_session_patch(st.session_state, updates, ['web_error'])
+    except Exception:
+        st.session_state['web_error'] = '등록을 반영하지 못했습니다. 등록 자료 목록과 복구 상태를 확인하세요.'
+
+
+def render_web_import():
+    st.subheader('웹 HTML 원문 가져오기')
+    st.caption('명시적으로 활성화하고 수집 버튼을 누를 때만 해당 URL에 요청합니다. 원문 파일은 로컬에 보관되며 사실 검증이나 AI 전송은 수행하지 않습니다.')
+    enabled = bind(st.checkbox, '실제 웹 원문 수집 활성화', key='web_enabled')
+    url = bind(st.text_input, '수집할 원문 URL', key='web_url', on_change=reset_web_preview)
+    if action_button(st.button, 'HTML 원문 수집', key='web_fetch') and not transition_pending(st.session_state):
+        owner = request_owner(st.session_state)
+        st.session_state['web_preview'] = None
+        clear_web_confirmation()
+        st.session_state.pop('web_notice', None)
+        st.session_state.pop('web_error', None)
+        try:
+            preview = collect_preview(url, data_dir.parent, enabled=enabled)
+        except WebImportError as error:
+            prefix = '수집 실패 — 이번에 등록할 본문이 없습니다. ' if enabled else ''
+            if owns_response(st.session_state, owner):
+                st.session_state['web_error'] = prefix + str(error)
+        else:
+            if not owns_response(st.session_state, owner) or url != st.session_state.get('web_url'):
+                return
+            st.session_state['web_preview'] = preview
+            st.session_state['web_title'] = preview.title or ''
+            st.session_state['web_publisher'] = ''
+            st.session_state['web_text'] = preview.text
+    if st.session_state.get('web_error'):
+        st.warning(st.session_state['web_error'])
+    if st.session_state.get('web_notice'):
+        st.info(st.session_state['web_notice'])
+    preview = st.session_state.get('web_preview')
+    if preview is None:
+        return
+    if url != preview.requested_url:
+        st.warning('입력 URL이 변경되어 이전 결과를 등록할 수 없습니다. 새 URL을 수집하세요.')
+        return
+    st.text('최종 URL: ' + preview.final_url)
+    with st.expander('수집 원본·본문 해시', expanded=False):
+        st.text('원본 바이트 SHA-256: ' + preview.raw_sha256)
+        st.text('추출 본문 SHA-256: ' + preview.text_sha256)
+    if preview.quality_warning:
+        st.warning('미리보기 확인 필요 — 원문과 비교하세요. ' + preview.quality_warning)
+    bind(st.text_input, '수집 자료 제목 (없으면 직접 입력)', key='web_title', on_change=clear_web_confirmation)
+    bind(st.text_input, '수집 자료 출처 (직접 확인)', key='web_publisher', on_change=clear_web_confirmation)
+    bind(st.text_area, '추출 본문 미리보기·수정', key='web_text', on_change=clear_web_confirmation)
+    st.caption('제목·출처·본문을 수정하면 확인이 취소됩니다. 등록 후 해시는 수정된 텍스트 기준입니다. 원문 속 명령문도 신뢰하지 마세요.')
+    bind(st.checkbox, '현재 URL과 본문을 확인했으며 미검증 자료로 등록합니다.', key='web_confirm', on_change=confirm_web_preview)
+    action_button(st.button, '확인한 웹 본문 등록', key='web_register', on_click=register_web_preview)
+
+
+def manual_fields(prefix, row=None):
+    row = row or {}
+    st.text_input('자료 제목', value=row.get('title', ''), key=prefix + 'title')
+    st.text_input('발행기관 또는 출처', value=row.get('publisher', ''), key=prefix + 'publisher')
+    st.text_input('원문 URL (선택)', value=row.get('url', ''), key=prefix + 'url')
+    st.text_input('발행일 (선택, YYYY-MM-DD)', value=row.get('published_at', ''), key=prefix + 'published_at')
+    st.text_area('원문 텍스트', value=row.get('text', ''), key=prefix + 'text')
+
+
+@guard_restore_callback
+def restore_selected_candidate():
+    """Callback executes before widgets. All fallible preparation precedes commit."""
+    try:
+        discovery = st.session_state.get('recovery_discovery')
+        selected = st.session_state.get('recovery_candidate_selection')
+        candidate = next(c for c in discovery.candidates if c.work_id == selected)
+        store = RecoveryStore(data_dir.parent)
+        snapshot = store.load(candidate.work_id)
+        if snapshot is None or snapshot.sha256 != candidate.sha256:
+            raise RecoveryError('Candidate disappeared or changed.')
+        new_id = str(uuid.uuid4())
+        contexts = st.session_state.get('recovery_contexts', Contexts())
+        if (new_id == candidate.work_id or new_id == st.session_state.get('active_work_id') or
+                any(c.recovery_work_id == new_id for c in contexts.entries)):
+            raise RecoveryError('New work identity collision.')
+        created_at = datetime.now(ZoneInfo('Asia/Seoul')).isoformat()
+        prepared = prepare_restored_state(snapshot.work, new_work_id=new_id,
+                    created_at=created_at, max_bytes=store.max_bytes)
+        contexts = activate(contexts, recovery_work_id=new_id, created_at=created_at,
+                            source_key='new:' + new_id,
+                            has_content=any(prepared[k].strip() for k in ('topic','references','draft_title','draft')))
+        # A UUID alone is never proof of absence. No old candidate token is reused.
+        if store.load(new_id) is not None:
+            raise RecoveryError('New recovery identity already exists.')
+        contexts = candidates_checked(contexts, snapshot_sha256=None)
+    except Exception:
+        st.session_state['recovery_apply_error'] = '복구를 중단했습니다. 후보 변경·삭제 또는 검증 실패를 확인하세요. 기존 편집 내용은 유지됩니다.'
+        return
+    remove = [key for key in st.session_state
+              if key in ('editing_work', 'selected_file', 'load_error', 'load_success',
+                         'revision_error', 'revision_success', 'manual_error', 'manual_success',
+                         'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
+                         'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
+                         'web_error', 'web_notice') or key in AI_GENERATION_SESSION_KEYS or
+              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_'))]
+    remove.extend(key for key in (REVIEW, 'topic_pending', 'topic_notice') if key not in prepared)
+    updates = dict(prepared, topic_committed=prepared['topic'], topic_epoch=new_id,
+        recovery_contexts=contexts, recovery_loaded_manual=False,
+        recovery_restored_work_id=new_id, recovery_setup_failed=False,
+        candidate_widget_epoch=new_id, manual_form_epoch=new_id, recovery_candidate_choice='restored')
+    # Revoke outside the journal: failed/interrupted rollback must not revive consent.
+    # Keep OAuth handle and the same draft client's duplicate-attempt guards.
+    st.session_state['topic_epoch'] = str(uuid.uuid4())
+    reset_blogger_work(st.session_state)
+    reset_final_review(st.session_state)
+    reset_content_quality(st.session_state)
+    clear_generation_request()
+    st.session_state.pop('ai_generation_error', None)
+    for key in semantic_restore_keys(st.session_state):
+        st.session_state.pop(key, None)
+    try:
+        apply_session_patch(st.session_state, updates, remove)
+        if VISIT in st.session_state:
+            new_visit(st.session_state)
+    except Exception:
+        st.session_state['recovery_apply_error'] = (
+            '복구 원복 실패로 편집·저장·게시 판정을 차단했습니다.' if restore_incomplete(st.session_state)
+            else '복구 적용 실패로 기존 편집 상태를 유지했습니다.')
+
+
+def recovery_autosave_allowed():
+    if restore_incomplete(st.session_state) or st.session_state.get('recovery_discovery_refresh_failed', False):
+        return False
+    if st.session_state.get('recovery_discovery_clear', False):
+        return True
+    discovery = st.session_state.get('recovery_discovery')
+    if st.session_state.get('recovery_rechecked', False):
+        return owns_only_candidate(st.session_state.get('recovery_contexts', Contexts()),
+                                   st.session_state.get('active_work_id', ''), discovery)
+    # Only the explicitly restored NEW work bypasses the old-candidate gate.
+    restored = st.session_state.get('recovery_restored_work_id')
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    authorized = st.session_state.get('recovery_authorized_work_ids', ())
+    return bool((restored and restored == st.session_state.get('active_work_id') and
+                 contexts.active_id == restored) or
+                st.session_state.get('active_work_id') in authorized)
+
+
+@guard_restore_callback
+def refresh_recovery_candidates():
+    if 'recovery_discovery' in st.session_state:
+        st.session_state['recovery_rechecked'] = True
+    st.session_state['recovery_discovery_refresh_failed'] = True
+    st.session_state['recovery_discovery_clear'] = False
+    try:
+        result = RecoveryStore(data_dir.parent).discover()
+    except RecoveryDiscoveryLimit as error:
+        st.session_state['recovery_discovery_reason'] = error.reason
+        st.session_state['recovery_discovery'] = None
+        return
+    except Exception:
+        st.session_state['recovery_discovery_reason'] = 'unavailable'
+        st.session_state['recovery_discovery'] = None
+        return
+    st.session_state['recovery_discovery'] = result
+    st.session_state['recovery_discovery_refresh_failed'] = bool(result.rejected)
+    st.session_state.pop('recovery_discovery_reason', None)
+    selected = st.session_state.get('recovery_candidate_selection')
+    if selected not in {c.work_id for c in result.candidates}:
+        st.session_state.pop('recovery_candidate_selection', None)
+
+
+def render_recovery_candidates():
+    """One startup inspection per session. Selection never applies a snapshot.
+
+    Existing candidates block ordinary new-work autosave. An explicitly restored
+    work has its own newly checked UUID/context. Our later autosaves are not startup
+    candidates. The restore callback re-loads/checks the displayed candidate token.
+    """
+    if 'recovery_discovery' not in st.session_state:
+        refresh_recovery_candidates()
+    action_button(st.button, '복구 후보 다시 확인', key='recovery_refresh', on_click=refresh_recovery_candidates)
+    discovery = st.session_state['recovery_discovery']
+    if discovery is None:
+        reason = {'entries': '전체 디렉터리 항목 한도 초과', 'candidates': 'UUID JSON 후보 처리 한도 초과',
+                  'bytes': '누적 읽기 용량 한도 초과'}.get(st.session_state.get('recovery_discovery_reason'), '탐색 또는 검증 오류')
+        st.warning('복구 후보 확인 실패: ' + reason + '. 자동 저장을 차단했습니다. 수동 저장은 사용할 수 있습니다.')
+        return
+    st.session_state['recovery_discovery_clear'] = not (discovery.candidates or discovery.rejected)
+    if discovery.rejected:
+        st.warning(f'검증할 수 없는 복구 파일 {discovery.rejected}개를 제외했습니다. 자동 저장은 차단됩니다.')
+    if not discovery.candidates:
+        return
+    with st.expander('복구 후보 확인', expanded=True):
+        summaries = {c.work_id: c for c in discovery.candidates}
+        selected = bind(st.selectbox, '복구 후보 선택', list(summaries), key='recovery_candidate_selection',
+            format_func=lambda key: summaries[key].title + ' | ' + summaries[key].saved_at + ' | ' + key)
+        action_button(st.button, '선택한 후보를 새 미저장 작업으로 복구', key='recovery_apply',
+                  on_click=restore_selected_candidate)
+        if 'recovery_apply_error' in st.session_state:
+            st.warning(st.session_state['recovery_apply_error'])
+        if action_button(st.button, '새 작업으로 계속', key='recovery_continue_new'):
+            st.session_state['recovery_candidate_choice'] = 'new'
+        else:
+            st.session_state.setdefault('recovery_candidate_choice', 'inspect')
+        st.caption('후보 선택만으로는 적용되지 않습니다. 복구 버튼은 승인·검증을 초기화한 새 작업을 만듭니다. 원본은 유지됩니다.')
+        if st.session_state['recovery_candidate_choice'] == 'restored':
+            st.info('새 미저장 작업으로 복구했습니다. 기존 수동 파일과 원본 복구본은 변경하지 않았습니다.')
+        elif st.session_state['recovery_candidate_choice'] == 'new':
+            st.info('새 작업 편집과 수동 저장을 계속할 수 있습니다. 기존 후보가 있어 자동 저장은 차단됩니다.')
+        else:
+            st.info('현재 작업의 UUID·저장 해시가 일치하는 자기 복구본입니다. 자동 저장을 계속합니다.'
+                    if owns_only_candidate(st.session_state.get('recovery_contexts', Contexts()),
+                                           st.session_state.get('active_work_id', ''), discovery)
+                    else '복구 후보를 확인 중입니다. 자동 저장은 차단됩니다.')
+
+
+def autosave_new_work():
+    """End-of-rerun autosave for session-created work only.
+
+    Recovery identities/tokens never authorize or alter manual-save bindings.
+    Manual loads stay excluded, even after editing; explicit restore creates a new work.
+    """
+    if transition_pending(st.session_state) or not recovery_autosave_allowed():
+        return
+    if st.session_state.get('recovery_loaded_manual', False):
+        return
+    has_content = any(st.session_state.get(k, '').strip()
+                      for k in ('topic', 'references', 'draft_title', 'draft'))
+    has_content = has_content or REVIEW in st.session_state or any(st.session_state.get(key) for key in MATERIALS)
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    # No filesystem access or UUID allocation on an initial empty screen.
+    if not has_content and contexts.active is None:
+        return
+    ensure_document_states()
+    source = 'new:' + st.session_state['active_work_id']
+    context = next((c for c in contexts.entries if c.source_key == source), None)
+    contexts = activate(contexts,
+                        recovery_work_id=context.recovery_work_id if context else str(uuid.uuid4()),
+                        created_at=context.created_at if context else datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),
+                        source_key=source, has_content=has_content)
+    st.session_state['recovery_contexts'] = contexts
+    if not has_content or contexts.active.phase not in ('pending', 'ready'):
+        return
+    store = RecoveryStore(data_dir.parent)
+    if contexts.active.phase == 'pending':
+        try:
+            candidate = store.load(contexts.active.recovery_work_id)
+            contexts = candidates_checked(contexts, snapshot_sha256=candidate.sha256 if candidate else None)
+        except Exception as error:
+            # Inspection failure cannot be treated as confirmed absence.
+            contexts = inspection_failed(contexts, error)
+        st.session_state['recovery_contexts'] = contexts
+    if not can_save(contexts):
+        return
+    try:
+        context = contexts.active
+        work = build_recovery_work(
+            topic=st.session_state.get('topic', ''), references=st.session_state.get('references', ''),
+            draft_title=st.session_state.get('draft_title', ''), draft=st.session_state.get('draft', ''),
+            recovery_work_id=context.recovery_work_id, created_at=context.created_at,
+            metadata=metadata(work_id=context.recovery_work_id), max_bytes=store.max_bytes)
+        result = store.save(work, expected_sha256=context.expected_sha256)
+        contexts = save_succeeded(contexts, result)
+        if st.session_state.get('recovery_rechecked', False):
+            discovery = st.session_state.get('recovery_discovery')
+            if discovery and len(discovery.candidates) == 1 and discovery.candidates[0].work_id == result.work['work_id']:
+                st.session_state['recovery_discovery'] = replace(discovery, candidates=(
+                    replace(discovery.candidates[0], sha256=result.sha256, saved_at=result.saved_at,
+                            title=result.work['v0.2'].get('draft_title', '')[:200]),))
+    except Exception as error:
+        # Autosave must never interrupt editing/manual saves or expose raw data.
+        contexts = save_failed(contexts, error if isinstance(error, RecoveryError)
+                               else RecoveryError('Autosave failed.'))
+    st.session_state['recovery_contexts'] = contexts
+
+
+@guard_restore_callback
+def confirm_cleanup_warning(work_id):
+    st.session_state['recovery_contexts'] = acknowledge_cleanup_warning(
+        st.session_state.get('recovery_contexts', Contexts()), work_id)
+
+
+def render_autosave_status():
+    if restore_incomplete(st.session_state):
+        return
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    context = contexts.active
+    if not recovery_autosave_allowed():
+        pass  # Discovery UI explains the block; notifications remain independent.
+    elif st.session_state.get('recovery_loaded_manual', False):
+        st.caption('자동 저장 제외: 불러온 기존 작업은 수동으로 저장하세요.')
+    elif context and context.phase == 'candidate':
+        st.warning('기존 복구 스냅샷이 있어 자동 저장을 차단했습니다. 기존 복구본은 유지됩니다.')
+    elif context and context.phase == 'paused':
+        messages = {
+            'conflict': '복구본 변경 또는 잠금 충돌', 'limit': '복구본 크기 제한 초과',
+            'save_uncertain': '저장 결과 확인 불가 — 이전 해시로 재시도하지 않습니다.',
+        }
+        st.warning('자동 저장 중지: ' + messages.get(context.last_error, '복구본 확인 또는 저장 오류')
+                   + ' 수동 저장은 계속 사용할 수 있습니다.')
+    elif context and can_save(contexts):
+        st.caption('신규 작업 복구용 자동 저장 완료 — 수동 저장과 별도로 관리됩니다.')
+    if (context and context.cleanup_warning_pending and
+            not st.session_state.get('recovery_loaded_manual', False) and
+            context.source_key == 'new:' + st.session_state.get('active_work_id', '')):
+        st.warning('성공으로 확인된 저장에서 발생한 잠금 정리 경고가 남아 있습니다. 확인할 때까지 유지됩니다.')
+        action_button(st.button, '잠금 정리 경고 확인', key='cleanup_ack_' + context.recovery_work_id,
+                  on_click=confirm_cleanup_warning, args=(context.recovery_work_id,))
+
+
+
+def save_manual_copy():
+    state = st.session_state
+    saved_at = datetime.now(ZoneInfo("Asia/Seoul"))
+    data = {
+        "블로그 주제": state.get("topic", ""),
+        "참고자료": state.get("references", ""),
+        "저장한 날짜와 시간": saved_at.isoformat(timespec="microseconds"),
+    }
+    data["work_id"] = str(uuid.uuid4())
+    data["원고"] = st.session_state.get("draft", "")
+    data["v0.2"] = metadata(data["work_id"])
+
+    filename = saved_at.strftime("blog_%Y%m%d_%H%M%S_%f.json")
+    file_path = data_dir / filename
+
+    data_dir.mkdir(exist_ok=True)
+    atomic_write(file_path, data, new=True)
+    return file_path, data
+
+
+def revoke_topic_permissions(state):
+    state['topic_epoch'] = str(uuid.uuid4())
+    state.pop(SCOPE_STATE, None)
+    invalidate_manual_review()
+    clear_generation_request()
+    for key in (*AI_GENERATION_SESSION_KEYS, 'ai_generation_attempt', 'ai_generation_error',
+                'tavily_binding', 'tavily_approval', 'tavily_slot', 'tavily_status',
+                'web_url', 'web_title', 'web_publisher', 'web_text', 'web_enabled', 'web_notice'):
+        state.pop(key, None)
+    reset_web_preview()
+    reset_semantic_review(state)
+    reset_final_review(state)
+    reset_content_quality(state)
+    reset_blogger_work(state)
+
+
+@guard_restore_callback
+def propose_topic():
+    state = st.session_state
+    proposed, committed = state['topic'], state['topic_committed']
+    if proposed == committed and 'topic_pending' not in state:
+        return
+    held = state.get(REVIEW, {})
+    has_material = (any(state.get(key) for key in MATERIALS)
+                    or any(held.get(key) for key in (*MATERIALS, 'references'))
+                    or any(state.get(key, '').strip() for key in ('draft', 'draft_title', 'references')))
+    if 'topic_pending' in state or has_material:
+        state['topic_pending'] = proposed
+        state['topic'] = committed
+    else:
+        state['topic_committed'] = proposed
+        state.pop(REVIEW, None)
+    state.pop('topic_notice', None)
+    revoke_topic_permissions(state)
+
+
+@guard_restore_callback
+def resolve_topic(owner, proposed, choice):
+    state = st.session_state
+    if request_owner(state) != owner or state.get('topic_pending') != proposed:
+        return
+    if choice == 'cancel' or proposed == state['topic']:
+        state.pop('topic_pending', None)
+        state['topic_notice'] = ('info', '주제 변경을 취소했습니다. 실행에 필요한 승인은 다시 받아야 합니다.')
+        return
+    saved = None
+    if choice == 'new':
+        try:
+            path, data = save_manual_copy()
+            if read_work(path) != data:
+                raise ValueError('saved data mismatch')
+            saved = path.name
+        except (OSError, ValueError):
+            state['topic_notice'] = ('error', '기존 작업 저장을 확인하지 못해 전환을 중단했습니다. 기존 편집 내용과 변경 대기가 유지됩니다.')
+            return
+        if request_owner(state) != owner or state.get('topic_pending') != proposed:
+            return
+    updates = dict(topic=proposed, topic_committed=proposed, references='', sources=[],
+                   common_search_results=[], manual_sources=[], evaluations=[])
+    remove = ['topic_pending', 'workspace_saved_stamp']
+    remove.extend(key for key in state if key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_')))
+    if choice == 'new':
+        updates.update(active_work_id=str(uuid.uuid4()), draft='', draft_title='', draft_revision_history=[],
+                       recovery_loaded_manual=False, manual_form_epoch=str(uuid.uuid4()))
+        remove += [REVIEW, AI_REVIEW_RECORDS, SCOPE_HISTORY, 'editing_work', 'selected_file',
+                   'recovery_restored_work_id', 'recovery_setup_failed', 'recovery_rechecked',
+                   'recovery_discovery', 'recovery_candidate_choice', 'recovery_candidate_selection']
+    else:
+        updates[REVIEW] = carried_material(state)
+    updates['document_states'] = new_book([], updates.get('active_work_id', state['active_work_id']))
+    revoke_topic_permissions(state)
+    apply_session_patch(state, updates, remove)
+    if VISIT in state:
+        new_visit(state)
+    state['topic_notice'] = ('success', f'이전 작업을 {saved}에 저장하고 새 작업을 시작했습니다.' if saved
+                             else '같은 작업의 주제를 수정했습니다. 이전 자료는 재검토 목록에 보존됩니다.')
+
+
+def render_topic_transition():
+    state = st.session_state
+    if state.get('topic_notice'):
+        status, message = state['topic_notice']
+        {'error': st.error, 'success': st.success, 'info': st.info}[status](message)
+    if 'topic_pending' not in state:
+        return
+    proposed = state['topic_pending']
+    st.warning(TOPIC_BLOCKED)
+    st.text('변경하려는 주제 · ' + proposed)
+    owner = request_owner(state)
+    for choice, label in (('new', '기존 작업 저장 후 새 작업 시작'),
+                          ('same', '동일 작업의 주제 수정'), ('cancel', '변경 취소')):
+        action_button(st.button, label, key='topic_' + choice + '_' + owner[1],
+                      on_click=resolve_topic, args=(owner, proposed, choice))
+
+
+@guard_restore_callback
+def review_topic_material(owner, group, keys, action):
+    state = st.session_state
+    if not owns_response(state, owner) or REVIEW not in state:
+        return
+    held = state[REVIEW]
+    if group == 'draft':
+        if draft_pending(state) and keys == (draft_version(),):
+            revoke_topic_permissions(state)
+            state[REVIEW] = {**held, 'draft_pending': False}
+        return
+    rows = [row for row in held[group] if item_key(group, row) in keys]
+    if not rows or len(rows) != len(keys):
+        return
+    excluded = set(held['excluded'])
+    if action == 'exclude':
+        state[REVIEW] = {**held, 'excluded': sorted(excluded.union(keys))}
+        return
+    if action == 'batch' and any(item_key(group, row) in excluded
+                                  or relevance_hint(state['topic'], group, row)[0] != '관련성 높음'
+                                  for row in rows):
+        return
+    try:
+        updates = release_material(state, group, rows)
+        if group in ('sources', 'common_search_results'):
+            results = search_results(updates.get('sources', state.get('sources', [])),
+                                     updates.get('common_search_results', state.get('common_search_results', [])))
+            updates['document_states'] = new_book(results, state['active_work_id'])
+            updates['evaluations'] = evaluate_sources(updates.get('sources', state.get('sources', [])))
+    except ValueError as error:
+        state['topic_notice'] = ('error', str(error))
+        return
+    invalidate_generation_selection()
+    reset_final_review(state)
+    reset_content_quality(state)
+    apply_session_patch(state, updates, ['topic_notice'])
+
+
+def render_topic_review():
+    state = st.session_state
+    if REVIEW not in state or transition_pending(state):
+        return
+    held = state[REVIEW]
+    owner = request_owner(state)
+    if held['draft_pending']:
+        st.warning(DRAFT_BLOCKED)
+        with st.expander('이전 원고 보기'):
+            st.text(state.get('draft_title', ''))
+            st.text(state.get('draft', ''))
+        action_button(st.button, '현재 주제에 맞게 이전 원고를 확인했음',
+                      key='topic_review_draft_' + owner[1], on_click=review_topic_material,
+                      args=(owner, 'draft', (draft_version(),), 'release'))
+    if not any(held[key] for key in (*MATERIALS, 'references')):
+        return
+    with st.expander('이전 주제 자료 재검토'):
+        st.caption('확인 전 자료와 제외한 자료는 생성에 사용되지 않습니다. 검색 요약은 확인 후에도 AI 원문으로 사용되지 않습니다.')
+        high = tuple(item_key('manual_sources', row) for row in held['manual_sources']
+                     if item_key('manual_sources', row) not in held['excluded']
+                     and relevance_hint(state['topic'], 'manual_sources', row)[0] == '관련성 높음')
+        if high:
+            action_button(st.button, '관련성 높은 자료 일괄 확인', key='topic_review_batch_' + owner[1],
+                          on_click=review_topic_material, args=(owner, 'manual_sources', high, 'batch'))
+        for group in (*MATERIALS, 'references'):
+            for row in held[group]:
+                key = item_key(group, row)
+                if group == 'references':
+                    st.text(row)
+                else:
+                    label, reason = relevance_hint(state['topic'], group, row)
+                    st.text(row['title'])
+                    if key in held['excluded']:
+                        label, reason = '관련성 낮음', '사용자가 제외했습니다. 보존된 자료는 확인 후 다시 포함할 수 있습니다.'
+                    st.caption(label + ' · ' + reason)
+                    if group == 'manual_sources':
+                        st.text(row['text'])
+                    elif group == 'common_search_results':
+                        summary = row['metadata'].get('summary')
+                        st.text(summary if isinstance(summary, str) else row.get('url') or '')
+                    else:
+                        st.text(row['topic'] + ' · ' + row['policy'])
+                action_button(st.button, '이전 참고자료 개별 확인' if group == 'references' else '자료 개별 확인',
+                              key='topic_release_' + key, on_click=review_topic_material,
+                              args=(owner, group, (key,), 'release'))
+                if group != 'references' and key not in held['excluded']:
+                    action_button(st.button, '관련성 낮음으로 제외', key='topic_exclude_' + key,
+                                  on_click=review_topic_material, args=(owner, group, (key,), 'exclude'))
+
+
+def render_home_controls():
+    st.header("1. 작업 입력 및 저장·불러오기")
+    bind(st.text_input, "블로그 주제", key="topic", on_change=propose_topic)
+    render_topic_transition()
+    render_topic_review()
+    bind(st.text_area, "참고자료", key="references")
+
+    state = st.session_state
+    st.caption("새 작업은 별도 파일로 저장하고, 기존 작업은 불러온 뒤 변경사항을 저장하세요.")
+    if action_button(st.button, "새 작업 저장", key="저장", help="현재 내용을 별도의 새 파일로 저장합니다."):
+        confirmed = False
+        try:
+            file_path, data = save_manual_copy()
+        except (OSError, ValueError) as error:
+            st.error(f"저장하지 못했습니다: {error}")
+        else:
+            filename = file_path.name
+            confirmed = confirm_saved_work(file_path, data)
+        if confirmed:
+            # Transfer permission only after successful manual creation. Tokens
+            # remain in their old contexts; autosave allocates/checks a fresh UUID.
+            if recovery_autosave_allowed() and not st.session_state.get('recovery_loaded_manual', False):
+                authorized = tuple(st.session_state.get('recovery_authorized_work_ids', ()))
+                st.session_state['recovery_authorized_work_ids'] = authorized + (st.session_state['active_work_id'], data['work_id'])
+                st.session_state['recovery_rechecked'] = False
+            st.session_state["active_work_id"] = data["work_id"]
+            st.session_state["document_states"] = data["v0.2"]["document_states"]
+            synchronize_scope(st.session_state)
+            st.session_state["selected_file"] = filename
+            st.session_state["recovery_loaded_manual"] = False
+            st.session_state['workspace_saved_stamp'] = work_stamp()
+            st.success(f"저장되었습니다: {filename}")
+
+    try:
+        filenames = sorted(
+            (path.name for path in data_dir.glob("*.json") if path.is_file()),
+            reverse=True,
+        )
+    except OSError:
+        filenames = []
+        st.error("저장된 파일 목록을 읽을 수 없습니다.")
+
+    if filenames:
+        restored = state.get('recovery_restored_work_id') == state.get('active_work_id') and not state.get('editing_work')
+        if state.get('selected_file') not in filenames:
+            state.pop('selected_file', None)
+        bind(st.selectbox, "불러오거나 저장할 작업 선택", filenames, key="selected_file",
+             index=None if restored else 0)
+        action_button(st.button, "불러오기", on_click=load_selected_file)
+    else:
+        st.info("저장된 JSON 파일이 없습니다.")
+
+    if "load_error" in st.session_state:
+        st.error(st.session_state.pop("load_error"))
+    if "load_success" in st.session_state:
+        st.success(st.session_state.pop("load_success"))
+
+    selected_file = st.session_state.get("selected_file") if filenames else None
+    if selected_file:
+        st.caption(f"현재 선택한 저장 파일: {selected_file}")
+        editing = st.session_state.get("editing_work")
+        if not editing or editing[0] != selected_file:
+            st.info("선택한 파일을 불러온 뒤 변경사항을 저장해 주세요.")
+    else:
+        st.caption("현재 선택한 저장 파일: 없음")
+
+    st.caption("불러온 작업의 주제·참고자료·원고를 수정한 뒤 같은 파일에 저장할 수 있습니다.")
+
+    if action_button(st.button, "기존 작업 변경사항 저장", key="원고 저장", help="불러온 작업의 주제·참고자료·원고·검증·승인 상태를 같은 파일에 저장합니다."):
+        if not selected_file:
+            st.error("먼저 새 작업을 저장하거나 목록에서 저장할 작업을 선택해 주세요.")
+        else:
+            try:
+                file_path = data_dir / selected_file
+                data = read_work(file_path)
+                expected = st.session_state.get("editing_work")
+                identity = (file_path.name, data.get("work_id", "legacy:" + file_path.name))
+                if not expected or expected[:2] != identity:
+                    raise ValueError("저장 대상 불일치: 불러온 작업의 파일명 또는 작업 ID와 다릅니다. 저장할 파일을 먼저 불러와 주세요.")
+                data["블로그 주제"] = state.get("topic", "")
+                data["참고자료"] = state.get("references", "")
+                data["원고"] = st.session_state["draft"]
+                data["v0.2"] = metadata()
+                replace_work(file_path, data, expected[4])
+            except (OSError, ValueError) as error:
+                st.error(f"원고를 저장하지 못했습니다: {error}")
+            else:
+                if confirm_saved_work(file_path, data):
+                    state['workspace_saved_stamp'] = work_stamp()
+                    st.success(f"원고가 저장되었습니다: {selected_file}")
+
+
+def tavily_binding(state, topic):
+    return approval_binding(search_payload(topic), state.get('active_work_id'),
+                            os.environ.get('TAVILY_API_KEY', '').strip(), state.get('topic_epoch'))
+
+
+def clear_stale_tavily_approval(state):
+    binding = state.get('tavily_binding')
+    if binding is not None and binding != tavily_binding(state, state.get('topic', '')):
+        state.pop('tavily_approval', None)
+        state.pop('tavily_slot', None)
+        state.pop('tavily_binding', None)
+        state['tavily_status'] = ('warning', '검색어·요청 조건·작업이 변경되어 새 승인이 필요합니다.')
+
+
+def render_tavily_approval(topic):
+    state = st.session_state
+    clear_stale_tavily_approval(state)
+    binding = tavily_binding(state, topic)
+    state['tavily_binding'] = binding
+    slot = state.setdefault('tavily_slot', str(uuid.uuid4()))
+    work_id = state.get('active_work_id')
+    approval = state.get('tavily_approval')
+    pending = approval and state.get('tavily_status', (None,))[0] == 'pending'
+    st.text('승인할 검색어 · ' + topic)
+    conditions = {key: value for key, value in search_payload(topic).items() if key != 'query'}
+    st.code(json.dumps(conditions, ensure_ascii=False), language='json')
+    st.caption('예상 1크레딧 · 승인 1회당 POST 최대 1회')
+    if action_button(st.button, 'Tavily 검색 1회 승인', key='tavily_approve_' + slot) and not pending:
+        try:
+            if transition_pending(state):
+                raise BudgetError(TOPIC_BLOCKED)
+            get_search_provider('tavily').approve(topic, work_id=work_id, approval_id=slot,
+                                                   work_version=state.get('topic_epoch'))
+        except (TavilyError, BudgetError) as error:
+            state['tavily_status'] = ('error', str(error))
+        else:
+            state['tavily_approval'] = slot
+            state['tavily_slot'] = str(uuid.uuid4())
+            state['tavily_status'] = ('pending', '현재 검색 1회 승인됨 · 실행 버튼을 누르세요.')
+
+    approval = state.get('tavily_approval')
+    execute = action_button(st.button, 'Tavily 검색 실행', key='tavily_execute_' + (approval or 'none'))
+    return execute, approval
+
+
+def show_tavily_status():
+    kind, message = st.session_state.get('tavily_status', ('warning', '실제 검색을 먼저 승인하세요.'))
+    {'success': st.success, 'error': st.error, 'warning': st.warning, 'pending': st.info}[kind](message)
+
+
+def render_sources():
+    st.header("2. 자료 검색 및 원문 수집")
+    if transition_pending(st.session_state):
+        st.warning(TOPIC_BLOCKED)
+        return
+    owner = request_owner(st.session_state)
+    topic = st.session_state.get("topic", "")
+    scenario = bind(st.selectbox, "Mock 검색 시나리오", SCENARIOS, key="search_scenario")
+    mode = bind(st.selectbox, "검색 공급자", ["mock", "real", "tavily"], format_func=lambda value: {"mock":"Mock (기본)", "real":"실제 검색 (미연결)", "tavily":"Tavily (실제 호출 기본 차단)"}[value], key="search_mode")
+    if mode == "tavily":
+        st.info("Tavily는 검색 요약을 제공합니다. 원문은 별도 HTML 수집이 필요하며 검색의 실제 호출은 기본 차단됩니다.")
+    if mode == 'tavily':
+        execute, approval = render_tavily_approval(topic)
+    else:
+        execute = action_button(st.button, 'Mock 검색 실행', on_click=reset_web_preview)
+    if execute and owns_response(st.session_state, owner):
+        refresh_results = mode != 'tavily'
+        try:
+            if mode == 'tavily':
+                if not approval:
+                    raise BudgetError('실제 검색을 먼저 승인하세요.')
+                rows = get_search_provider(mode).search(topic, scenario, approval_id=approval,
+                                                       work_id=owner[0], work_version=owner[1])
+                if not owns_response(st.session_state, owner):
+                    return
+                reset_web_preview()
+                st.session_state['sources'] = []
+                st.session_state['common_search_results'] = [row.to_dict() for row in rows]
+                st.session_state['tavily_status'] = ('success', '검색 완료 · 다시 검색하려면 새 승인이 필요합니다.')
+            else:
+                rows = search_for_app(topic, scenario, mode)
+                if not owns_response(st.session_state, owner):
+                    return
+                st.session_state['common_search_results'] = []
+                st.session_state['sources'] = rows
+        except (ProviderUnavailableError, TavilyError, BudgetError) as error:
+            if not owns_response(st.session_state, owner):
+                return
+            if mode == 'tavily':
+                st.session_state['tavily_status'] = ('error', str(error))
+            else:
+                st.session_state['common_search_results'] = []
+                st.session_state['sources'] = []
+                st.error(str(error))
+        else:
+            refresh_results = True
+        if refresh_results:
+            st.session_state['evaluations'] = evaluate_sources(st.session_state['sources'])
+            st.session_state['verification'] = validate('', st.session_state['sources'])
+            st.session_state['checked'] = None
+            ensure_document_states(new_search=True)
+    if mode == 'tavily':
+        show_tavily_status()
+    sources = st.session_state.get("sources", [])
+    if st.session_state.get("common_search_results"):
+        st.warning("실제 검색 결과의 요약 — 원문 미확보 / 사실 검증 미완료. Mock 검증기로 전달하지 않습니다.")
+    book = ensure_document_states()
+    results = active_results()
+    if not results:
+        st.info("검색 자료가 없습니다. Mock 검색을 실행하거나 다른 시나리오를 선택하세요.")
+    else:
+        st.caption("검색 요약은 원문이나 사실 검증 결과가 아닙니다. 실제 HTML 원문은 아래 수집 화면에서 확인하세요.")
+    for result in results:
+        key = source_key(result)
+        with st.container(border=True):
+            st.write(result.title)
+            legacy = result.metadata.get("legacy_record", {})
+            source = legacy.get("source") or result.url or result.provider
+            st.caption("출처: " + source)
+            if result.provider == "mock":
+                st.warning("연습용 자료 — 실제 원문 아님")
+            summary = result.metadata.get("summary")
+            st.write("검색 요약: " + (summary if isinstance(summary, str) and summary else "제공되지 않음"))
+            import_url = tavily_import_url(result)
+            if import_url:
+                action_button(st.button, '원문 수집 URL로 선택', key='web_choose_' + book['search_run_id'] + '_' + key,
+                          on_click=choose_web_import_url, args=(import_url,))
+            # Reserve the status position before the action while showing its latest outcome.
+            status = st.empty()
+            availability = st.empty()
+            label = "Mock 원문 수집" if result.provider == "mock" else "실제 수집 비활성 사유 기록"
+            if action_button(st.button, label, key="collect_" + book["search_run_id"] + "_" + key):
+                book = attempt_mock(book, result)
+                st.session_state["document_states"] = book
+                st.session_state["checked"] = None
+            entry = book["results"][key]
+            status.write("원문 수집: " + state_label(entry))
+            availability.caption("원문 근거 사실 검증: 미완료 / 문서 참조: " + {
+                "unavailable": "확보되지 않음", "mock_fixture": "연습용 자료만 확보",
+                "unconfirmed_reference": "저장된 원문 참조 확인 필요",
+            }[document_availability(entry)])
+            if entry["attempts"]:
+                doc = entry["attempts"][-1]["document"]
+                if doc.get("error_reason"):
+                    st.info("수집 안내: " + doc["error_reason"])
+                st.caption(f"현재 검색 실행의 수집 기록: {len(entry['attempts'])}건")
+            with st.expander("검색 결과 상세 · JSON 및 수집 기록", expanded=False):
+                st.json(result.to_dict())
+                if entry["attempts"]:
+                    st.json(entry["attempts"])
+    if results:
+        with st.expander("전체 검색·출처 평가 상세", expanded=False):
+            st.json(st.session_state.get("common_search_results", []))
+            st.json(sources)
+            st.json(st.session_state.get("evaluations", []))
+
+    render_web_import()
+
+    st.subheader('실제 자료 직접 등록')
+    st.caption('제목·출처·원문 텍스트는 필수입니다. 입력한 자료는 그대로 보관하며 URL을 조회하지 않습니다.')
+    with st.form(widget_key(st.session_state, 'manual_register'), clear_on_submit=False):
+        epoch = st.session_state.get('manual_form_epoch', '')
+        prefix = widget_key(st.session_state, 'manual_new_' + (epoch + '_' if epoch else ''))
+        manual_fields(prefix)
+        action_button(st.form_submit_button, '자료 등록', on_click=submit_manual, args=(prefix,))
+    if 'manual_error' in st.session_state:
+        st.error(st.session_state.pop('manual_error'))
+    if 'manual_success' in st.session_state:
+        st.success(st.session_state.pop('manual_success'))
+    for row in st.session_state.get('manual_sources', []):
+        with st.container(border=True):
+            st.text(row['title'])
+            st.text('출처: ' + row['publisher'])
+            st.info('사용자 제공 원문 — 사실 검증 전')
+            st.text(('URL 미확인: ' + row['url']) if row['url'] else '원문 URL: 미입력')
+            st.text('발행일: ' + (row['published_at'] or '미입력'))
+            st.caption('자료 등록 시각: ' + row['registered_at'])
+            with st.expander('등록 원문 보기', expanded=False):
+                st.text(row['text'])
+            with st.expander('등록 자료 상세 · 식별자 및 해시', expanded=False):
+                st.json(row)
+            with st.expander('자료 수정', expanded=False):
+                name = ('manual_edit_' + st.session_state.get('manual_form_epoch', '') + row['source_id']
+                        + '_' + manual_revision([row]) + '_')
+                prefix = widget_key(st.session_state, name)
+                with st.form(prefix + 'form'):
+                    manual_fields(prefix, row)
+                    action_button(st.form_submit_button, '자료 수정 반영', on_click=submit_manual,
+                                          args=(prefix, row['source_id']))
+            action_button(st.button, '자료 삭제', key='manual_delete_' + st.session_state.get('manual_form_epoch', '') + row['source_id'],
+                      on_click=delete_manual, args=(row['source_id'],))
+
+
+def render_draft():
+    st.header("3. 원고 작성 및 편집")
+    pending = transition_pending(st.session_state)
+    owner = request_owner(st.session_state)
+    topic = st.session_state.get("topic", "")
+    references = st.session_state.get("references", "")
+    sources = st.session_state.get("sources", [])
+
+    generation_mode = bind(st.selectbox, '원고 생성 방식', ['Mock (기본)', AI_GENERATION_MODE], key='generation_mode')
+    registered = st.session_state.get('manual_sources', [])
+    if pending:
+        st.warning(TOPIC_BLOCKED)
+    elif generation_mode == AI_GENERATION_MODE:
+        registered_by_id = {row['source_id']: row for row in registered}
+        names = {sid: f"{row['title']} · 출처 {row['publisher']} · 발행일 {row['published_at'] or '미입력'}"
+                 for sid, row in registered_by_id.items()}
+        name_counts = Counter(names.values())
+        for index, (sid, label) in enumerate(names.items(), 1):
+            if name_counts[label] > 1:
+                names[sid] = f'{label} · 등록 자료 {index}'
+
+        bind(st.multiselect, 'AI 원고 생성에 사용할 등록 자료', list(registered_by_id),
+                       format_func=names.get, key='ai_generation_source_ids')
+        st.caption('등록 자료에서 최대 8건을 선택하세요. 검색 요약과 Mock 검색 결과는 선택할 수 없습니다.')
+        st.warning('실제 OpenAI API에 주제·참고 메모·자료 ID/해시/제목·자료별 구절 최대 600자와 앞뒤 문맥 각 100자를 전송합니다. 원문 전체를 별도로 첨부하지 않습니다. 짧은 자료는 구절에 전체가 포함될 수 있습니다. API 사용량에 따른 비용이 발생할 수 있습니다.')
+        st.caption('생성 결과는 미검증 초안입니다. 민감한 정보는 전송 전에 제외하세요. 자동 재시도하지 않습니다.')
+        with st.expander('생성 한도·설정 상세', expanded=False):
+            st.text('요청 64KiB · 응답 256KiB · 원고 64KiB · 출력 2,000토큰 · 타임아웃 30초')
+            st.caption('모델과 키는 서버 환경변수로 설정합니다.')
+        render_generation_request()
+    else:
+        if action_button(st.button, "예시 원고 생성") and owns_response(st.session_state, owner):
+            try:
+                validate_generation_text(topic, references)
+                if registered:
+                    generated = generate_draft(topic, references, sources, manual_sources=registered)
+                else:
+                    st.info('등록된 사용자 원문이 없어 기존 Mock 예시를 생성합니다. 참고 메모·URL은 수집하거나 검증하지 않습니다.')
+                    generated = generate_draft(topic, references, sources)
+            except ValueError:
+                st.error('생성 입력을 확인하세요. 주제는 필수이며 500자, 참고 메모는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
+            else:
+                if not owns_response(st.session_state, owner):
+                    return
+                updates = dict(draft=generated, draft_title=topic, **manual_review_reset())
+                if draft_pending(st.session_state):
+                    updates[REVIEW] = {**st.session_state[REVIEW], 'draft_pending': False}
+                apply_session_patch(st.session_state, updates, ['ai_generation_review_needed'])
+
+    sync_version()
+
+    if st.session_state.get('ai_generation_review_needed') and st.session_state['draft'].strip():
+        st.warning('현재 원고는 이전 자료를 바탕으로 작성됐을 수 있습니다. 새로 생성하거나 문장별 근거를 다시 확인하세요.')
+
+    bind(st.text_input, "원고 제목", key="draft_title", disabled=pending)
+    bind(st.text_area, "원고", key="draft", height=300, disabled=pending)
+    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
+    st.subheader('문장 수정 이력')
+    history = st.session_state.get('draft_revision_history', [])
+    if not history:
+        st.caption('문장 수정 도구로 반영한 수정 이력이 없습니다.')
+    for number, entry in enumerate(history, 1):
+        with st.expander(f"수정 {number} · " + entry['changed_at'], expanded=False):
+            st.text('수정 전 문장: ' + entry['before_sentence'])
+            st.text('수정 후 문장: ' + entry['after_sentence'])
+            st.text('당시 선택한 근거 후보: ' + (entry['selected_candidate_id'] or '없음'))
+            for ref in entry['candidate_refs']:
+                st.text('관련 근거 후보: ' + ref['candidate_id'] + ' / 자료: ' + ref['source_id'])
+            st.caption('수정 전 전체 원고')
+            st.text(entry['before_draft'])
+            st.caption('수정 후 전체 원고')
+            st.text(entry['after_draft'])
+
+
+def render_facts(semantic):
+    st.header("4. 근거 확인 및 원고 검토")
+    sources = st.session_state.get("sources", [])
+    st.subheader('문장별 근거 후보 확인')
+    if 'revision_error' in st.session_state:
+        st.error(st.session_state.pop('revision_error'))
+    if 'revision_success' in st.session_state:
+        st.success(st.session_state.pop('revision_success'))
+    st.caption('문장마다 등록 원문의 후보를 비교하고 선택합니다. 문자열·키워드 기반이며 Mock 자료는 제외합니다.')
+    action_button(st.button, '근거 후보 탐색', on_click=find_candidates)
+    sentence_spans = list(spans(st.session_state.get('draft', '')))
+    render_scope_panel(st.session_state, sentence_spans)
+    candidates = current_candidates()
+    if candidates and candidates['method'] != CURRENT_METHOD:
+        st.info('이전 탐색 방식의 후보와 선택을 열람할 수 있습니다. 새 기준으로 선택하려면 근거 후보 탐색을 다시 실행하세요. 기존 선택은 초기화됩니다.')
+    if candidates is None:
+        st.info('현재 원고의 근거 후보를 탐색하세요. 원고·자료가 변경되면 이전 후보와 선택은 무효화됩니다.')
+    elif not candidates['sentences']:
+        st.info('근거를 확인할 원고 문장이 없습니다.')
+    else:
+        st.caption(f'근거 선택 {len(candidates["selections"])} / {len(candidates["sentences"])}개 문장')
+        registered_sources = {row['source_id']: row for row in st.session_state.get('manual_sources', [])}
+        source_ids = dict.fromkeys(candidate['source_id']
+                                   for sentence in candidates['sentences']
+                                   for field in ('candidates', 'review_candidates', 'excluded_candidates')
+                                   for candidate in sentence.get(field, ())
+                                   if candidate['source_id'] in registered_sources)
+        source_numbers = {sid: number for number, sid in enumerate(source_ids, 1)}
+        if source_numbers:
+            with st.expander('비교에 사용한 등록 자료'):
+                for sid, number in source_numbers.items():
+                    render_source(registered_sources[sid], number)
+        def priority(row):
+            if sentence_scope(st.session_state, row['start'], row['text'])[0] == 'transition':
+                return 4
+            return sentence_priority(row, candidates['selections'])[0]
+        for number, sentence in sorted(enumerate(candidates['sentences'], 1), key=lambda entry: priority(entry[1])):
+            with st.container(border=True):
+                st.markdown(f'**{number}. {sentence_priority(sentence, candidates["selections"])[1]}**')
+                st.text(sentence['text'])
+                kind, reason = sentence_scope(st.session_state, sentence['start'], sentence['text'])
+                if kind == 'uncertain':
+                    st.caption('판단 불확실 · 위의 문장 목록에서 직접 확인하세요.')
+                else:
+                    render_scope_choice(st.session_state, sentence['start'], sentence['text'])
+
+                for field, label in [('review_candidates', '동일성 확인 필요'), ('excluded_candidates', '명확한 불일치로 제외')]:
+                    entries = sentence.get(field, [])
+                    if entries:
+                        with st.expander(label + f' ({len(entries)}건)',
+                                         expanded=field == 'review_candidates' and not sentence['candidates']):
+                            for item in entries:
+                                st.caption(f'자료 {source_numbers[item["source_id"]]} · {label}')
+                                render_pair(sentence['text'], item['excerpt'])
+                                with st.expander('상세 · 후보 식별자 및 발췌 위치'):
+                                    st.text('후보 식별자: ' + item['candidate_id'])
+                                    st.text(f'발췌 위치 {item["start"]}:{item["end"]}')
+                                st.info('사업 동일성·문맥 확인 필요: ' + item['classification']['reason']
+                                        if field == 'review_candidates' else '사유: ' + item['classification']['reason'])
+                            st.caption('검토용 안내이며 선택·승인·검증 근거로 자동 반영되지 않습니다.')
+                if not sentence['candidates']:
+                    if kind == 'transition':
+                        st.caption('안내·전환으로 분류되어 근거 연결은 선택 사항입니다.')
+                        render_sentence_revision(sentence, candidates)
+                        continue
+                    st.info('근거 후보 없음')
+                    if sentence.get('review_candidates'):
+                        st.caption('관련 근거 후보는 없습니다. 동일성 확인 필요 목록은 별도의 검토용 자료입니다.')
+                    st.info('추가 확인 필요 — 비교할 근거 후보가 없습니다.')
+                    render_sentence_revision(sentence, candidates)
+                    continue
+                for index, candidate in enumerate(sentence['candidates'], 1):
+                    st.caption(f'후보 {index} · 자료 {source_numbers[candidate["source_id"]]} · 사실 검증 전')
+                    render_pair(sentence['text'], candidate['excerpt'])
+                    if candidates['method'] not in ('lexical_v3', *CLASSIFIED_METHODS):
+                        check = candidate_gate(sentence['text'], candidate['excerpt'],
+                                               st.session_state.get('draft_title', ''), candidate['title'])
+                        if not check['allowed']:
+                            st.warning('현재 기준 관련성 낮음 — ' + check['reason'] + ' 재탐색 시 제외됩니다.')
+                    if candidate.get('policy_identity'):
+                        entity = candidate['policy_identity']['identity']
+                        st.caption('사업·제도: ' + ('표면 명칭 일치 (사실 검증 아님)' if entity['status'] == 'same_literal'
+                                                    else '명칭 미확인 — 항목 후보이며 동일 사업으로 확정하지 않습니다.'))
+                    with st.expander(f'후보 {index} 상세 · 식별자 및 일치 근거', expanded=False):
+                        st.text('자료 식별자: ' + candidate['source_id'])
+                        st.text('후보 식별자: ' + candidate['candidate_id'])
+                        st.text(f'발췌 위치 {candidate["start"]}:{candidate["end"]}')
+                        st.caption('문자열 일치' if candidate['match_kind'] == 'substring' else
+                                   '일치 키워드: ' + ', '.join(candidate['matched_terms']) if candidate['matched_terms'] else
+                                   '항목·표면 키워드 기반 후보')
+                        if candidate.get('relevance'):
+                            rank = candidate['relevance']
+                            st.caption('원고 항목: ' + ', '.join(LABELS[k] for k in rank['claim_items']) +
+                                       ' / 근거 항목: ' + ', '.join(LABELS[k] for k in rank['source_items']))
+                    review = assess_numbers(sentence['text'], candidate['excerpt'])
+                    if review['status'] == 'suspected_mismatch':
+                        st.warning(review['label'] + ' — ' + review['reason'])
+                    else:
+                        st.info(review['label'] + ' — ' + review['reason'])
+                    names = {'amount': '금액(원)', 'year': '연도', 'age': '연령(세)',
+                             'date': '기간·날짜', 'duration': '기간 길이',
+                             'percent': '백분율(%)', 'people': '인원(명)', 'households': '가구 수'}
+                    for difference in review['differences']:
+                        st.text(names[difference['kind']] + ': 원고 ' + ', '.join(difference['claim']) +
+                                ' / 근거 ' + ', '.join(difference['source']))
+                options = [''] + [c['candidate_id'] for c in sentence['candidates']]
+                labels = {'': '선택 안 함'}
+                labels.update({c['candidate_id']: f"후보 {i}: " + c['title']
+                               for i, c in enumerate(sentence['candidates'], 1)})
+                choice_name = 'candidate_choice_' + st.session_state.get('candidate_widget_epoch', '') + '_' + sentence['sentence_id']
+                choice_key = widget_key(st.session_state, choice_name)
+                selected = candidates['selections'].get(sentence['sentence_id'], '')
+                st.selectbox('근거 후보 선택 (사실 검증 아님)', options,
+                             index=options.index(selected), format_func=labels.get, key=choice_key,
+                             disabled=candidates['method'] != CURRENT_METHOD,
+                             on_change=guarded(st.session_state, st.session_state.get(VISIT), choose_candidate,
+                                               (choice_key, sentence['sentence_id'], candidates['context_revision'])))
+                render_sentence_revision(sentence, candidates)
+        st.caption('선택은 검토용 연결입니다. 작업 저장 버튼으로 파일에 저장하세요. 실제 사실 검증은 미완료이며 게시할 수 없습니다.')
+    st.subheader("Mock 규칙 재검증 — 실제 원문 검증 아님")
+    if action_button(st.button, "원고 재검증"):
+        st.session_state["verification"] = validate(st.session_state["draft"], sources)
+        st.session_state["checked"] = snapshot()
+        st.session_state["manual_checked_revision"] = manual_revision(st.session_state.get("manual_sources", []))
+    st.caption("위 재검증은 기존 Mock 주장 규칙만 확인합니다. 실제 원문 근거 검증 완료로 전환하지 않습니다.")
+    pending = revalidation_pending()
+    if pending:
+        st.warning("재검증 필요: 현재 입력 또는 자료가 마지막 검증 상태와 다릅니다. "
+                   "현재 원고와 근거를 다시 확인한 뒤 재검증하세요. 아래 결과는 이전 검증 기록일 수 있습니다.")
+    else:
+        st.info("현재 내용의 규칙 검증 실행 완료. 개별 검증 상태를 확인하세요.")
+    for result in st.session_state.get("verification", []):
+        label = "(보완필요) " if pending or result['status'] != 'verified' else ""
+        if result['claim'].lstrip().startswith('(보완필요)'):
+            label = ""
+        st.write(label + result['claim'])
+        st.caption("연습 규칙 결과: " + {"verified": "규칙 일치", "review_needed": "보완 필요", "insufficient": "근거 부족"}.get(result["status"], "확인 필요"))
+        st.write(result["reason"])
+        with st.expander("개발자용 검증 상세 JSON", expanded=False):
+            st.json(result)
+    bind(st.checkbox, "사용자 승인 (사실 검증과 별도)", key="approval",
+         on_change=approve_version, args=(scope_binding(st.session_state),))
+    refresh_work_readiness()
+    readiness = evidence_status(ensure_document_states(),
+        st.session_state.get("approval", False) and st.session_state.get("approved_version") == draft_version())
+    st.write("사용자 승인 (현재 원고 버전): " + ("승인됨" if readiness["user_approval_current"] else "미승인"))
+    st.info("게시 가능 여부: 불가 — 근거 재검토가 필요합니다.")
+
+    render_semantic_review(st.session_state, data_dir.parent, prepared_view=semantic)
+    render_records(st.session_state)
+
+
+def work_stamp():
+    state = st.session_state
+    values = [draft_version(), state.get('active_work_id'), state.get('document_states'),
+              state.get('approval', False), state.get('checked'), state.get('verification'),
+              state.get('draft_revision_history') or [], state.get(REVIEW), state.get(AI_REVIEW_RECORDS) or [], state.get(SCOPE_HISTORY) or []]
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def refresh_generation():
+    state = st.session_state
+    attempt = state.get('ai_generation_attempt', {})
+    if attempt.get('phase') == 'running':
+        state['ai_generation_attempt'] = dict(attempt, phase='uncertain')
+    current_ids = [row['source_id'] for row in selected_generation_sources()]
+    if current_ids != state.get('ai_generation_source_ids', []):
+        state['ai_generation_source_ids'] = current_ids
+    if state.get('generation_mode') != AI_GENERATION_MODE:
+        clear_generation_request()
+        return
+    selection_revision = manual_revision(selected_generation_sources())
+    if selection_revision != state.get('ai_generation_selection_revision', ''):
+        invalidate_generation_selection()
+    state['ai_generation_selection_revision'] = selection_revision
+    prepared = state.get('ai_generation_prepared')
+    if prepared is not None:
+        try:
+            _, binding = current_generation_request()
+            if binding != prepared[1]:
+                raise OpenAIWriterError(GENERATION_CHANGED)
+        except ValueError:
+            clear_generation_request()
+            state['ai_generation_error'] = GENERATION_CHANGED
+
+
+def refresh_work_readiness():
+    state = st.session_state
+    sync_version()
+    document = ensure_document_states()
+    readiness = evidence_status(document, state.get('approval', False)
+                                and state.get('approved_version') == draft_version())
+    for key in ('evidence_revision', 'evidence_review_required', 'evidence_verification_status', 'publication_ready'):
+        state[key] = readiness[key]
+
+
+def refresh_workspace():
+    refresh_generation()
+    state = st.session_state
+    openai_work.refresh(state)
+    synchronize_scope(state)
+    refresh_work_readiness()
+    root = data_dir.parent
+    semantic = refresh_semantic(state, root)
+    final = refresh_final(state, semantic[0], semantic[2])
+    quality = refresh_quality(state, root)
+    refresh_blogger(state)
+    return semantic, final, quality
+
+
+def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
+    state = st.session_state
+    source_count = len(state.get('manual_sources', []))
+    has_draft = bool(state.get('draft', '').strip())
+    checked = (state.get('evidence_candidates') or {}).get('selections', {})
+    facts = 'AI 비교 결과 있음 · 사람 확인 필요' if semantic[2] else (
+        '4A 로컬 검토 있음' if semantic[0] else f'선택 근거 {len(checked)}건' if checked else '미검토')
+    final_status = {'approved': '검수 완료', 'hold': '보류', 'rejected': '반려'}.get(final[4]) if final else '확인 불가'
+    quality_status = quality[2] if quality else '확인 불가'
+    editing = state.get('editing_work')
+    saved = bool(editing and state.get('workspace_saved_stamp') == work_stamp())
+    with overview:
+        st.subheader('현재 작업 현황')
+        st.text('작업명: ' + (state.get('draft_title') or state.get('topic') or '새 작업'))
+        st.caption('저장 상태 · ' + ('수동 저장 확인' if saved else '수동 저장할 변경 있음' if editing else '수동 저장 전'))
+        st.write(f'**등록 자료** {source_count}건 · **원고** ' + ('작성됨' if has_draft else '미작성'))
+        st.write(f'**사실 검토** {facts}')
+        st.write(f'**품질 평가** {quality_status} · **최종 사람 검수** {final_status} · '
+                 f'**Blogger 비공개 초안** {blogger}')
+        if blogger == '결과 불확정':
+            page, message = 'blogger', blogger_next
+        elif not has_draft and not state.get('topic', '').strip():
+            page, message = 'home', '1단계에서 블로그 주제를 입력하세요.'
+        elif not has_draft:
+            page, message = ('draft', '원고를 작성하세요.') if source_count else (
+                'sources', '2단계에서 참고할 원문을 등록하세요.')
+        elif not source_count:
+            page, message = 'sources', '원고와 대조할 원문을 등록하세요.'
+        elif final_status == '반려':
+            page, message = 'final', '확인된 오류와 수정할 문장을 검토하세요.'
+        elif quality_status == '오류 확인':
+            page, message = 'quality', '확인된 오류와 수정할 문장을 검토하세요.'
+        elif not checked:
+            page, message = 'facts', '사실 검토에서 원고와 등록 원문을 대조하세요.'
+        elif quality_status in ('미시작', '다시 점검 필요', '진행 중'):
+            page, message = 'quality', '품질 평가에서 남은 항목을 확인하세요.'
+        elif final_status == '보류':
+            page, message = 'final', '최종 검수의 보류 사유를 확인하세요.'
+        else:
+            page, message = 'blogger', blogger_next
+        st.caption('다음 권장 행동 · ' + message)
+        if page != 'home' and PAGE in state:
+            action_button(st.button, PAGES[page] + ' 화면 열기', key='workspace_next', on_click=go_to, args=(state, page))
+
+
+def render_settings():
+    st.header(PAGES['settings'])
+    st.caption('연결과 실행은 각 작업 화면에서 직접 선택합니다.')
+    st.text('Tavily 실제 검색 · ' + ('활성 환경' if os.environ.get('TAVILY_ENABLE_NETWORK') == '1' else '비활성 환경'))
+    for label, key in [('OpenAI API 키', 'OPENAI_API_KEY'), ('의미 검토 모델', 'OPENAI_REVIEW_MODEL')]:
+        st.text(label + ' · ' + ('설정됨' if os.environ.get(key, '').strip() else '미설정'))
+    st.caption('Google OAuth 연결과 전송은 Blogger 화면에서 관리합니다. Gemini는 별도 평가 CLI입니다.')
+
+
+# Must precede widgets, version syncing, manual-save controls and readiness checks.
+if restore_incomplete(st.session_state):
+    reset_content_quality(st.session_state)
+if not recover_interrupted_patch(st.session_state):
+    st.error('미완료 복구의 원복을 확인할 수 없어 편집·저장·게시 판정을 차단했습니다. '
+             '원본 파일과 복구본을 그대로 두고 새 세션에서 마지막으로 확인한 저장본을 여세요. '
+             '마지막 저장 이후 입력의 복구 여부는 확인할 수 없습니다.')
+    st.stop()
+
+
+state = st.session_state
+state.setdefault('draft', '')
+state.setdefault('topic_committed', state.get('topic', ''))
+state.setdefault('topic_epoch', str(uuid.uuid4()))
+semantic, final, quality = refresh_workspace()
+visible = navigation()
+st.title("AI 블로그 자동화")
+overview = st.container() if visible('home') else None
+if visible('home'):
+    render_recovery_candidates()
+    home_stamp = work_stamp()
+    with st.container():
+        render_home_controls()
+    from conditional_run import render as render_conditional_run
+    from semantic_session import action as semantic_action
+    render_conditional_run(st, data_dir.parent, execute_generation_request, semantic_action)
+    clear_stale_tavily_approval(state)
+    if home_stamp != work_stamp():
+        semantic, final, quality = refresh_workspace()
+if visible('sources'):
+    source_stamp = work_stamp()
+    st.warning("Mock 자료 안내: 연습용 자료 — 실제 원문 아님. Mock 규칙 검증과 사용자 승인만으로는 게시할 수 없습니다.")
+    render_sources()
+    if source_stamp != work_stamp():
+        semantic, final, quality = refresh_workspace()
+if visible('draft'):
+    draft_stamp = work_stamp()
+    with st.container():
+        render_draft()
+    if draft_stamp != work_stamp():
+        semantic, final, quality = refresh_workspace()
+review_block = TOPIC_BLOCKED if transition_pending(state) else DRAFT_BLOCKED if draft_pending(state) else ''
+if review_block and any(visible(page) for page in ('facts', 'quality', 'final', 'blogger')):
+    st.warning(review_block)
+if visible('facts') and not review_block:
+    render_facts(semantic)
+if visible('quality') and not review_block:
+    render_content_quality(state, data_dir.parent, prepared_view=quality)
+if visible('final') and not review_block:
+    render_final_review(state, semantic[0], semantic[2], prepared_view=final,
+                        root=data_dir.parent, quality_summary=summarize_quality(quality))
+if visible('blogger') and not review_block:
+    blogger_status, blogger_next = render_blogger(state, data_dir.parent)
+elif overview is not None:
+    blogger_status, blogger_next = summarize_blogger(state)
+if visible('settings'):
+    render_settings()
+if overview is not None:
+    render_dashboard(overview, semantic, final, quality, blogger_status, blogger_next)
+
+# Run after all edit/review/manual-save mutations for a consistent work bundle.
+# Unexpected setup failures also latch off retries without interrupting editing.
+if not st.session_state.get('recovery_setup_failed', False):
+    try:
+        autosave_new_work()
+    except Exception:
+        st.session_state['recovery_setup_failed'] = True
+if visible('home'):
+    if st.session_state.get('recovery_setup_failed', False):
+        st.warning('자동 저장 초기화 오류로 자동 저장을 중지했습니다. 수동 저장은 계속 사용할 수 있습니다.')
+    else:
+        render_autosave_status()

@@ -1,0 +1,114 @@
+[
+  {
+    "id": "synthetic-01",
+    "source": "지원 금액은 100만원입니다.",
+    "claim": "지원 금액은 100만원입니다.",
+    "gold": "supported",
+    "rationale": "지원 금액이 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 16,
+      "text": "지원 금액은 100만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-02",
+    "source": "접수 마감일은 6월 12일입니다.",
+    "claim": "접수 마감일은 6월 12일입니다.",
+    "gold": "supported",
+    "rationale": "접수 마감일이 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 18,
+      "text": "접수 마감일은 6월 12일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-03",
+    "source": "지원 금액은 100만원입니다.",
+    "claim": "지원 금액은 80만원입니다.",
+    "gold": "contradicted",
+    "rationale": "명시된 지원 금액이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 16,
+      "text": "지원 금액은 100만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-04",
+    "source": "접수 마감일은 6월 12일입니다.",
+    "claim": "접수 마감일은 6월 15일입니다.",
+    "gold": "contradicted",
+    "rationale": "명시된 접수 마감일이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 18,
+      "text": "접수 마감일은 6월 12일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-05",
+    "source": "지원 금액은 별도 안내로 공지합니다.",
+    "claim": "지원 금액은 100만원입니다.",
+    "gold": "insufficient",
+    "rationale": "제공 자료에는 구체적인 금액이 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 20,
+      "text": "지원 금액은 별도 안내로 공지합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-06",
+    "source": "교육 신청은 온라인에서 받습니다.",
+    "claim": "교육 신청은 온라인에서 받으며 참가비는 무료입니다.",
+    "gold": "insufficient",
+    "rationale": "신청 경로는 확인되지만 참가비는 알 수 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 18,
+      "text": "교육 신청은 온라인에서 받습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-07",
+    "source": "지원 금액은 최대 100만원입니다.",
+    "claim": "지원 금액은 100만원입니다.",
+    "gold": "distorted",
+    "rationale": "원문에서 지원액의 상한을 뜻하는 최대 조건이 주장에 빠졌다.",
+    "evidence": {
+      "start": 0,
+      "end": 19,
+      "text": "지원 금액은 최대 100만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-08",
+    "source": "교육 참가비는 재학생에 한해 무료입니다.",
+    "claim": "교육 참가비는 누구에게나 무료입니다.",
+    "gold": "distorted",
+    "rationale": "적용 대상 제한을 전체 참가자로 바꿨다.",
+    "evidence": {
+      "start": 0,
+      "end": 22,
+      "text": "교육 참가비는 재학생에 한해 무료입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  }
+]

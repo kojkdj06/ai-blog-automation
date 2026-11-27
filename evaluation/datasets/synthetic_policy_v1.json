@@ -1,0 +1,1752 @@
+{
+  "version": "synthetic-policy-v1.0.0",
+  "disclaimer": "모든 사례는 평가용 가상 정책이며 실제 정부 정책·기관·지원 제도가 아닙니다.",
+  "annotation_method": "사람이 읽는 항목·대상 제도·단위·조건 기준으로 독립 작성한 고정 정답. 알고리즘 출력은 사용하지 않음.",
+  "cases": [
+    {
+      "case_id": "F001",
+      "type": "신청기간",
+      "claim": "별빛마을 가상지원 신청 기간은 5월입니다.",
+      "sources": [
+        {
+          "source_id": "F001-S1",
+          "passage_id": "F001-P1",
+          "title": "가상 평가 전용 자료 F001-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 지원 금액은 30만원입니다."
+        },
+        {
+          "source_id": "F001-S2",
+          "passage_id": "F001-P2",
+          "title": "가상 평가 전용 자료 F001-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 신청 기간은 5월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F001-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F001-P1",
+          "expected": "needs_review",
+          "explanation": "같은 가상지원의 접수 일정이 근거이며 금액 안내는 다른 항목이다."
+        },
+        {
+          "candidate_id": "F001-P2",
+          "expected": "needs_review",
+          "explanation": "같은 가상지원의 접수 일정이 근거이며 금액 안내는 다른 항목이다."
+        }
+      ],
+      "explanation": "같은 가상지원의 접수 일정이 근거이며 금액 안내는 다른 항목이다."
+    },
+    {
+      "case_id": "F002",
+      "type": "신청기간",
+      "claim": "달숲 가상지원 마감일은 6월 30일입니다.",
+      "sources": [
+        {
+          "source_id": "F002-S1",
+          "passage_id": "F002-P1",
+          "title": "가상 평가 전용 자료 F002-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 마감일은 6월 20일입니다."
+        },
+        {
+          "source_id": "F002-S2",
+          "passage_id": "F002-P2",
+          "title": "가상 평가 전용 자료 F002-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 신청 대상은 만 20세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F002-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F002-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "같은 마감일의 월과 일이 달라 명백한 차이다."
+        },
+        {
+          "candidate_id": "F002-P2",
+          "expected": "needs_review",
+          "explanation": "같은 마감일의 월과 일이 달라 명백한 차이다."
+        }
+      ],
+      "explanation": "같은 마감일의 월과 일이 달라 명백한 차이다."
+    },
+    {
+      "case_id": "F003",
+      "type": "신청기간",
+      "claim": "구름길 가상지원 접수 기간은 3월 1일부터 3월 31일입니다.",
+      "sources": [
+        {
+          "source_id": "F003-S1",
+          "passage_id": "F003-P1",
+          "title": "가상 평가 전용 자료 F003-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 지급 기간은 6개월입니다."
+        },
+        {
+          "source_id": "F003-S2",
+          "passage_id": "F003-P2",
+          "title": "가상 평가 전용 자료 F003-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 접수 기간은 3월 1일부터 3월 31일입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F003-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F003-P1",
+          "expected": "needs_review",
+          "explanation": "접수 시작과 종료일이 같으며 검증 완료를 의미하지 않는다."
+        },
+        {
+          "candidate_id": "F003-P2",
+          "expected": "needs_review",
+          "explanation": "접수 시작과 종료일이 같으며 검증 완료를 의미하지 않는다."
+        }
+      ],
+      "explanation": "접수 시작과 종료일이 같으며 검증 완료를 의미하지 않는다."
+    },
+    {
+      "case_id": "F004",
+      "type": "신청기간",
+      "claim": "노을섬 가상지원 신청 기한은 9월입니다.",
+      "sources": [
+        {
+          "source_id": "F004-S1",
+          "passage_id": "F004-P1",
+          "title": "가상 평가 전용 자료 F004-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 접수 기한은 10월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F004-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F004-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "같은 접수 기한 10월은 원고의 9월과 다르다."
+        }
+      ],
+      "explanation": "같은 접수 기한 10월은 원고의 9월과 다르다."
+    },
+    {
+      "case_id": "F005",
+      "type": "신청기간",
+      "claim": "은하뜰 가상지원 신청은 다음 달 말까지 가능합니다.",
+      "sources": [
+        {
+          "source_id": "F005-S1",
+          "passage_id": "F005-P1",
+          "title": "가상 평가 전용 자료 F005-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 신청 마감은 2027년 4월 30일입니다."
+        },
+        {
+          "source_id": "F005-S2",
+          "passage_id": "F005-P2",
+          "title": "가상 평가 전용 자료 F005-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 지급액은 20만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F005-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F005-P1",
+          "expected": "needs_review",
+          "explanation": "상대 날짜로만 작성된 원고는 절대 날짜와 단순 비교할 수 없다."
+        },
+        {
+          "candidate_id": "F005-P2",
+          "expected": "needs_review",
+          "explanation": "상대 날짜로만 작성된 원고는 절대 날짜와 단순 비교할 수 없다."
+        }
+      ],
+      "explanation": "상대 날짜로만 작성된 원고는 절대 날짜와 단순 비교할 수 없다."
+    },
+    {
+      "case_id": "F006",
+      "type": "신청기간",
+      "claim": "초록별 가상지원 신청 기간은 2027년 8월입니다.",
+      "sources": [
+        {
+          "source_id": "F006-S1",
+          "passage_id": "F006-P1",
+          "title": "가상 평가 전용 자료 F006-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 신청 기간은 2026년 8월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F006-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F006-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 일정의 연도가 2026과 2027로 다르다."
+        }
+      ],
+      "explanation": "동일 일정의 연도가 2026과 2027로 다르다."
+    },
+    {
+      "case_id": "F007",
+      "type": "지원금액",
+      "claim": "별빛마을 가상지원 지원 금액은 100만원입니다.",
+      "sources": [
+        {
+          "source_id": "F007-S1",
+          "passage_id": "F007-P1",
+          "title": "가상 평가 전용 자료 F007-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 신청 기간은 5월입니다."
+        },
+        {
+          "source_id": "F007-S2",
+          "passage_id": "F007-P2",
+          "title": "가상 평가 전용 자료 F007-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 지원 금액은 50만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F007-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F007-P1",
+          "expected": "needs_review",
+          "explanation": "동일 지급 항목의 100만원과 50만원은 불일치다."
+        },
+        {
+          "candidate_id": "F007-P2",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 지급 항목의 100만원과 50만원은 불일치다."
+        }
+      ],
+      "explanation": "동일 지급 항목의 100만원과 50만원은 불일치다."
+    },
+    {
+      "case_id": "F008",
+      "type": "지원금액",
+      "claim": "달숲 가상지원 지급액은 1,000,000원입니다.",
+      "sources": [
+        {
+          "source_id": "F008-S1",
+          "passage_id": "F008-P1",
+          "title": "가상 평가 전용 자료 F008-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 지급액은 100만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F008-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F008-P1",
+          "expected": "needs_review",
+          "explanation": "100만원은 1000000원과 동일하지만 사실성 검증은 별도이다."
+        }
+      ],
+      "explanation": "100만원은 1000000원과 동일하지만 사실성 검증은 별도이다."
+    },
+    {
+      "case_id": "F009",
+      "type": "지원금액",
+      "claim": "구름길 가상지원 월 수당은 30만원입니다.",
+      "sources": [
+        {
+          "source_id": "F009-S1",
+          "passage_id": "F009-P1",
+          "title": "가상 평가 전용 자료 F009-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 월 수당은 20만원입니다."
+        },
+        {
+          "source_id": "F009-S2",
+          "passage_id": "F009-P2",
+          "title": "가상 평가 전용 자료 F009-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 접수 기간은 4월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F009-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F009-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "같은 월 수당 20만원과 차이가 있다."
+        },
+        {
+          "candidate_id": "F009-P2",
+          "expected": "needs_review",
+          "explanation": "같은 월 수당 20만원과 차이가 있다."
+        }
+      ],
+      "explanation": "같은 월 수당 20만원과 차이가 있다."
+    },
+    {
+      "case_id": "F010",
+      "type": "지원금액",
+      "claim": "노을섬 가상지원 최대 지원금은 200만원입니다.",
+      "sources": [
+        {
+          "source_id": "F010-S1",
+          "passage_id": "F010-P1",
+          "title": "가상 평가 전용 자료 F010-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 최대 지원금은 200만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F010-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F010-P1",
+          "expected": "needs_review",
+          "explanation": "최대 한도가 같아도 조건과 사실성 확인은 별도이다."
+        }
+      ],
+      "explanation": "최대 한도가 같아도 조건과 사실성 확인은 별도이다."
+    },
+    {
+      "case_id": "F011",
+      "type": "지원금액",
+      "claim": "은하뜰 가상지원 지급액은 1억 5천만원입니다.",
+      "sources": [
+        {
+          "source_id": "F011-S1",
+          "passage_id": "F011-P1",
+          "title": "가상 평가 전용 자료 F011-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 지급액은 1억 2천만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F011-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F011-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 지급액의 복합 단위 1억5천만원과 1억2천만원은 차이가 있다."
+        }
+      ],
+      "explanation": "동일 지급액의 복합 단위 1억5천만원과 1억2천만원은 차이가 있다."
+    },
+    {
+      "case_id": "F012",
+      "type": "지원금액",
+      "claim": "초록별 가상지원 지원금은 오십만원입니다.",
+      "sources": [
+        {
+          "source_id": "F012-S1",
+          "passage_id": "F012-P1",
+          "title": "가상 평가 전용 자료 F012-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 지원금은 사십만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F012-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F012-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "한글 수사 50과 40은 다르다."
+        }
+      ],
+      "explanation": "한글 수사 50과 40은 다르다."
+    },
+    {
+      "case_id": "F013",
+      "type": "대상연령",
+      "claim": "별빛마을 가상지원 신청 대상은 만 19세부터 34세입니다.",
+      "sources": [
+        {
+          "source_id": "F013-S1",
+          "passage_id": "F013-P1",
+          "title": "가상 평가 전용 자료 F013-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 신청 대상은 만 19세부터 39세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F013-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F013-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일한 만 나이 상한이 39세로 달라진다."
+        }
+      ],
+      "explanation": "동일한 만 나이 상한이 39세로 달라진다."
+    },
+    {
+      "case_id": "F014",
+      "type": "대상연령",
+      "claim": "달숲 가상지원 지원 대상은 만 20세입니다.",
+      "sources": [
+        {
+          "source_id": "F014-S1",
+          "passage_id": "F014-P1",
+          "title": "가상 평가 전용 자료 F014-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 신청 기간은 6월입니다."
+        },
+        {
+          "source_id": "F014-S2",
+          "passage_id": "F014-P2",
+          "title": "가상 평가 전용 자료 F014-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 지원 대상은 만 20세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F014-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F014-P1",
+          "expected": "needs_review",
+          "explanation": "같은 나이의 대상 규정이다."
+        },
+        {
+          "candidate_id": "F014-P2",
+          "expected": "needs_review",
+          "explanation": "같은 나이의 대상 규정이다."
+        }
+      ],
+      "explanation": "같은 나이의 대상 규정이다."
+    },
+    {
+      "case_id": "F015",
+      "type": "대상연령",
+      "claim": "구름길 가상지원 신청 자격은 만 25세입니다.",
+      "sources": [
+        {
+          "source_id": "F015-S1",
+          "passage_id": "F015-P1",
+          "title": "가상 평가 전용 자료 F015-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 신청 자격은 만 24세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F015-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F015-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "같은 만 나이 기준 24세와 25세의 차이다."
+        }
+      ],
+      "explanation": "같은 만 나이 기준 24세와 25세의 차이다."
+    },
+    {
+      "case_id": "F016",
+      "type": "대상연령",
+      "claim": "노을섬 가상지원 신청 대상은 20세입니다.",
+      "sources": [
+        {
+          "source_id": "F016-S1",
+          "passage_id": "F016-P1",
+          "title": "가상 평가 전용 자료 F016-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 신청 대상은 만 20세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F016-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F016-P1",
+          "expected": "needs_review",
+          "explanation": "원고의 나이 계산법이 없으므로 만 나이 20세와 확정 비교하지 않는다."
+        }
+      ],
+      "explanation": "원고의 나이 계산법이 없으므로 만 나이 20세와 확정 비교하지 않는다."
+    },
+    {
+      "case_id": "F017",
+      "type": "대상연령",
+      "claim": "은하뜰 가상지원 연령은 만 18~29세입니다.",
+      "sources": [
+        {
+          "source_id": "F017-S1",
+          "passage_id": "F017-P1",
+          "title": "가상 평가 전용 자료 F017-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 연령은 만 19~29세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F017-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F017-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 범위의 하한이 19세인 근거와 다르다."
+        }
+      ],
+      "explanation": "동일 범위의 하한이 19세인 근거와 다르다."
+    },
+    {
+      "case_id": "F018",
+      "type": "대상연령",
+      "claim": "초록별 가상지원 신청 대상은 스무 살입니다.",
+      "sources": [
+        {
+          "source_id": "F018-S1",
+          "passage_id": "F018-P1",
+          "title": "가상 평가 전용 자료 F018-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 신청 대상은 20세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F018-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F018-P1",
+          "expected": "needs_review",
+          "explanation": "20세라는 수사와 숫자 표현은 같은 값이며 검증 완료는 아니다."
+        }
+      ],
+      "explanation": "20세라는 수사와 숫자 표현은 같은 값이며 검증 완료는 아니다."
+    },
+    {
+      "case_id": "F019",
+      "type": "소득재산",
+      "claim": "별빛마을 가상지원 소득 기준은 중위소득 80% 이하입니다.",
+      "sources": [
+        {
+          "source_id": "F019-S1",
+          "passage_id": "F019-P1",
+          "title": "가상 평가 전용 자료 F019-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 소득 기준은 중위소득 100% 이하입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F019-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F019-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "같은 소득 기준의 80과 100퍼센트 차이를 경고해야 한다."
+        }
+      ],
+      "explanation": "같은 소득 기준의 80과 100퍼센트 차이를 경고해야 한다."
+    },
+    {
+      "case_id": "F020",
+      "type": "소득재산",
+      "claim": "달숲 가상지원 재산 기준은 2억원 이하입니다.",
+      "sources": [
+        {
+          "source_id": "F020-S1",
+          "passage_id": "F020-P1",
+          "title": "가상 평가 전용 자료 F020-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 재산 기준은 3억원 이하입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F020-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F020-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 재산 상한 3억원과 2억원의 차이다."
+        }
+      ],
+      "explanation": "동일 재산 상한 3억원과 2억원의 차이다."
+    },
+    {
+      "case_id": "F021",
+      "type": "소득재산",
+      "claim": "구름길 가상지원 월 소득 기준은 200만원 이하입니다.",
+      "sources": [
+        {
+          "source_id": "F021-S1",
+          "passage_id": "F021-P1",
+          "title": "가상 평가 전용 자료 F021-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 월 소득 기준은 250만원 이하입니다."
+        },
+        {
+          "source_id": "F021-S2",
+          "passage_id": "F021-P2",
+          "title": "가상 평가 전용 자료 F021-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 지원 금액은 200만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F021-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F021-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 월 소득 상한 250만원과의 차이다."
+        },
+        {
+          "candidate_id": "F021-P2",
+          "expected": "needs_review",
+          "explanation": "동일 월 소득 상한 250만원과의 차이다."
+        }
+      ],
+      "explanation": "동일 월 소득 상한 250만원과의 차이다."
+    },
+    {
+      "case_id": "F022",
+      "type": "소득재산",
+      "claim": "노을섬 가상지원 재산 기준은 1억원입니다.",
+      "sources": [
+        {
+          "source_id": "F022-S1",
+          "passage_id": "F022-P1",
+          "title": "가상 평가 전용 자료 F022-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 재산 기준은 1억원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F022-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F022-P1",
+          "expected": "needs_review",
+          "explanation": "같은 재산 기준이며 실제 정책 근거가 아니다."
+        }
+      ],
+      "explanation": "같은 재산 기준이며 실제 정책 근거가 아니다."
+    },
+    {
+      "case_id": "F023",
+      "type": "소득재산",
+      "claim": "은하뜰 가상지원 개인 소득은 100만원 이하입니다.",
+      "sources": [
+        {
+          "source_id": "F023-S1",
+          "passage_id": "F023-P1",
+          "title": "가상 평가 전용 자료 F023-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 가구 소득은 100만원 이하입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F023-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F023-P1",
+          "expected": "needs_review",
+          "explanation": "개인과 가구의 소득 기준은 그대로 비교할 수 없다."
+        }
+      ],
+      "explanation": "개인과 가구의 소득 기준은 그대로 비교할 수 없다."
+    },
+    {
+      "case_id": "F024",
+      "type": "소득재산",
+      "claim": "초록별 가상지원 금융 재산은 5000만원 이하입니다.",
+      "sources": [
+        {
+          "source_id": "F024-S1",
+          "passage_id": "F024-P1",
+          "title": "가상 평가 전용 자료 F024-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 총재산은 5000만원 이하입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F024-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F024-P1",
+          "expected": "needs_review",
+          "explanation": "금융 재산과 총재산은 정의가 달라 수치만으로 불일치라 하지 않는다."
+        }
+      ],
+      "explanation": "금융 재산과 총재산은 정의가 달라 수치만으로 불일치라 하지 않는다."
+    },
+    {
+      "case_id": "F025",
+      "type": "선정규모",
+      "claim": "별빛마을 가상지원 선정 인원은 100명입니다.",
+      "sources": [
+        {
+          "source_id": "F025-S1",
+          "passage_id": "F025-P1",
+          "title": "가상 평가 전용 자료 F025-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 선정 인원은 50명입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F025-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F025-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 정원의 50명과 100명은 차이다."
+        }
+      ],
+      "explanation": "동일 정원의 50명과 100명은 차이다."
+    },
+    {
+      "case_id": "F026",
+      "type": "선정규모",
+      "claim": "달숲 가상지원 모집 규모는 300명입니다.",
+      "sources": [
+        {
+          "source_id": "F026-S1",
+          "passage_id": "F026-P1",
+          "title": "가상 평가 전용 자료 F026-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 모집 규모는 300명입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F026-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F026-P1",
+          "expected": "needs_review",
+          "explanation": "모집 규모는 같은 숫자이며 사실 검증은 별도이다."
+        }
+      ],
+      "explanation": "모집 규모는 같은 숫자이며 사실 검증은 별도이다."
+    },
+    {
+      "case_id": "F027",
+      "type": "선정규모",
+      "claim": "구름길 가상지원 선발 규모는 120명입니다.",
+      "sources": [
+        {
+          "source_id": "F027-S1",
+          "passage_id": "F027-P1",
+          "title": "가상 평가 전용 자료 F027-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 선발 규모는 150명입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F027-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F027-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 선발 규모가 150명인 근거와 다르다."
+        }
+      ],
+      "explanation": "동일 선발 규모가 150명인 근거와 다르다."
+    },
+    {
+      "case_id": "F028",
+      "type": "선정규모",
+      "claim": "노을섬 가상지원 선정 규모는 200가구입니다.",
+      "sources": [
+        {
+          "source_id": "F028-S1",
+          "passage_id": "F028-P1",
+          "title": "가상 평가 전용 자료 F028-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 선정 규모는 200명입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F028-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F028-P1",
+          "expected": "needs_review",
+          "explanation": "가구 수와 사람 수는 비교 단위가 다르다."
+        }
+      ],
+      "explanation": "가구 수와 사람 수는 비교 단위가 다르다."
+    },
+    {
+      "case_id": "F029",
+      "type": "선정규모",
+      "claim": "은하뜰 가상지원 신청 인원은 100명입니다.",
+      "sources": [
+        {
+          "source_id": "F029-S1",
+          "passage_id": "F029-P1",
+          "title": "가상 평가 전용 자료 F029-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 선정 인원은 50명입니다."
+        },
+        {
+          "source_id": "F029-S2",
+          "passage_id": "F029-P2",
+          "title": "가상 평가 전용 자료 F029-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 신청 인원은 80명입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F029-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F029-P1",
+          "expected": "needs_review",
+          "explanation": "신청한 사람과 선발한 사람은 다른 항목이다."
+        },
+        {
+          "candidate_id": "F029-P2",
+          "expected": "suspected_mismatch",
+          "explanation": "신청한 사람과 선발한 사람은 다른 항목이다."
+        }
+      ],
+      "explanation": "신청한 사람과 선발한 사람은 다른 항목이다."
+    },
+    {
+      "case_id": "F030",
+      "type": "선정규모",
+      "claim": "초록별 가상지원 총 선발 인원은 300명입니다.",
+      "sources": [
+        {
+          "source_id": "F030-S1",
+          "passage_id": "F030-P1",
+          "title": "가상 평가 전용 자료 F030-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 권역별 선발 인원은 100명입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F030-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F030-P1",
+          "expected": "needs_review",
+          "explanation": "총인원과 권역별 인원은 기준이 달라 확정 비교하지 않는다."
+        }
+      ],
+      "explanation": "총인원과 권역별 인원은 기준이 달라 확정 비교하지 않는다."
+    },
+    {
+      "case_id": "F031",
+      "type": "동일수치다른조건",
+      "claim": "별빛마을 가상지원 월 지원금은 100만원입니다.",
+      "sources": [
+        {
+          "source_id": "F031-S1",
+          "passage_id": "F031-P1",
+          "title": "가상 평가 전용 자료 F031-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 연 지원금은 100만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F031-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F031-P1",
+          "expected": "needs_review",
+          "explanation": "월 지급과 연 지급의 주기가 달라 비교를 보류한다."
+        }
+      ],
+      "explanation": "월 지급과 연 지급의 주기가 달라 비교를 보류한다."
+    },
+    {
+      "case_id": "F032",
+      "type": "동일수치다른조건",
+      "claim": "달숲 가상지원 최대 지원금은 50만원입니다.",
+      "sources": [
+        {
+          "source_id": "F032-S1",
+          "passage_id": "F032-P1",
+          "title": "가상 평가 전용 자료 F032-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 기본 지원금은 50만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F032-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F032-P1",
+          "expected": "needs_review",
+          "explanation": "기본 금액과 최대 한도는 다르다."
+        }
+      ],
+      "explanation": "기본 금액과 최대 한도는 다르다."
+    },
+    {
+      "case_id": "F033",
+      "type": "동일수치다른조건",
+      "claim": "구름길 가상지원 1인당 지원금은 30만원입니다.",
+      "sources": [
+        {
+          "source_id": "F033-S1",
+          "passage_id": "F033-P1",
+          "title": "가상 평가 전용 자료 F033-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 가구 지원금은 30만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F033-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F033-P1",
+          "expected": "needs_review",
+          "explanation": "가구와 개인 기준이 다르다."
+        }
+      ],
+      "explanation": "가구와 개인 기준이 다르다."
+    },
+    {
+      "case_id": "F034",
+      "type": "동일수치다른조건",
+      "claim": "노을섬 가상지원 신청 기간은 6월입니다.",
+      "sources": [
+        {
+          "source_id": "F034-S1",
+          "passage_id": "F034-P1",
+          "title": "가상 평가 전용 자료 F034-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 지급 기간은 6월입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F034-P1",
+          "expected": "needs_review",
+          "explanation": "기한 월과 지급 월은 다른 항목이며 관련 없는 발췌이다."
+        }
+      ],
+      "explanation": "기한 월과 지급 월은 다른 항목이며 관련 없는 발췌이다."
+    },
+    {
+      "case_id": "F035",
+      "type": "동일수치다른조건",
+      "claim": "은하뜰 가상지원 지원금은 모두에게 100만원입니다.",
+      "sources": [
+        {
+          "source_id": "F035-S1",
+          "passage_id": "F035-P1",
+          "title": "가상 평가 전용 자료 F035-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 소득 조건에 따라 지원금은 100만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F035-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F035-P1",
+          "expected": "needs_review",
+          "explanation": "동일 금액이라도 소득별 지급 조건이 있으므로 확인이 필요하다."
+        }
+      ],
+      "explanation": "동일 금액이라도 소득별 지급 조건이 있으므로 확인이 필요하다."
+    },
+    {
+      "case_id": "F036",
+      "type": "동일수치다른조건",
+      "claim": "초록별 가상지원 신청 대상은 만 19세 이상입니다.",
+      "sources": [
+        {
+          "source_id": "F036-S1",
+          "passage_id": "F036-P1",
+          "title": "가상 평가 전용 자료 F036-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 신청 대상은 만 19세 이하입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F036-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F036-P1",
+          "expected": "needs_review",
+          "explanation": "이상과 이하의 부등호가 다르다."
+        }
+      ],
+      "explanation": "이상과 이하의 부등호가 다르다."
+    },
+    {
+      "case_id": "F037",
+      "type": "수치다름",
+      "claim": "별빛마을 가상지원 지원 기간은 6개월입니다.",
+      "sources": [
+        {
+          "source_id": "F037-S1",
+          "passage_id": "F037-P1",
+          "title": "가상 평가 전용 자료 F037-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 지원 기간은 12개월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F037-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F037-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 지원 기간이 12개월로 다르다."
+        }
+      ],
+      "explanation": "동일 지원 기간이 12개월로 다르다."
+    },
+    {
+      "case_id": "F038",
+      "type": "수치다름",
+      "claim": "달숲 가상지원 지급 기간은 30일간입니다.",
+      "sources": [
+        {
+          "source_id": "F038-S1",
+          "passage_id": "F038-P1",
+          "title": "가상 평가 전용 자료 F038-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 지급 기간은 60일간입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F038-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F038-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 지급 기간이 60일간으로 다르다."
+        }
+      ],
+      "explanation": "동일 지급 기간이 60일간으로 다르다."
+    },
+    {
+      "case_id": "F039",
+      "type": "수치다름",
+      "claim": "구름길 가상지원 신청 기간은 2028년 4월입니다.",
+      "sources": [
+        {
+          "source_id": "F039-S1",
+          "passage_id": "F039-P1",
+          "title": "가상 평가 전용 자료 F039-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 신청 기간은 2027년 4월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F039-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F039-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "일정의 연도가 다르다."
+        }
+      ],
+      "explanation": "일정의 연도가 다르다."
+    },
+    {
+      "case_id": "F040",
+      "type": "수치다름",
+      "claim": "노을섬 가상지원 지급액은 1.5만원입니다.",
+      "sources": [
+        {
+          "source_id": "F040-S1",
+          "passage_id": "F040-P1",
+          "title": "가상 평가 전용 자료 F040-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 지급액은 1만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F040-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F040-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "소수 단위 1.5만과 1만은 다르다."
+        }
+      ],
+      "explanation": "소수 단위 1.5만과 1만은 다르다."
+    },
+    {
+      "case_id": "F041",
+      "type": "수치다름",
+      "claim": "은하뜰 가상지원 신청 마감은 8월 15일입니다.",
+      "sources": [
+        {
+          "source_id": "F041-S1",
+          "passage_id": "F041-P1",
+          "title": "가상 평가 전용 자료 F041-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 신청 마감은 8월 16일입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F041-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F041-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "마감 일자가 16일로 다르다."
+        }
+      ],
+      "explanation": "마감 일자가 16일로 다르다."
+    },
+    {
+      "case_id": "F042",
+      "type": "수치다름",
+      "claim": "초록별 가상지원 지원 금액은 500달러입니다.",
+      "sources": [
+        {
+          "source_id": "F042-S1",
+          "passage_id": "F042-P1",
+          "title": "가상 평가 전용 자료 F042-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 지원 금액은 400달러입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F042-P1"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F042-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "동일 달러 단위 400과 500은 다르다."
+        }
+      ],
+      "explanation": "동일 달러 단위 400과 500은 다르다."
+    },
+    {
+      "case_id": "F043",
+      "type": "근거없음",
+      "claim": "별빛마을 가상지원은 해외 체류자를 허용합니다.",
+      "sources": [
+        {
+          "source_id": "F043-S1",
+          "passage_id": "F043-P1",
+          "title": "가상 평가 전용 자료 F043-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 신청 기간은 7월입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F043-P1",
+          "expected": "needs_review",
+          "explanation": "접수 일정에는 해외 체류 허용 여부가 없다."
+        }
+      ],
+      "explanation": "접수 일정에는 해외 체류 허용 여부가 없다."
+    },
+    {
+      "case_id": "F044",
+      "type": "근거없음",
+      "claim": "달숲 가상지원에는 주차권이 제공됩니다.",
+      "sources": [],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [],
+      "explanation": "등록 자료가 없다."
+    },
+    {
+      "case_id": "F045",
+      "type": "근거없음",
+      "claim": "구름길 가상지원은 전화 신청을 허용합니다.",
+      "sources": [
+        {
+          "source_id": "F045-S1",
+          "passage_id": "F045-P1",
+          "title": "가상 평가 전용 자료 F045-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "가상 박물관은 월요일에 휴관합니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F045-P1",
+          "expected": "needs_review",
+          "explanation": "박물관 안내는 지원 신청 경로와 무관하다."
+        }
+      ],
+      "explanation": "박물관 안내는 지원 신청 경로와 무관하다."
+    },
+    {
+      "case_id": "F046",
+      "type": "근거없음",
+      "claim": "노을섬 가상지원은 보증인이 필요 없습니다.",
+      "sources": [
+        {
+          "source_id": "F046-S1",
+          "passage_id": "F046-P1",
+          "title": "가상 평가 전용 자료 F046-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 제출 일정은 4월입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F046-P1",
+          "expected": "needs_review",
+          "explanation": "제출 일정은 보증인의 필요 여부를 말하지 않는다."
+        }
+      ],
+      "explanation": "제출 일정은 보증인의 필요 여부를 말하지 않는다."
+    },
+    {
+      "case_id": "F047",
+      "type": "근거없음",
+      "claim": "은하뜰 가상지원에는 식사가 포함됩니다.",
+      "sources": [
+        {
+          "source_id": "F047-S1",
+          "passage_id": "F047-P1",
+          "title": "가상 평가 전용 자료 F047-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상 축제에는 식사가 포함됩니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F047-P1",
+          "expected": "needs_review",
+          "explanation": "인근 행사의 식사 제공은 지원의 식사 여부 근거가 아니다."
+        }
+      ],
+      "explanation": "인근 행사의 식사 제공은 지원의 식사 여부 근거가 아니다."
+    },
+    {
+      "case_id": "F048",
+      "type": "근거없음",
+      "claim": "초록별 가상지원 결과는 문자로 통보합니다.",
+      "sources": [
+        {
+          "source_id": "F048-S1",
+          "passage_id": "F048-P1",
+          "title": "가상 평가 전용 자료 F048-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 지원금은 20만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F048-P1",
+          "expected": "needs_review",
+          "explanation": "원문에 결과 통지 수단이 없다."
+        }
+      ],
+      "explanation": "원문에 결과 통지 수단이 없다."
+    },
+    {
+      "case_id": "F049",
+      "type": "유사키워드무관",
+      "claim": "별빛마을 가상지원 지원 금액은 100만원입니다.",
+      "sources": [
+        {
+          "source_id": "F049-S1",
+          "passage_id": "F049-P1",
+          "title": "가상 평가 전용 자료 F049-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 지원 금액은 50만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F049-P1",
+          "expected": "needs_review",
+          "explanation": "다른 제도의 금액으로는 이 제도의 금액을 비교할 수 없다."
+        }
+      ],
+      "explanation": "다른 제도의 금액으로는 이 제도의 금액을 비교할 수 없다."
+    },
+    {
+      "case_id": "F050",
+      "type": "유사키워드무관",
+      "claim": "구름길 가상지원 신청 기간은 5월입니다.",
+      "sources": [
+        {
+          "source_id": "F050-S1",
+          "passage_id": "F050-P1",
+          "title": "가상 평가 전용 자료 F050-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상문화제 신청 기간은 6월입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F050-P1",
+          "expected": "needs_review",
+          "explanation": "동일 지명의 문화제 접수 일정은 다른 행사다."
+        }
+      ],
+      "explanation": "동일 지명의 문화제 접수 일정은 다른 행사다."
+    },
+    {
+      "case_id": "F051",
+      "type": "유사키워드무관",
+      "claim": "노을섬 가상지원 신청 대상은 만 19세입니다.",
+      "sources": [
+        {
+          "source_id": "F051-S1",
+          "passage_id": "F051-P1",
+          "title": "가상 평가 전용 자료 F051-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상캠프 신청 대상은 만 20세입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F051-P1",
+          "expected": "needs_review",
+          "explanation": "다른 이름의 캠프 참가 연령이다."
+        }
+      ],
+      "explanation": "다른 이름의 캠프 참가 연령이다."
+    },
+    {
+      "case_id": "F052",
+      "type": "유사키워드무관",
+      "claim": "은하뜰 가상지원 지급액은 100만원입니다.",
+      "sources": [
+        {
+          "source_id": "F052-S1",
+          "passage_id": "F052-P1",
+          "title": "가상 평가 전용 자료 F052-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상교육 지급액은 100만원입니다."
+        },
+        {
+          "source_id": "F052-S2",
+          "passage_id": "F052-P2",
+          "title": "가상 평가 전용 자료 F052-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 지급액은 50만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F052-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F052-P1",
+          "expected": "needs_review",
+          "explanation": "다른 교육 행사 안내가 아닌 같은 지원 지급액 원문을 고른다."
+        },
+        {
+          "candidate_id": "F052-P2",
+          "expected": "suspected_mismatch",
+          "explanation": "다른 교육 행사 안내가 아닌 같은 지원 지급액 원문을 고른다."
+        }
+      ],
+      "explanation": "다른 교육 행사 안내가 아닌 같은 지원 지급액 원문을 고른다."
+    },
+    {
+      "case_id": "F053",
+      "type": "유사키워드무관",
+      "claim": "초록별 가상지원 선정 인원은 100명입니다.",
+      "sources": [
+        {
+          "source_id": "F053-S1",
+          "passage_id": "F053-P1",
+          "title": "가상 평가 전용 자료 F053-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 문의 인원은 100명입니다."
+        }
+      ],
+      "gold_candidate_ids": [],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F053-P1",
+          "expected": "needs_review",
+          "explanation": "신청 문의 인원은 선발 정원이 아니다."
+        }
+      ],
+      "explanation": "신청 문의 인원은 선발 정원이 아니다."
+    },
+    {
+      "case_id": "F054",
+      "type": "유사키워드무관",
+      "claim": "별빛마을 가상지원 접수 기간은 4월입니다.",
+      "sources": [
+        {
+          "source_id": "F054-S1",
+          "passage_id": "F054-P1",
+          "title": "가상 평가 전용 자료 F054-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 지급 기간은 4월입니다."
+        },
+        {
+          "source_id": "F054-S2",
+          "passage_id": "F054-P2",
+          "title": "가상 평가 전용 자료 F054-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 접수 기간은 5월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F054-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F054-P1",
+          "expected": "needs_review",
+          "explanation": "지급 기간 안내와 접수 안내를 구분한다."
+        },
+        {
+          "candidate_id": "F054-P2",
+          "expected": "suspected_mismatch",
+          "explanation": "지급 기간 안내와 접수 안내를 구분한다."
+        }
+      ],
+      "explanation": "지급 기간 안내와 접수 안내를 구분한다."
+    },
+    {
+      "case_id": "F055",
+      "type": "다중근거",
+      "claim": "달숲 가상지원 지원 금액은 50만원입니다.",
+      "sources": [
+        {
+          "source_id": "F055-S1",
+          "passage_id": "F055-P1",
+          "title": "가상 평가 전용 자료 F055-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 지원 금액은 50만원입니다."
+        },
+        {
+          "source_id": "F055-S2",
+          "passage_id": "F055-P2",
+          "title": "가상 평가 전용 자료 F055-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 지급액은 50만원입니다."
+        },
+        {
+          "source_id": "F055-S3",
+          "passage_id": "F055-P3",
+          "title": "가상 평가 전용 자료 F055-3 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "달숲 가상지원 신청 기간은 5월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F055-P1",
+        "F055-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F055-P1",
+          "expected": "needs_review",
+          "explanation": "같은 제도의 두 독립 안내 모두 금액 근거다."
+        },
+        {
+          "candidate_id": "F055-P2",
+          "expected": "needs_review",
+          "explanation": "같은 제도의 두 독립 안내 모두 금액 근거다."
+        },
+        {
+          "candidate_id": "F055-P3",
+          "expected": "needs_review",
+          "explanation": "같은 제도의 두 독립 안내 모두 금액 근거다."
+        }
+      ],
+      "explanation": "같은 제도의 두 독립 안내 모두 금액 근거다."
+    },
+    {
+      "case_id": "F056",
+      "type": "다중근거",
+      "claim": "구름길 가상지원 신청 기간은 5월입니다.",
+      "sources": [
+        {
+          "source_id": "F056-S1",
+          "passage_id": "F056-P1",
+          "title": "가상 평가 전용 자료 F056-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 접수 기간은 5월입니다."
+        },
+        {
+          "source_id": "F056-S2",
+          "passage_id": "F056-P2",
+          "title": "가상 평가 전용 자료 F056-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 지원금은 30만원입니다."
+        },
+        {
+          "source_id": "F056-S3",
+          "passage_id": "F056-P3",
+          "title": "가상 평가 전용 자료 F056-3 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "구름길 가상지원 신청 기간은 5월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F056-P1",
+        "F056-P3"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F056-P1",
+          "expected": "needs_review",
+          "explanation": "같은 접수 안내 두 자료 모두 정답이다."
+        },
+        {
+          "candidate_id": "F056-P2",
+          "expected": "needs_review",
+          "explanation": "같은 접수 안내 두 자료 모두 정답이다."
+        },
+        {
+          "candidate_id": "F056-P3",
+          "expected": "needs_review",
+          "explanation": "같은 접수 안내 두 자료 모두 정답이다."
+        }
+      ],
+      "explanation": "같은 접수 안내 두 자료 모두 정답이다."
+    },
+    {
+      "case_id": "F057",
+      "type": "다중근거",
+      "claim": "노을섬 가상지원 지원 대상은 만 20세입니다.",
+      "sources": [
+        {
+          "source_id": "F057-S1",
+          "passage_id": "F057-P1",
+          "title": "가상 평가 전용 자료 F057-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 지원 대상은 만 21세입니다."
+        },
+        {
+          "source_id": "F057-S2",
+          "passage_id": "F057-P2",
+          "title": "가상 평가 전용 자료 F057-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "노을섬 가상지원 신청 자격은 만 22세입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F057-P1",
+        "F057-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F057-P1",
+          "expected": "suspected_mismatch",
+          "explanation": "나이와 신청 자격 두 자료가 관련 근거다."
+        },
+        {
+          "candidate_id": "F057-P2",
+          "expected": "suspected_mismatch",
+          "explanation": "나이와 신청 자격 두 자료가 관련 근거다."
+        }
+      ],
+      "explanation": "나이와 신청 자격 두 자료가 관련 근거다."
+    },
+    {
+      "case_id": "F058",
+      "type": "다중근거",
+      "claim": "은하뜰 가상지원 재산 기준은 2억원입니다.",
+      "sources": [
+        {
+          "source_id": "F058-S1",
+          "passage_id": "F058-P1",
+          "title": "가상 평가 전용 자료 F058-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 재산 기준은 2억원입니다."
+        },
+        {
+          "source_id": "F058-S2",
+          "passage_id": "F058-P2",
+          "title": "가상 평가 전용 자료 F058-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "은하뜰 가상지원 재산 기준은 2억원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F058-P1",
+        "F058-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F058-P1",
+          "expected": "needs_review",
+          "explanation": "정답이 둘이어도 각각 같은 재산 기준이어야 한다."
+        },
+        {
+          "candidate_id": "F058-P2",
+          "expected": "needs_review",
+          "explanation": "정답이 둘이어도 각각 같은 재산 기준이어야 한다."
+        }
+      ],
+      "explanation": "정답이 둘이어도 각각 같은 재산 기준이어야 한다."
+    },
+    {
+      "case_id": "F059",
+      "type": "다중근거",
+      "claim": "초록별 가상지원 신청 기간은 3월입니다.",
+      "sources": [
+        {
+          "source_id": "F059-S1",
+          "passage_id": "F059-P1",
+          "title": "가상 평가 전용 자료 F059-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "A별 가상지원 신청 기간은 3월입니다."
+        },
+        {
+          "source_id": "F059-S2",
+          "passage_id": "F059-P2",
+          "title": "가상 평가 전용 자료 F059-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "B별 가상지원 신청 기간은 3월입니다."
+        },
+        {
+          "source_id": "F059-S3",
+          "passage_id": "F059-P3",
+          "title": "가상 평가 전용 자료 F059-3 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "C별 가상지원 신청 기간은 3월입니다."
+        },
+        {
+          "source_id": "F059-S4",
+          "passage_id": "F059-P4",
+          "title": "가상 평가 전용 자료 F059-4 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "D별 가상지원 신청 기간은 3월입니다."
+        },
+        {
+          "source_id": "F059-S5",
+          "passage_id": "F059-P5",
+          "title": "가상 평가 전용 자료 F059-5 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "E별 가상지원 신청 기간은 3월입니다."
+        },
+        {
+          "source_id": "F059-S6",
+          "passage_id": "F059-P6",
+          "title": "가상 평가 전용 자료 F059-6 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "초록별 가상지원 접수 기한은 4월입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F059-P6"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F059-P1",
+          "expected": "needs_review",
+          "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+        },
+        {
+          "candidate_id": "F059-P2",
+          "expected": "needs_review",
+          "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+        },
+        {
+          "candidate_id": "F059-P3",
+          "expected": "needs_review",
+          "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+        },
+        {
+          "candidate_id": "F059-P4",
+          "expected": "needs_review",
+          "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+        },
+        {
+          "candidate_id": "F059-P5",
+          "expected": "needs_review",
+          "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+        },
+        {
+          "candidate_id": "F059-P6",
+          "expected": "suspected_mismatch",
+          "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+        }
+      ],
+      "explanation": "같은 항목이라도 다른 제도 5개는 무관하며 초록별 안내 하나만 정답이다."
+    },
+    {
+      "case_id": "F060",
+      "type": "다중근거",
+      "claim": "별빛마을 가상지원 지원금은 100만원입니다.",
+      "sources": [
+        {
+          "source_id": "F060-S1",
+          "passage_id": "F060-P1",
+          "title": "가상 평가 전용 자료 F060-1 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 기본 지원금은 50만원입니다."
+        },
+        {
+          "source_id": "F060-S2",
+          "passage_id": "F060-P2",
+          "title": "가상 평가 전용 자료 F060-2 — 실제 정책 아님",
+          "publisher": "가상평가연구소 — 실재 기관 아님",
+          "text": "별빛마을 가상지원 최대 지원금은 100만원입니다."
+        }
+      ],
+      "gold_candidate_ids": [
+        "F060-P1",
+        "F060-P2"
+      ],
+      "numeric_expectations": [
+        {
+          "candidate_id": "F060-P1",
+          "expected": "needs_review",
+          "explanation": "기본과 최대 기준의 두 안내는 관련은 있으나 기준 누락으로 비교는 보류한다."
+        },
+        {
+          "candidate_id": "F060-P2",
+          "expected": "needs_review",
+          "explanation": "기본과 최대 기준의 두 안내는 관련은 있으나 기준 누락으로 비교는 보류한다."
+        }
+      ],
+      "explanation": "기본과 최대 기준의 두 안내는 관련은 있으나 기준 누락으로 비교는 보류한다."
+    }
+  ]
+}

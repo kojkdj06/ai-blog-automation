@@ -1,0 +1,329 @@
+{
+  "approval_version": 1,
+  "dataset_version": 1,
+  "reviewed_csv_sha256": "ff83ac737724b0e5fcdd82fd0324fa8c98f4e5c1c302c227955d2d0c18eeb74b",
+  "dataset_sha256": "bd8e21503f4d0cc8cff15f9e0b21a861915a5690bd83c38d12bd28d63f1b7a5e",
+  "annotations_sha256": "f8dfd305cc31955fe58c8907c746766d47619ff17816ead3ae273ff93edb46ac",
+  "cases": {
+    "synthetic-01": {
+      "source_group_id": "source-01",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-02": {
+      "source_group_id": "source-02",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-03": {
+      "source_group_id": "source-01",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-04": {
+      "source_group_id": "source-02",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-05": {
+      "source_group_id": "source-03",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-06": {
+      "source_group_id": "source-04",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-07": {
+      "source_group_id": "source-05",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-08": {
+      "source_group_id": "source-06",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-09": {
+      "source_group_id": "source-09",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-10": {
+      "source_group_id": "source-16",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-11": {
+      "source_group_id": "source-18",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-12": {
+      "source_group_id": "source-11",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-13": {
+      "source_group_id": "source-22",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-14": {
+      "source_group_id": "source-30",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-15": {
+      "source_group_id": "source-26",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-16": {
+      "source_group_id": "source-10",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-17": {
+      "source_group_id": "source-25",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-18": {
+      "source_group_id": "source-11",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-19": {
+      "source_group_id": "source-34",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-20": {
+      "source_group_id": "source-33",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-21": {
+      "source_group_id": "source-14",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-22": {
+      "source_group_id": "source-20",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-23": {
+      "source_group_id": "source-32",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-24": {
+      "source_group_id": "source-15",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-25": {
+      "source_group_id": "source-12",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-26": {
+      "source_group_id": "source-31",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-27": {
+      "source_group_id": "source-28",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-28": {
+      "source_group_id": "source-08",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-29": {
+      "source_group_id": "source-17",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-30": {
+      "source_group_id": "source-19",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-31": {
+      "source_group_id": "source-23",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-32": {
+      "source_group_id": "source-07",
+      "user_approved": true,
+      "final_label": "contradicted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-33": {
+      "source_group_id": "source-07",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-34": {
+      "source_group_id": "source-13",
+      "user_approved": true,
+      "final_label": "supported",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-35": {
+      "source_group_id": "source-24",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-36": {
+      "source_group_id": "source-29",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-37": {
+      "source_group_id": "source-36",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    },
+    "synthetic-38": {
+      "source_group_id": "source-21",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-39": {
+      "source_group_id": "source-27",
+      "user_approved": true,
+      "final_label": "insufficient",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": true
+    },
+    "synthetic-40": {
+      "source_group_id": "source-35",
+      "user_approved": true,
+      "final_label": "distorted",
+      "revision_comment": "",
+      "reviewed_on": null,
+      "automatic_scoring": false
+    }
+  }
+}
