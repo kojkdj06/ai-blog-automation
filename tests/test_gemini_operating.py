@@ -8,18 +8,21 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import sqlite3
+import ssl
 import tempfile
 import unittest
-from unittest.mock import patch
-from urllib.error import HTTPError
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
 from app_test_support import app_source, prepared_app
 from manual_sources import make_source
+from claim_review import review_claims
 import gemini_operating as gemini
 import gemini_usage as usage
-from gemini_wire import ENDPOINT, encoded
+from gemini_wire import ENDPOINT, GeminiHTTPBody, encoded
 from openai_transport import OpenAITransportError, post_response
 from openai_writer import OpenAIWriterError, send_draft_request
 from recovery import RecoveryStore
@@ -153,6 +156,161 @@ class FreeGeminiTests(unittest.TestCase):
         self.assertEqual(post.call_count, 1)
         self.assertEqual(self.rows(), [('generation', 'uncertain', None, None, None)])
 
+    def diagnose(self, *, code, status, tokens, failure=None, raw=None):
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            ledger = Path(folder) / 'AIBlogAutomation' / 'gemini-free-v1' / 'usage.sqlite3'
+            usage.initialize(ledger)
+            body = self.body()
+            with (patch('gemini_operating.ledger_path', return_value=ledger),
+                  patch('gemini_operating.post_gemini', side_effect=failure, return_value=raw) as post):
+                with self.assertRaises(gemini.GeminiDiagnosticError) as captured:
+                    gemini.send_generation(body, self.approval(body))
+                self.assertEqual(captured.exception.code, code)
+                self.assertNotIn(KEY, str(captured.exception))
+                self.assertNotIn(KEY, json.dumps(captured.exception.details))
+                self.assertTrue(captured.exception.__suppress_context__)
+                with self.assertRaisesRegex(gemini.GeminiError, '같은 Gemini 요청'):
+                    gemini.send_generation(body, self.approval(body))
+                post.assert_called_once()
+            with closing(sqlite3.connect(ledger)) as db:
+                self.assertEqual(db.execute('SELECT status,input,output,thoughts FROM attempts').fetchall(),
+                                 [(status, *tokens)])
+            return captured.exception.details
+
+    def test_diagnostics_do_not_guess_transport_cause(self):
+        cases = (
+            ('DNS_RESOLUTION', socket.gaierror(11001, KEY)),
+            ('CONNECTION_ERROR', ConnectionResetError(10054, KEY)),
+            ('TLS_ERROR', ssl.SSLCertVerificationError(1, KEY)),
+            ('TIMEOUT', TimeoutError(KEY)),
+            ('UNKNOWN_ERROR', KEY),
+        )
+        for code, reason in cases:
+            with self.subTest(code=code):
+                self.diagnose(code=code, status='uncertain', tokens=(None, None, None),
+                              failure=URLError(reason))
+
+    def test_diagnostics_http_codes_never_read_provider_body(self):
+        for status, code in ((400, 'HTTP_400'), (401, 'HTTP_401'), (403, 'HTTP_403'), (404, 'HTTP_404'),
+                             (429, 'HTTP_429'), (503, 'HTTP_5XX'), (302, 'UNKNOWN_ERROR')):
+            with self.subTest(status=status):
+                payload = Mock(spec=io.BytesIO)
+                self.diagnose(code=code, status='rate_limited' if status == 429 else 'http_error',
+                              tokens=(None, None, None), failure=HTTPError(ENDPOINT, status, KEY, {}, payload))
+                payload.read.assert_not_called()
+                payload.close.assert_called_once()
+
+    def test_diagnostics_separate_json_usage_and_result_stages(self):
+        invalid_usage = json.loads(response(self.value))
+        invalid_usage['usageMetadata']['promptTokenCount'] = True
+        too_large = b'x' * (256 * 1024 + 1)
+        cases = (
+            ('RESPONSE_JSON', 'uncertain', (None, None, None), b'{' + KEY.encode()),
+            ('RESPONSE_JSON', 'uncertain', (None, None, None), too_large),
+            ('USAGE_MISSING', 'uncertain', (None, None, None), b'{}'),
+            ('USAGE_MISSING', 'uncertain', (None, None, None), encoded(invalid_usage)),
+            ('USAGE_MISSING', 'invalid_result', (80, 0, 7), response(self.value, output_count=0)),
+            ('UNEXPECTED_FIELDS', 'invalid_result', (80, 100, 7), response(dict(self.value, extra=True))),
+            ('SOURCE_VALIDATION', 'invalid_result', (80, 100, 7), response(dict(self.value, draft=KEY))),
+            ('FINISH_REASON_INVALID', 'invalid_result', (80, 100, 7), response(self.value, finish='MAX_TOKENS')),
+            ('SOURCE_IDS_INVALID', 'invalid_result', (80, 100, 7),
+             response(dict(draft='합성 [자료 ID: wrong]', source_ids=['wrong']))),
+        )
+        for code, state, tokens, raw in cases:
+            with self.subTest(code=code, state=state):
+                self.diagnose(code=code, status=state, tokens=tokens, raw=raw)
+        self.provenance.return_value = {'status': 'not_available'}
+        with self.assertRaises(gemini.GeminiDiagnosticError) as error:
+            self.body()
+        self.assertEqual(error.exception.code, 'SOURCE_VALIDATION')
+        self.assertEqual(self.rows(), [])
+
+    def test_response_metadata_is_ignored_without_relaxing_candidate_or_payload_checks(self):
+        topic = self.body()
+        request = json.loads(topic)
+        schema = request['generationConfig']['responseJsonSchema']
+        source_ids = schema['properties']['source_ids']
+        sid = self.source['source_id']
+        self.assertEqual(source_ids, dict(type='array', minItems=1, maxItems=1,
+                                          items=dict(type='string', enum=[sid])))
+        rules = request['systemInstruction']['parts'][0]['text']
+        self.assertIn('JSON 객체 하나만', rules)
+        self.assertNotIn('출력은 미검증 초안 본문만 작성하세요.', rules)
+        short_valid = '개관 안내입니다. [자료 ID: ' + sid + ']'
+        payload = json.loads(response(dict(draft=short_valid, source_ids=[sid])))
+        content = payload['candidates'][0]['content']
+        content.pop('role')
+        text = content['parts'][0]['text']
+        content['parts'] = [dict(text=KEY, thought=True, thoughtSignature='opaque'),
+                            dict(text=text[:9], thought=False, partMetadata={'internal': KEY}),
+                            dict(text=text[9:], thoughtSignature=KEY)]
+        with patch('gemini_operating.post_gemini', return_value=encoded(payload)) as post:
+            self.assertEqual(gemini.send_generation(topic, self.approval(topic)), short_valid)
+        post.assert_called_once()
+        self.assertEqual(self.rows(), [('generation', 'completed', 80, 100, 7)])
+
+    def test_draft_validation_reports_only_structural_details(self):
+        sid = self.source['source_id']
+        incomplete = json.loads(response(self.value))
+        incomplete['candidates'][0]['content']['parts'][0]['text'] = '{"draft":'
+        cases = (
+            ('REQUIRED_FIELD_MISSING', {'field':'source_ids','expected_type':'array','actual_type':'missing'},
+             response(dict(draft=self.draft))),
+            ('FIELD_TYPE_INVALID', {'field':'draft','expected_type':'string','actual_type':'integer'},
+             response(dict(draft=3, source_ids=[sid]))),
+            ('FIELD_TYPE_INVALID', {'field':'source_ids[]','expected_type':'string','actual_type':'boolean'},
+             response(dict(draft=self.draft, source_ids=[True]))),
+            ('DRAFT_LENGTH_INVALID', {'field':'draft','string_length':1,'byte_length':1},
+             response(dict(draft=' ', source_ids=[sid]))),
+            ('DRAFT_LENGTH_INVALID', {'field':'draft','string_length':23000,'byte_length':69000},
+             response(dict(draft='가'*23000, source_ids=[sid]))),
+            ('DRAFT_FORMAT_INVALID', {'field':'draft','string_length':len(sid)+9},
+             response(dict(draft='[자료 ID: '+sid+']', source_ids=[sid]))),
+            ('JSON_PARSE_FAILED', {'field':'result','string_length':9}, encoded(incomplete)),
+            ('SOURCE_IDS_INVALID', {'field':'source_ids','count':0,'allowed_count':1},
+             response(dict(draft=self.draft, source_ids=[]))),
+            ('SOURCE_IDS_INVALID', {'field':'source_ids','count':1,'cited_count':0},
+             response(dict(draft='인용이 없는 원고', source_ids=[sid]))),
+        )
+        for code, details, raw in cases:
+            with self.subTest(code=code, details=details):
+                self.assertEqual(self.diagnose(code=code, status='invalid_result', tokens=(80,100,7), raw=raw),
+                                 details)
+
+    def test_candidate_and_content_failure_codes_preserve_settled_usage(self):
+        template = json.loads(response(self.value))
+        original, = template['candidates']
+        cases = (
+            ('CANDIDATE_MISSING', [], 'candidates'),
+            ('CANDIDATE_COUNT_INVALID', [original, original], 'candidates'),
+            ('FINISH_REASON_INVALID', [dict(original, finishReason='provider supplied unknown')], 'candidates[].finishReason'),
+            ('CONTENT_MISSING', [dict(original, content={'role':'model','parts':[]})], 'candidates[].content.parts'),
+            ('CONTENT_PART_INVALID', [dict(original, content={'role':'user','parts':[{'text':'ignored'}]})],
+             'candidates[].content.role'),
+            ('CONTENT_PART_INVALID', [dict(original, content={'role':'model','parts':[{'functionCall':{}}]})],
+             'candidates[].content.parts[]'),
+        )
+        for code, candidates, field in cases:
+            with self.subTest(code=code, field=field):
+                details = self.diagnose(code=code,status='invalid_result',tokens=(80,100,7),
+                                        raw=encoded(dict(template,candidates=candidates)))
+                self.assertEqual(details['field'], field)
+                self.assertNotIn('provider supplied unknown', json.dumps(details))
+
+    def test_process_socket_guard_blocks_the_actual_gemini_wire_before_connect(self):
+        body = self.body()
+        # The offline runner intercepts create_connection before DNS. Exercise
+        # the real urllib wiring up to that boundary, without a real lookup.
+        with (patch('socket.create_connection', side_effect=PermissionError('offline process guard')) as boundary,
+              patch('socket.getaddrinfo') as dns, patch('socket.socket.connect') as connect):
+            with self.assertRaises(gemini.GeminiDiagnosticError) as error:
+                gemini.send_generation(body, self.approval(body))
+        self.assertEqual(error.exception.code, 'UNKNOWN_ERROR')
+        self.assertEqual(boundary.call_args.args[0], ('generativelanguage.googleapis.com', 443))
+        dns.assert_not_called()
+        connect.assert_not_called()
+        self.assertEqual(self.rows(), [('generation', 'uncertain', None, None, None)])
+
     def test_quota_error_halts_distinct_requests_on_same_day(self):
         problem = HTTPError(ENDPOINT, 429, KEY, {}, io.BytesIO(KEY.encode()))
         with patch('gemini_operating.post_gemini', side_effect=problem) as post:
@@ -235,6 +393,68 @@ class FreeGeminiTests(unittest.TestCase):
         self.assertFalse(state['semantic_result']['publication_ready'])
         self.assertEqual(state['draft'], DRAFT)
         self.assertEqual(self.rows()[0][:2], ('review', 'completed'))
+        session.action(state, self.root, 'ack', state['semantic_result']['request_revision'])
+        session.action(state, self.root, 'archive', state['semantic_ack_record_id'])
+        self.assertIsNone(state.get('semantic_archive_error'))
+        record, = state['ai_review_records']['records']
+        self.assertEqual(record['ai_result'], state['semantic_result']['ai_result'])
+
+    def test_review_diagnostics_do_not_log_untrusted_values_and_preserve_usage(self):
+        review = review_claims(DRAFT, [self.source])
+        sentence, = review['sentences']
+        selected = {sentence['sentence_id']: [sentence['candidates'][0]['candidate']['candidate_id']]}
+        prepared = gemini.prepare_review(review, DRAFT, [self.source], '', selections=selected,
+                                         context_radius=120, root=self.root)
+        body = prepared['wire']
+        unknown = 'untrusted_provider_value'
+        cases = (
+            ('REVIEW_SENTENCE_ID', lambda value, item, quote: item.update(sentence_id=unknown)),
+            ('REVIEW_ASSESSMENT_CANDIDATE', lambda value, item, quote: item.update(candidate_id=unknown)),
+            ('REVIEW_CITATION_CANDIDATE', lambda value, item, quote: quote.update(candidate_id=unknown)),
+            ('REVIEW_CITATION_SOURCE', lambda value, item, quote: quote.update(source_id=unknown)),
+            ('REVIEW_CITATION_RANGE', lambda value, item, quote: quote.update(end=2**31)),
+            ('REVIEW_CITATION_TEXT', lambda value, item, quote: quote.update(text=unknown)),
+            ('REVIEW_ASSESSMENT_MISSING', lambda value, item, quote: value['assessments'].clear()),
+            ('REVIEW_ASSESSMENT_DUPLICATE', lambda value, item, quote: value['assessments'].append(item)),
+            ('REVIEW_SCHEMA_FIELDS', lambda value, item, quote: item.pop('reason')),
+            ('REVIEW_SCHEMA_FIELDS', lambda value, item, quote: value.update({unknown: 1})),
+            ('REVIEW_SCHEMA_TYPE', lambda value, item, quote: quote.update(end=True)),
+            ('SENSITIVE_CONTENT', lambda value, item, quote: item.update(reason=KEY)),
+        )
+        for reason, mutate in cases:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory(dir=self.root) as folder:
+                value = response_data(prepared)
+                assessment, = value['assessments']
+                cite, = assessment['citations']
+                mutate(value, assessment, cite)
+                raw = GeminiHTTPBody(response(value), 200)
+                ledger = Path(folder) / 'AIBlogAutomation' / 'gemini-free-v1' / 'usage.sqlite3'
+                usage.initialize(ledger)
+                with (patch('gemini_operating.ledger_path', return_value=ledger),
+                      patch('gemini_operating.post_gemini', return_value=raw) as post):
+                    with self.assertRaises(gemini.GeminiDiagnosticError) as captured:
+                        gemini.send_review(prepared, self.approval(body))
+                    with self.assertRaisesRegex(gemini.GeminiError, '같은 Gemini 요청'):
+                        gemini.send_review(prepared, self.approval(body))
+                post.assert_called_once()
+                diagnostic = captured.exception.details
+                self.assertEqual(diagnostic['reason_code'], reason)
+                is_citation = reason.startswith('REVIEW_CITATION')
+                expected_stage = 'review_citations' if is_citation else 'review_validation'
+                if reason == 'SENSITIVE_CONTENT':
+                    expected_stage = 'response_safety'
+                self.assertEqual(diagnostic['stage'], expected_stage)
+                self.assertEqual(diagnostic['request_sha256'], gemini.request_hash(body))
+                self.assertEqual(diagnostic['response_sha256'], sha256(raw).hexdigest())
+                self.assertEqual(diagnostic['http_status'], 200)
+                self.assertEqual(diagnostic['ledger_status'], 'invalid_result')
+                self.assertEqual(diagnostic['usage'], {'input': 80, 'output': 100, 'thoughts': 7})
+                self.assertNotIn(unknown, json.dumps(diagnostic))
+                self.assertNotIn(KEY, json.dumps(diagnostic))
+                with closing(sqlite3.connect(ledger)) as db:
+                    self.assertEqual(db.execute('PRAGMA integrity_check').fetchone(), ('ok',))
+                    self.assertEqual(db.execute('SELECT status,input,output,thoughts FROM attempts').fetchall(),
+                                     [('invalid_result', 80, 100, 7)])
 
     def test_generation_ui_blocks_old_approval_after_draft_change(self):
         app = prepared_app(app_source(self.root), topic='가상 주제')

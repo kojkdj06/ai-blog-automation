@@ -11,6 +11,7 @@ import uuid
 from functools import wraps
 
 from claim_review import review_claims
+from gemini_wire import MODEL as GEMINI_MODEL, bind_review_wire
 from manual_sources import revision, text_hash, validate_sources
 from semantic_review import (ALGORITHM, INSTRUCTIONS, response_schema, build_request,
                              validate_result, parse_response, SemanticReviewError)
@@ -202,6 +203,8 @@ def create_record(result,review,draft,sources,title='',*,selections,model,record
         _encode(result,MAX_RECORD_BYTES)
         prepared=build_request(review,draft,sources,title,selections=selections,model=model,
                                context_radius=context_radius,provenance=provenance,standard_tier=standard_tier)
+        if model == GEMINI_MODEL and prepared['input']['claims']:
+            prepared = bind_review_wire(prepared)
         checked=validate_result(result,prepared)
         if type(confirmed_revision) is not str or confirmed_revision!=prepared['request_revision'] or checked['execution']!='ai_assisted':
             raise SemanticRecordError('현재 AI 결과에 대한 사람 확인이 필요합니다.')

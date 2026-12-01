@@ -6,10 +6,13 @@ explicit READ-ONLY disk check; it never fetches URLs or returns local paths.
 from copy import deepcopy
 from itertools import combinations
 import json
+import re
 
 from evidence_candidates import build_candidates, context_revision, spans
 from manual_sources import FIELDS, revision, text_hash, validate_sources
 from numeric_analysis import assess_numbers
+from candidate_analysis import dated_spans
+from policy_identity import classify_candidate
 
 ALGORITHM = 'claim_review_v1'
 MAX_DRAFT_CHARS = 20_000
@@ -100,6 +103,32 @@ def _contexts(candidate, source):
     return result
 
 
+_SOURCE_ID = re.compile(r'\[자료 ID: ([^\]\r\n]+)\]')
+
+
+def _calendar_seed(text, source, dates, occurrences, title):
+    matches = [(value, start, end) for value, start, end in occurrences if value in dates]
+    if {value for value, _, _ in matches} != dates:
+        return None
+    start, end = matches[0][1], matches[-1][2]
+    if end - start > 400:
+        return None
+    # Include nearby labels while keeping exact source offsets and the existing excerpt bound.
+    start = max(0, start - min(40, (400 - (end - start)) // 2))
+    end = min(len(source['text']), end + 40, start + 400)
+    excerpt = source['text'][start:end]
+    classification = classify_candidate(text, excerpt, title, source['title'])
+    if classification['status'] == 'excluded':
+        return None
+    classification.update(status='review_only', reason='인용한 원문에서 날짜 표기가 일치합니다. 일정의 대상과 의미는 확인이 필요합니다.')
+    seed = dict(source_id=source['source_id'], source_sha256=source['sha256'], title=source['title'],
+                publisher=source['publisher'], excerpt=excerpt, start=start, end=end, matched_terms=[],
+                match_kind='calendar_dates')
+    seed['candidate_id'] = text_hash(json.dumps(seed, ensure_ascii=False, sort_keys=True))
+    return dict(seed, classification=classification)
+
+
+
 def review_claims(draft, sources, title=''):
     """Review every sentence (not automatic claim detection/decomposition).
 
@@ -110,7 +139,25 @@ def review_claims(draft, sources, title=''):
     _inputs(draft, sources, title)
     book = build_candidates(draft, sources, title, method='lexical_v5')
     rows = {s['source_id']: s for s in sources}
-    groups = [s['candidates'] + s['review_candidates'] for s in book['sentences']]
+    calendar = {}
+    groups = []
+    for sentence in book['sentences']:
+        text = sentence['text']
+        seeds = sentence['candidates'] + sentence['review_candidates']
+        cited = set(_SOURCE_ID.findall(text)) & rows.keys()
+        dates = {value for value, _, _ in dated_spans(_SOURCE_ID.sub('', text))} if cited else set()
+        if dates:
+            dated = []
+            for source_id in sorted(cited):
+                if source_id not in calendar:
+                    calendar[source_id] = dated_spans(rows[source_id]['text'])
+                seed = _calendar_seed(text, rows[source_id], dates, calendar[source_id], title)
+                if seed:
+                    dated.append(seed)
+            if dated or any(calendar[source_id] for source_id in cited):
+                # A weak match on an isolated number is not cited date-list evidence.
+                seeds = dated
+        groups.append(seeds)
     if (sum(map(len, groups)) > MAX_CANDIDATES
             or sum(len(g)*(len(g)-1)//2 for g in groups) > MAX_CONFLICT_PAIRS):
         raise ClaimReviewLimitError('후보·자료 비교 처리량 제한을 초과했습니다.')

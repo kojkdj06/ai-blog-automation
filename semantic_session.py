@@ -300,6 +300,8 @@ def action(state,root,name,token=None, *, widget_epoch=None, result_guard=None, 
                 state['semantic_attempt'] = {'phase': 'failed'}
             detail = (str(failure) if isinstance(failure, (OpenAIReviewError, gemini.GeminiError)) else
                       '검토를 중단했습니다. 모델 설정·원본 추적·입력 변경·응답 오류를 확인하세요. 자동 재시도하지 않습니다.')
+            if isinstance(failure, gemini.GeminiDiagnosticError) and failure.details:
+                detail += '\n' + json.dumps(failure.details, ensure_ascii=False, indent=2)
             _fail_review(state, binding, stage, detail)
 
 
@@ -396,6 +398,10 @@ def render(state, root, *, prepared_view=None):
         wire = preview.get('wire', preview['body'] if legacy else None)
         if wire is not None:
             st.caption('모델: ' + json.loads(preview['body'])['model'] + ' / 전송 크기: ' + str(len(wire)) + ' bytes')
+        sent_ids = {claim['sentence_id'] for claim in preview['input']['claims']}
+        if unsent := len(sentences) - len(sent_ids):
+            st.warning(f'AI 요청에 포함되지 않은 주장 {unsent}건이 있습니다. '
+                       '선택하지 않았거나 후보가 없는 주장은 원문과 별도로 대조하세요.')
         st.text('원고 제목: '+preview['input']['draft_title'])
         for s in preview['input']['claims']:
             st.text('선택 주장: '+s['text'])

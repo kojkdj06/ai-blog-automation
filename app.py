@@ -1,3 +1,4 @@
+from candidate_analysis import missing_schedule_dates
 from workspace_ui import (PAGE, PAGES, VISIT, action_button, bind, go_to, guarded,
                           navigation, new_visit, widget_key)
 from review_comparison import render_pair, render_source, sentence_priority
@@ -1561,6 +1562,13 @@ def render_draft():
 
     sync_version()
 
+    missing_dates = missing_schedule_dates(st.session_state.get('topic', ''), st.session_state.get('draft', ''),
+                                           st.session_state.get('manual_sources', []))
+    if missing_dates:
+        displayed = ', '.join(day.isoformat() for day in missing_dates[:10])
+        remaining = f' 외 {len(missing_dates) - 10}개' if len(missing_dates) > 10 else ''
+        st.warning('요청 내용 확인 필요. 일정 관련 원문에 있는 날짜가 원고에 나타나지 않습니다. '
+                   '원문과 대조해 필요한 날짜를 반영하고 최종 검수에서 확인하세요. ' + displayed + remaining)
     if st.session_state.get('ai_generation_review_needed') and st.session_state['draft'].strip():
         st.warning('현재 원고는 이전 자료를 바탕으로 작성됐을 수 있습니다. 새로 생성하거나 문장별 근거를 다시 확인하세요.')
 

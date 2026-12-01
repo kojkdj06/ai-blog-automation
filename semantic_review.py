@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 from itertools import combinations
 import json
+import re
 
 from claim_review import validate_review, ClaimReviewError
 from gemini_wire import MODEL as GEMINI_MODEL
@@ -32,7 +33,16 @@ INSTRUCTIONS = (
 
 
 class SemanticReviewError(ValueError):
-    """Safe fixed messages only, never input or remote response text."""
+    """Fixed messages and structural details, never remote text or unknown IDs."""
+
+    def __init__(self, message, *, code='REVIEW_VALIDATION', **details):
+        super().__init__(message)
+        self.code = code
+        self.details = details
+
+
+class SemanticSourceError(SemanticReviewError):
+    """A response citation is outside the approved source or text window."""
 
 
 def _object(properties):
@@ -156,10 +166,14 @@ def build_request(review, draft, sources, title='', *, selections, model, contex
 
 def _bounded_json(raw, limit):
     if type(raw) is not bytes or len(raw)>limit:
-        raise SemanticReviewError('AI 응답 크기 또는 형식이 올바르지 않습니다.')
+        raise SemanticReviewError('AI 응답 크기 또는 형식이 올바르지 않습니다.', code='REVIEW_JSON_LIMIT')
     # Bound depth before json.loads (strings may contain braces).
     depth=0; quoted=False; escaped=False
-    for char in raw.decode('utf-8'):
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise SemanticReviewError('AI 의미 대조 응답 처리에 실패했습니다.', code='REVIEW_JSON_PARSE') from None
+    for char in text:
         if quoted:
             if escaped: escaped=False
             elif char=='\\': escaped=True
@@ -167,33 +181,49 @@ def _bounded_json(raw, limit):
         elif char=='"': quoted=True
         elif char in '[{':
             depth+=1
-            if depth>24: raise SemanticReviewError('AI JSON 중첩 제한을 초과했습니다.')
+            if depth>24: raise SemanticReviewError('AI JSON 중첩 제한을 초과했습니다.', code='REVIEW_JSON_LIMIT')
         elif char in ']}': depth-=1
     def unique(pairs):
         result={}
         for k,v in pairs:
-            if k in result: raise SemanticReviewError('AI JSON에 중복 키가 있습니다.')
+            if k in result: raise SemanticReviewError('AI JSON에 중복 키가 있습니다.', code='REVIEW_JSON_DUPLICATE_KEY')
             result[k]=v
         return result
-    def constant(_): raise SemanticReviewError('AI JSON 값이 올바르지 않습니다.')
-    return json.loads(raw,object_pairs_hook=unique,parse_constant=constant)
+    def constant(_): raise SemanticReviewError('AI JSON 값이 올바르지 않습니다.', code='REVIEW_JSON_PARSE')
+    try:
+        return json.loads(raw, object_pairs_hook=unique, parse_constant=constant)
+    except json.JSONDecodeError:
+        raise SemanticReviewError('AI JSON 형식이 올바르지 않습니다.', code='REVIEW_JSON_PARSE') from None
 
 
-def _schema_check(value, schema):
-    kind=schema['type']
-    valid={'object':dict,'array':list,'string':str,'integer':int}
-    if type(value) is not valid[kind]: raise SemanticReviewError('AI 응답 자료형이 올바르지 않습니다.')
-    if 'enum' in schema and value not in schema['enum']: raise SemanticReviewError('AI 응답 상태값이 올바르지 않습니다.')
-    if kind=='object':
-        if set(value)!=set(schema['properties']): raise SemanticReviewError('AI 응답 필드가 올바르지 않습니다.')
-        for k,v in value.items(): _schema_check(v,schema['properties'][k])
-    elif kind=='array':
-        if not schema['minItems']<=len(value)<=schema['maxItems']: raise SemanticReviewError('AI 응답 항목 수가 올바르지 않습니다.')
-        for v in value: _schema_check(v,schema['items'])
-    elif kind=='string':
-        if 'minLength' in schema and not schema['minLength']<=len(value)<=schema['maxLength']: raise SemanticReviewError('AI 응답 문자열 길이가 올바르지 않습니다.')
-    elif kind=='integer' and 'minimum' in schema and value<schema['minimum']:
-        raise SemanticReviewError('AI 인용 위치가 올바르지 않습니다.')
+def _schema_check(value, schema, field='result'):
+    kind = schema['type']
+    valid = {'object':dict, 'array':list, 'string':str, 'integer':int}
+    if type(value) is not valid[kind]:
+        raise SemanticReviewError('AI 응답 자료형이 올바르지 않습니다.', code='REVIEW_SCHEMA_TYPE',
+                                  field=field, expected_type=kind, actual_type=type(value).__name__)
+    if 'enum' in schema and value not in schema['enum']:
+        raise SemanticReviewError('AI 응답 상태값이 올바르지 않습니다.', code='REVIEW_SCHEMA_VALUE', field=field)
+    if kind == 'object':
+        properties = schema['properties']
+        if set(value) != set(properties):
+            raise SemanticReviewError('AI 응답 필드가 올바르지 않습니다.', code='REVIEW_SCHEMA_FIELDS',
+                                      field=field, missing_fields=sorted(properties.keys() - value.keys()),
+                                      extra_field_count=len(value.keys() - properties.keys()))
+        for key, item in value.items():
+            _schema_check(item, properties[key], f'{field}.{key}')
+    elif kind == 'array':
+        if not schema['minItems'] <= len(value) <= schema['maxItems']:
+            raise SemanticReviewError('AI 응답 항목 수가 올바르지 않습니다.', code='REVIEW_SCHEMA_LENGTH',
+                                      field=field, count=len(value))
+        for index, item in enumerate(value):
+            _schema_check(item, schema['items'], f'{field}[{index}]')
+    elif kind == 'string':
+        if 'minLength' in schema and not schema['minLength'] <= len(value) <= schema['maxLength']:
+            raise SemanticReviewError('AI 응답 문자열 길이가 올바르지 않습니다.', code='REVIEW_SCHEMA_LENGTH',
+                                      field=field, count=len(value))
+    elif 'minimum' in schema and value < schema['minimum']:
+        raise SemanticReviewError('AI 인용 위치가 올바르지 않습니다.', code='REVIEW_SCHEMA_VALUE', field=field)
 
 
 def parse_response(raw, prepared):
@@ -207,59 +237,105 @@ def parse_response(raw, prepared):
         if (type(envelope) is not dict or envelope.get('status')!='completed' or
                 envelope.get('error') is not None or envelope.get('incomplete_details') is not None or
                 type(envelope.get('output')) is not list):
-            raise SemanticReviewError('AI 의미 대조가 완료되지 않았습니다.')
+            raise SemanticReviewError('AI 의미 대조가 완료되지 않았습니다.', code='REVIEW_ENVELOPE')
         texts=[]
         for item in envelope['output']:
             if type(item) is not dict or type(item.get('type')) is not str:
-                raise SemanticReviewError('AI 출력 구조가 올바르지 않습니다.')
+                raise SemanticReviewError('AI 출력 구조가 올바르지 않습니다.', code='REVIEW_ENVELOPE')
             if item['type']=='reasoning': continue
             if (item['type']!='message' or item.get('role')!='assistant' or item.get('status')!='completed' or
                     type(item.get('content')) is not list):
-                raise SemanticReviewError('AI 출력에 거절 또는 허용되지 않은 내용이 있습니다.')
+                raise SemanticReviewError('AI 출력에 거절 또는 허용되지 않은 내용이 있습니다.', code='REVIEW_ENVELOPE')
             for part in item['content']:
                 if type(part) is not dict or part.get('type')!='output_text' or type(part.get('text')) is not str:
-                    raise SemanticReviewError('AI 출력에 거절 또는 비텍스트 내용이 있습니다.')
+                    raise SemanticReviewError('AI 출력에 거절 또는 비텍스트 내용이 있습니다.', code='REVIEW_ENVELOPE')
                 texts.append(part['text'])
         if len(texts)!=1:
-            raise SemanticReviewError('단일 의미 대조 JSON 응답이 필요합니다.')
+            raise SemanticReviewError('단일 의미 대조 JSON 응답이 필요합니다.', code='REVIEW_ENVELOPE')
         data=_bounded_json(texts[0].encode('utf-8'),MAX_SEMANTIC_BYTES)
         _schema_check(data,response_schema())
         expected=prepared['input']
         if data['input_revision']!=expected['input_revision']:
-            raise SemanticReviewError('AI 응답이 현재 요청과 일치하지 않습니다.')
+            raise SemanticReviewError('AI 응답이 현재 요청과 일치하지 않습니다.', code='REVIEW_INPUT_REVISION')
         refs={(s['sentence_id'],c['candidate_id']):c for s in expected['claims'] for c in s['candidates']}
-        seen=set()
-        def citations(items,sid,ids):
-            cited=set()
-            for q in items:
-                cid=q['candidate_id']; c=refs.get((sid,cid))
-                if c is None or cid not in ids or q['source_id']!=c['source_id']:
-                    raise SemanticReviewError('AI 인용 자료가 요청과 일치하지 않습니다.')
-                w=c['context']; start,end=q['start'],q['end']
-                if not w['start']<=start<end<=w['end'] or q['text']!=w['text'][start-w['start']:end-w['start']]:
-                    raise SemanticReviewError('AI 인용이 전송한 원문과 일치하지 않습니다.')
+        approved_sentences = {claim['sentence_id'] for claim in expected['claims']}
+
+        def citations(items, sid, ids, field):
+            cited = set()
+            for index, quote in enumerate(items):
+                cid = quote['candidate_id']
+                details = dict(sentence_id=sid, field=f'{field}.citations[{index}]')
+                if cid not in ids:
+                    raise SemanticSourceError('AI 인용 자료가 요청과 일치하지 않습니다.',
+                                              code='REVIEW_CITATION_CANDIDATE', **details)
+                candidate = refs[sid, cid]
+                details['candidate_id'] = cid
+                if re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', candidate['source_id']):
+                    details['source_id'] = candidate['source_id']
+                if quote['source_id'] != candidate['source_id']:
+                    raise SemanticSourceError('AI 인용 자료가 요청과 일치하지 않습니다.',
+                                              code='REVIEW_CITATION_SOURCE', **details)
+                window, start, end = candidate['context'], quote['start'], quote['end']
+                if not window['start'] <= start < end <= window['end']:
+                    raise SemanticSourceError('AI 인용이 전송한 원문과 일치하지 않습니다.',
+                                              code='REVIEW_CITATION_RANGE', **details)
+                if quote['text'] != window['text'][start-window['start']:end-window['start']]:
+                    raise SemanticSourceError('AI 인용이 전송한 원문과 일치하지 않습니다.',
+                                              code='REVIEW_CITATION_TEXT', **details)
                 cited.add(cid)
-            if cited!=set(ids): raise SemanticReviewError('자료 쌍의 양쪽 인용이 필요합니다.')
-        for a in data['assessments']:
-            key=(a['sentence_id'],a['candidate_id'])
-            if key not in refs or key in seen: raise SemanticReviewError('AI 평가가 누락·중복되거나 대상이 잘못됐습니다.')
+            if cited != set(ids):
+                raise SemanticSourceError('자료 쌍의 양쪽 인용이 필요합니다.', code='REVIEW_CITATION_MISSING',
+                                          sentence_id=sid, candidate_ids=sorted(set(ids)-cited), field=field)
+
+        seen = set()
+        for index, assessment in enumerate(data['assessments']):
+            sid, cid = key = (assessment['sentence_id'], assessment['candidate_id'])
+            field = f'result.assessments[{index}]'
+            if sid not in approved_sentences:
+                raise SemanticReviewError('AI 평가의 주장 ID가 요청과 일치하지 않습니다.',
+                                          code='REVIEW_SENTENCE_ID', field=field)
+            if key not in refs:
+                raise SemanticReviewError('AI 평가가 누락·중복되거나 대상이 잘못됐습니다.',
+                                          code='REVIEW_ASSESSMENT_CANDIDATE', sentence_id=sid, field=field)
+            if key in seen:
+                raise SemanticReviewError('AI 평가가 중복됐습니다.', code='REVIEW_ASSESSMENT_DUPLICATE',
+                                          sentence_id=sid, candidate_id=cid, field=field)
             seen.add(key)
-            if len(a['missing_dimensions'])!=len(set(a['missing_dimensions'])):
-                raise SemanticReviewError('AI 누락 항목이 중복됐습니다.')
-            if (a['outcome']=='omits_qualifications') != bool(a['missing_dimensions']):
-                raise SemanticReviewError('AI 조건 누락 판정과 항목이 일치하지 않습니다.')
-            citations(a['citations'],key[0],[key[1]])
-        if seen!=set(refs): raise SemanticReviewError('AI 평가가 누락됐습니다.')
-        pairkeys={(p['sentence_id'],p['left_candidate_id'],p['right_candidate_id']) for p in expected['source_pairs']}
-        seen=set()
-        for p in data['source_relations']:
-            key=(p['sentence_id'],p['left_candidate_id'],p['right_candidate_id'])
-            if key not in pairkeys or key in seen: raise SemanticReviewError('AI 자료 쌍 평가가 올바르지 않습니다.')
+            if len(assessment['missing_dimensions']) != len(set(assessment['missing_dimensions'])):
+                raise SemanticReviewError('AI 누락 항목이 중복됐습니다.', code='REVIEW_ASSESSMENT_DIMENSIONS',
+                                          sentence_id=sid, candidate_id=cid, field=field)
+            if (assessment['outcome']=='omits_qualifications') != bool(assessment['missing_dimensions']):
+                raise SemanticReviewError('AI 조건 누락 판정과 항목이 일치하지 않습니다.',
+                                          code='REVIEW_ASSESSMENT_DIMENSIONS',
+                                          sentence_id=sid, candidate_id=cid, field=field)
+            citations(assessment['citations'], sid, [cid], field)
+        if seen != set(refs):
+            sid, cid = min(refs.keys() - seen)
+            raise SemanticReviewError('AI 평가가 누락됐습니다.', code='REVIEW_ASSESSMENT_MISSING',
+                                      sentence_id=sid, candidate_id=cid)
+        pairkeys = {(p['sentence_id'], p['left_candidate_id'], p['right_candidate_id'])
+                    for p in expected['source_pairs']}
+        seen = set()
+        for index, relation in enumerate(data['source_relations']):
+            sid, left, right = key = (relation['sentence_id'], relation['left_candidate_id'],
+                                      relation['right_candidate_id'])
+            field = f'result.source_relations[{index}]'
+            if key not in pairkeys:
+                raise SemanticReviewError('AI 자료 쌍 평가 대상이 올바르지 않습니다.',
+                                          code='REVIEW_RELATION_IDS', field=field)
+            if key in seen:
+                raise SemanticReviewError('AI 자료 쌍 평가가 중복됐습니다.', code='REVIEW_RELATION_DUPLICATE',
+                                          sentence_id=sid, candidate_ids=[left, right], field=field)
             seen.add(key)
-            if p['content_relation']!='undetermined' and (p['business_relation']!='same' or p['scope_relation']!='same'):
-                raise SemanticReviewError('사업·범위가 확인되지 않은 자료를 일치·충돌로 판정할 수 없습니다.')
-            citations(p['citations'],key[0],key[1:])
-        if seen!=pairkeys: raise SemanticReviewError('AI 자료 쌍 평가가 누락됐습니다.')
+            if relation['content_relation']!='undetermined' and (
+                    relation['business_relation']!='same' or relation['scope_relation']!='same'):
+                raise SemanticReviewError('사업·범위가 확인되지 않은 자료를 일치·충돌로 판정할 수 없습니다.',
+                                          code='REVIEW_RELATION_SCOPE', sentence_id=sid, field=field)
+            citations(relation['citations'], sid, (left, right), field)
+        if seen != pairkeys:
+            sid, left, right = min(pairkeys - seen)
+            raise SemanticReviewError('AI 자료 쌍 평가가 누락됐습니다.', code='REVIEW_RELATION_MISSING',
+                                      sentence_id=sid, candidate_ids=[left, right])
         return dict(algorithm=ALGORITHM,request_revision=prepared['request_revision'],model=json.loads(prepared['body'])['model'],
                     status='needs_review',human_review_required=True,publication_ready=False,
                     execution='ai_assisted' if expected['claims'] else 'local_only',
@@ -268,7 +344,7 @@ def parse_response(raw, prepared):
     except SemanticReviewError:
         raise
     except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
-        raise SemanticReviewError('AI 의미 대조 응답 처리에 실패했습니다.') from None
+        raise SemanticReviewError('AI 의미 대조 응답 처리에 실패했습니다.', code='REVIEW_SCHEMA_UNKNOWN') from None
 
 
 def validate_result(result, prepared):
