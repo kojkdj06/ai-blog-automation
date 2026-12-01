@@ -151,7 +151,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
                 self.go('facts')
                 self.assertFalse(self.control('checkbox', 'approval').value)
                 self.assertNotIn('semantic_result', self.app.session_state)
-                self.assert_blogger_summary('전송 대기')
+                self.assert_blogger_summary('최종 검수 필요')
             opener.open.assert_not_called()
 
             self.review_draft(row)
@@ -182,16 +182,13 @@ class SearchToBloggerDraftTests(unittest.TestCase):
 
             self.go('blogger')
             self.widget('multiselect', 'blogger_sources_').select(source_id).run()
-            # Hold and rejected are display-only. The two existing Blogger checks
-            # still control the button, independently of final review.
             self.assert_final_status('보류')
-            self.approve_blogger()
+            self.go('blogger')
+            self.assertTrue(self.control('button', 'blogger_send').disabled)
             self.record_review('source', 'issue', '가상 공고를 대조해 오류를 확인함')
             self.assert_final_status('반려')
             self.go('blogger')
-            self.widget('checkbox', 'blogger_transfer_').uncheck().run()
             self.assertTrue(self.control('button', 'blogger_send').disabled)
-            self.approve_blogger()
             opener.open.assert_not_called()
             self.record_review('source', 'clear')
             self.semantic_review()
@@ -244,7 +241,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.connect_blogger(config)
             self.go('blogger')
             self.widget('multiselect', 'blogger_sources_').select(source_id).run()
-            self.approve_blogger(send_enabled=False)
+            self.assertTrue(self.control('button', 'blogger_send').disabled)
             self.assertEqual(ledger.status(key, '12345'), 'succeeded')
             self.assertTrue(any('이 요청은 이미 시도했습니다' in item.value for item in self.app.warning))
             opener.open.assert_called_once()

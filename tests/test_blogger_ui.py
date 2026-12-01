@@ -15,6 +15,7 @@ from blogger_attempt_store import AttemptStoreError
 from blogger_draft import BloggerDraftClient
 from blogger_transport import HTTPResponse
 from evidence_candidates import build_candidates
+from final_review import ITEMS, STATE, apply_action, synchronize as sync_final
 from manual_sources import make_source
 from recovery import RecoveryStore
 from recovery_restore import RESTORE_TRANSACTION, RestoreTransaction
@@ -68,7 +69,16 @@ class BloggerUITests(unittest.TestCase):
         self.item('selectbox','blogger_target_').select('12345').run()
         self.item('multiselect','blogger_sources_').select(self.source['source_id']).run()
 
+    def complete_final(self):
+        state = dict(self.app.session_state._state.filtered_state)
+        review = sync_final(state)
+        for item in ITEMS:
+            self.assertTrue(apply_action(state, review.epoch, item, 'manual', '가상 등록 원문 직접 대조'))
+        self.app.session_state[STATE] = state[STATE]
+        self.app.run()
+
     def approve(self):
+        self.complete_final()
         self.item('checkbox','blogger_human_').check().run()
         self.item('checkbox','blogger_transfer_').check().run()
         self.assertFalse(self.app.button(key='blogger_send').disabled)
@@ -77,6 +87,26 @@ class BloggerUITests(unittest.TestCase):
         return {k:deepcopy(self.app.session_state[k]) for k in
                 ('draft','draft_title','manual_sources','draft_revision_history','approval','approved_version')
                 if k in self.app.session_state}
+
+    def test_final_review_hold_blocks_ui_and_direct_send_before_token_or_reservation(self):
+        self.connect()
+        self.select()
+        state = self.app.session_state
+        draft, token = ui.current_request(dict(state._state.filtered_state))
+        state['blogger_reviewed'] = state['blogger_approved'] = token
+        self.app.run()
+        self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.assertTrue(any('최종 검수를 완료' in box.value for box in self.app.warning))
+        direct_state = dict(state._state.filtered_state)
+        direct_state['blogger_reviewed'] = direct_state['blogger_approved'] = token
+        with patch.object(self.connection, 'access_token_for', side_effect=AssertionError) as access:
+            ui.action(direct_state, self.root, 'send', token)
+        access.assert_not_called()
+        self.assertEqual(self.client.attempt_state(draft), 'not_attempted')
+        self.assertEqual(self.post.calls, [])
+        self.assertFalse(state['blogger_runtime'].attempts)
+        self.assertIn('최종 검수를 완료', direct_state['blogger_error'])
+        self.assertNotIn('blogger_approved', direct_state)
 
     def test_initial_and_rerun_have_zero_external_calls_and_reuse_handles(self):
         runtime = self.app.session_state['blogger_runtime']
@@ -177,6 +207,7 @@ class BloggerUITests(unittest.TestCase):
         self.assertIn(draft.body,text)
         self.assertIn(self.source['url'],text)
         self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.complete_final()
         self.assertTrue(any('사람 확인란' in item.value for item in self.app.info))
         self.item('checkbox','blogger_human_').check().run()
         self.assertTrue(self.app.button(key='blogger_send').disabled)
@@ -290,6 +321,7 @@ st.button('가상 이전 확인 콜백', key='test_changed_preview', on_click=ch
         self.assertIn('이 세션의 추가 전송은 차단', notices[0])
         self.assertTrue(any('Blogger 비공개 초안** 결과 불확정' in item.value for item in self.app.markdown))
         self.app.text_area(key='draft').set_value('사용자가 편집한 새 내용').run()
+        self.complete_final()
         self.item('checkbox','blogger_human_').check().run()
         self.item('checkbox','blogger_transfer_').check().run()
         self.assertTrue(self.app.button(key='blogger_send').disabled)

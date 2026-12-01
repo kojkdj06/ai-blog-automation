@@ -12,6 +12,8 @@ from blogger_draft import (BloggerDraftClient, prepare_draft, approve_draft,
                            BloggerDraftError, BloggerApprovalError, BloggerDuplicateError,
                            BloggerLedgerError, BloggerUncertainError)
 from blogger_oauth import BloggerConnection, BloggerOAuthError, prepare_client_config
+from final_review import ITEMS, REASONS, refresh_view as refresh_final
+from semantic_session import refresh_view as refresh_semantic
 from manual_sources import revision as sources_revision
 from evidence_candidates import context_revision
 from recovery_restore import restore_incomplete
@@ -57,6 +59,40 @@ def _clear_grants(state, *, request_changed=False):
     if needs_notice:
         state['blogger_reconfirmation_needed'] = True
     state['blogger_grant_epoch'] = str(uuid.uuid4())
+
+
+FINAL_REVIEW_REQUIRED = '현재 원고의 최종 검수를 완료한 뒤 Blogger 전송을 다시 승인하세요.'
+
+
+def _sync_final_review(state, final):
+    approval = None
+    reason = FINAL_REVIEW_REQUIRED
+    if final is not None:
+        session, _, _, _, status, reasons = final
+        if status == 'approved':
+            approval = (session.revision, session.epoch, tuple(sorted(session.reviews.items())))
+            reason = ''
+        elif reasons:
+            code, item = reasons[0]
+            detail = REASONS[code]
+            if item:
+                detail = f'{ITEMS[item]} · {detail}'
+            reason = f'{reason} {detail}'
+    if (state.get('blogger_final_review') != approval
+            or reason and (state.get('blogger_reviewed') or state.get('blogger_approved'))):
+        _clear_grants(state, request_changed=True)
+    state['blogger_final_review'] = approval
+    state['blogger_final_block'] = reason
+    return reason
+
+
+def _check_final_review(state, root):
+    local, _, meaning, _ = refresh_semantic(state, root)
+    reason = _sync_final_review(state, refresh_final(state, local, meaning))
+    if reason:
+        state['blogger_error'] = reason
+        return False
+    return True
 
 
 def reset_work(state, *, request_changed=False):
@@ -252,6 +288,9 @@ def action(state, root, name, token=None):
                 state['blogger_error'] = CONTENT_CHANGED
                 return
             raise BloggerDraftError()
+        final_before = state.get('blogger_final_review')
+        if name in ('review', 'approve', 'send') and not _check_final_review(state, root):
+            return
         if name == 'review':
             state['blogger_reviewed'] = binding if state.get('blogger_human_' + state['blogger_grant_epoch']) else None
             if state['blogger_reviewed'] is not None:
@@ -278,6 +317,10 @@ def action(state, root, name, token=None):
                 fresh, fresh_binding = current_request(state)
                 if fresh_binding != binding or fresh != draft:
                     raise BloggerDraftError()
+                if (not _check_final_review(state, root)
+                        or state['blogger_final_review'] != final_before):
+                    attempt['phase'] = 'rejected'
+                    return
                 receipt = runtime.client.create_draft(fresh, approval=approval,
                                                        allow_network=True, access_token=access_token)
             except BloggerUncertainError:
@@ -316,7 +359,8 @@ def action(state, root, name, token=None):
 
 
 
-def refresh(state):
+def refresh(state, final):
+    _sync_final_review(state, final)
     runtime = state.get('blogger_runtime')
     if runtime is None:
         return
@@ -350,6 +394,8 @@ def summary(state):
         return '초안 응답 확인', 'Blogger 관리자에서 저장된 비공개 초안을 확인하세요.'
     if ledger != 'not_attempted' or draft.request_sha256 in runtime.attempts:
         return '이전 시도 있음', 'Blogger 관리자에서 이 요청의 결과를 확인하세요.'
+    if reason := state.get('blogger_final_block', FINAL_REVIEW_REQUIRED):
+        return '최종 검수 필요', reason
     if state.get('blogger_reviewed') == binding and state.get('blogger_approved') == binding:
         return '전송 가능', 'Blogger 화면에서 비공개 초안 1건 임시저장을 실행하세요.'
     return '전송 대기', 'Blogger 화면의 미리보기에서 사람 확인과 별도 동의를 완료하세요.'
@@ -448,11 +494,14 @@ def render(state, root):
             st.text('요청 SHA-256: ' + draft.request_sha256)
             st.code(draft.request_bytes.decode('utf-8'), language='json')
             st.caption('제목·본문은 일반 텍스트로 처리합니다. HTML·스크립트 실행과 추가 수집은 하지 않습니다.')
+        review_block = state.get('blogger_final_block', FINAL_REVIEW_REQUIRED)
         grant = state['blogger_grant_epoch']
         bind(st.checkbox, '현재 원고의 핵심 사실·수치·날짜와 선택 출처를 직접 확인했습니다. 사실 검증 완료·공개 게시 승인은 아닙니다.',
-                    key='blogger_human_' + grant, on_change=callback, args=('review',binding))
+                    key='blogger_human_' + grant, on_change=callback, args=('review',binding),
+                    disabled=bool(review_block))
         bind(st.checkbox, '미리보기의 내용과 대상 블로그에 비공개 초안 1건을 전송하는 데 별도로 동의합니다.',
-                    key='blogger_transfer_' + grant, on_change=callback, args=('approve',binding))
+                    key='blogger_transfer_' + grant, on_change=callback, args=('approve',binding),
+                    disabled=bool(review_block))
         try:
             ledger_state = runtime.client.attempt_state(draft)
         except BloggerLedgerError:
@@ -460,7 +509,10 @@ def render(state, root):
         blocked = (runtime.uncertain or draft.request_sha256 in runtime.attempts
                    or ledger_state != 'not_attempted')
         action_button(st.button, 'Blogger 비공개 초안 1건 임시저장', key='blogger_send', on_click=callback, args=('send',binding),
-                  disabled=blocked or state.get('blogger_reviewed') != binding or state.get('blogger_approved') != binding)
+                  disabled=bool(review_block) or blocked or state.get('blogger_reviewed') != binding
+                  or state.get('blogger_approved') != binding)
+        if review_block:
+            st.warning(review_block)
         if not runtime.uncertain:
             if ledger_state is None:
                 status, next_step = '원장 확인 필요', '원장 초기화와 접근 권한을 확인하세요.'
@@ -473,6 +525,8 @@ def render(state, root):
                 status = {'succeeded': '초안 응답 확인', 'rejected': '전송 거부'}.get(ledger_state, '이전 시도 있음')
                 next_step = 'Blogger 관리자에서 결과를 확인하세요.'
                 st.warning('이 요청은 이미 시도했습니다. ' + next_step + ' 같은 요청의 재전송은 차단합니다.')
+            elif review_block:
+                status, next_step = '최종 검수 필요', review_block
             elif state.get('blogger_reviewed') != binding:
                 next_step = '현재 초안의 내용과 출처를 직접 확인한 뒤 사람 확인란을 체크하세요.'
                 st.info(next_step)

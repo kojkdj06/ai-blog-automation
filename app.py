@@ -1798,7 +1798,7 @@ def refresh_workspace():
     semantic = refresh_semantic(state, root)
     final = refresh_final(state, semantic[0], semantic[2])
     quality = refresh_quality(state, root)
-    refresh_blogger(state)
+    refresh_blogger(state, final)
     return semantic, final, quality
 
 
