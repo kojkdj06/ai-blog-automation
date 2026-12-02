@@ -5,10 +5,12 @@ import os
 import re
 import socket
 from urllib import error
+from ai_mode import legacy_openai_enabled
 
 from claim_review import check_web_provenance
-from semantic_review import build_request, parse_response, SemanticReviewError
+from semantic_review import build_request, parse_response, SemanticReviewError, SUPPORTED_MODELS
 from openai_transport import post_response
+from openai_budget import BudgetError, metered_post
 
 
 class OpenAIReviewError(SemanticReviewError):
@@ -23,12 +25,14 @@ def prepare_review(review, draft, sources, title='', *, selections, context_radi
     Never accepts a cached caller claim that a damaged source is intact.
     """
     model=os.environ.get('OPENAI_REVIEW_MODEL','')
-    prepared=build_request(review,draft,sources,title,selections=selections,model=model,context_radius=context_radius)
+    if model not in SUPPORTED_MODELS:
+        raise OpenAIReviewError('OPENAI_REVIEW_MODEL이 없거나 문서상 지원이 확인되지 않은 모델입니다.')
+    prepared=build_request(review,draft,sources,title,selections=selections,model=model,context_radius=context_radius,standard_tier=True)
     if provenance_root is not None:
         ids={c['source_id'] for s in prepared['input']['claims'] for c in s['candidates']}
         observed={s['source_id']:check_web_provenance(s,project_root=provenance_root)['status'] for s in sources if s['source_id'] in ids}
         prepared=build_request(review,draft,sources,title,selections=selections,model=model,
-                               context_radius=context_radius,provenance=observed)
+                               context_radius=context_radius,provenance=observed,standard_tier=True)
     return prepared
 
 
@@ -40,7 +44,7 @@ def validate_consent(prepared, *, allow_network=False, consent_revision=None):
 
 
 def run_review(review, draft, sources, title='', *, selections, context_radius=120,
-               allow_network=False, consent_revision=None, provenance_root=None):
+               allow_network=False, consent_revision=None, provenance_root=None, permit=None, dispatch_guard=None):
     """Rebuild request at execution, match consent, POST at most ONCE.
 
     Rebuild again before accepting a result, so in-flight source/model changes
@@ -59,10 +63,12 @@ def run_review(review, draft, sources, title='', *, selections, context_radius=1
             raw=json.dumps(dict(status='completed',output=[dict(type='message',role='assistant',status='completed',
                                 content=[dict(type='output_text',text=json.dumps(data))])])).encode()
         else:
+            if not legacy_openai_enabled():
+                raise OpenAIReviewError('무료 운영 모드에서 OpenAI 호출이 차단됩니다.')
             key=os.environ.get('OPENAI_API_KEY','').strip()
             if not key or '\r' in key or '\n' in key:
                 raise OpenAIReviewError('환경변수 OPENAI_API_KEY를 안전하게 설정하세요.')
-            raw=post_response(prepared['body'],key)
+            raw=metered_post('review',prepared['body'],key,post_response,permit, dispatch_guard=dispatch_guard)
         result=parse_response(raw,prepared)
         current=prepare_review(review,draft,sources,title,selections=selections,
                                context_radius=context_radius,provenance_root=provenance_root)
@@ -75,6 +81,8 @@ def run_review(review, draft, sources, title='', *, selections, context_radius=1
         if isinstance(failure.reason,TimeoutError):
             raise OpenAIReviewError('AI 의미 대조 시간이 초과됐습니다. 자동 재시도하지 않습니다.') from None
         raise OpenAIReviewError('AI 의미 대조 연결에 실패했습니다. 자동 재시도하지 않습니다.') from None
+    except BudgetError as failure:
+        raise OpenAIReviewError(str(failure)) from None
     except SemanticReviewError:
         raise
     except Exception:

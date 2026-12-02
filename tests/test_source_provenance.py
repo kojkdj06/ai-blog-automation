@@ -6,7 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from manual_sources import make_source
+from html_extraction import EXTRACTION_VERSION, LEGACY_EXTRACTION_VERSION
+from manual_sources import make_source, text_hash
 from source_provenance import save_provenance, lookup_provenance, ProvenanceError
 from web_import import collect_preview, confirmed_source
 from test_web_import import FakeFetcher, URL
@@ -27,12 +28,31 @@ class ProvenanceTests(unittest.TestCase):
         row=json.loads(json.dumps(self.row))
         result=lookup_provenance(Path(str(self.root)),row)
         self.assertEqual(result['status'],'unchanged')
+        self.assertEqual(result['metadata']['extraction_version'], EXTRACTION_VERSION)
         self.assertEqual(result['metadata']['raw_sha256'],self.preview.raw_sha256)
         self.assertEqual(result['metadata']['extracted_text_sha256'],self.preview.text_sha256)
         self.assertEqual(result['metadata']['registered_text_sha256'],row['sha256'])
         self.assertFalse(Path(result['metadata']['raw_path']).is_absolute())
         changed=make_source(row['title'],row['publisher'],url=row['url'],text='가상 수정된 자료',previous=row)
         self.assertEqual(lookup_provenance(self.root,changed)['status'],'modified_since_registration')
+
+    def test_legacy_provenance_replays_original_extraction_without_changing_sidecar(self):
+        raw = b'<html><body><div>Site information</div><main><p>Dataset details.</p></main></body></html>'
+        with patch('web_import.get_document_fetcher',
+                   return_value=FakeFetcher(self.root/'data/private/documents', raw)):
+            preview = collect_preview(URL, self.root, enabled=True)
+        legacy_text = 'Site information\n\nDataset details.'
+        self.assertNotEqual(preview.text_sha256, text_hash(legacy_text))
+        legacy = replace(preview, text=legacy_text, text_sha256=text_hash(legacy_text),
+                         extraction_version=LEGACY_EXTRACTION_VERSION)
+        row = confirmed_source(legacy, URL, 'Dataset', 'Test agency', legacy.text, True)
+        save_provenance(self.root, legacy, row)
+        sidecar = self.meta.with_name(row['source_id'] + '.json')
+        before = sidecar.read_bytes()
+        result = lookup_provenance(self.root, row)
+        self.assertEqual(result['status'], 'unchanged')
+        self.assertEqual(result['metadata']['extraction_version'], LEGACY_EXTRACTION_VERSION)
+        self.assertEqual(sidecar.read_bytes(), before)
     def test_missing_and_altered_original_are_errors(self):
         save_provenance(self.root,self.preview,self.row)
         path=Path(self.preview.storage_path)
@@ -81,6 +101,8 @@ class ProvenanceUITests(unittest.TestCase):
         with patch('source_provenance.os.link',side_effect=OSError('FAKE-PRIVATE')):
             self.click('확인한 웹 본문 등록')
         self.assert_editor()
+        self.assertTrue(any('저장 위치와 쓰기 권한' in warning.value for warning in self.app.warning))
+        self.assertNotIn('FAKE-PRIVATE', str([warning.value for warning in self.app.warning]))
         self.assertFalse(self.app.session_state['manual_sources'] if 'manual_sources' in self.app.session_state else [])
         self.assertFalse(any('등록했습니다' in m.value for m in self.app.info))
         self.assertFalse(list((self.root/'data/private/source_provenance').glob('*.json')))

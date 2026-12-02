@@ -11,8 +11,17 @@ def _source_text():
     return (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')
 
 
-def app_source(root):
-    return _source_text().replace('Path(__file__).resolve().parent', 'Path(' + repr(str(root)) + ')')
+def app_source(root, *, routed=False):
+    source = _source_text().replace('Path(__file__).resolve().parent', 'Path(' + repr(str(root)) + ')')
+    if routed:
+        return source
+    # Component regressions render the unchanged production panels together.
+    # Navigation and widget lifetimes are exercised by routed AppTests.
+    entry = 'visible = navigation()'
+    if source.count(entry) != 1:
+        raise AssertionError('Cannot mount panels for component regression tests')
+    return source.replace(entry, "visible = lambda page: page != 'settings'")
+
 
 
 def prepared_app(source, **initial_inputs):

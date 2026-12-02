@@ -97,8 +97,9 @@ class GenerationUITests(unittest.TestCase):
     def test_text_limits_are_inclusive_for_both_generation_paths(self):
         for registered in (False, True):
             with self.subTest(registered=registered):
+                self.app = AppTest.from_string(app_source(self.root)).run()
+                self.app.text_input(key='topic').set_value('가'*500).run()
                 self.app.session_state['manual_sources'] = ([make_source('가상 자료','가상 기관',text='가상 원문')] if registered else [])
-                self.app.text_input(key='topic').set_value('가'*500)
                 self.app.text_area(key='references').set_value('나'*10000).run()
                 self.click('예시 원고 생성')
                 self.assertFalse(self.app.error)
@@ -113,10 +114,11 @@ class GenerationUITests(unittest.TestCase):
         for registered in (False, True):
             for topic, notes in (('가'*501, '메모'), ('주제', '나'*10001)):
                 with self.subTest(registered=registered, topic_length=len(topic), notes_length=len(notes)):
+                    self.app = AppTest.from_string(app_source(self.root)).run()
+                    self.app.text_input(key='topic').set_value(topic).run()
                     self.app.session_state['manual_sources'] = ([make_source('가상 자료','가상 기관',text='가상 원문')] if registered else [])
                     self.app.session_state['draft'] = draft
                     self.app.session_state['draft_revision_history'] = [deepcopy(entry)]
-                    self.app.text_input(key='topic').set_value(topic)
                     self.app.text_area(key='references').set_value(notes).run()
                     # Input edits still invalidate old approval. A failed generate
                     # must not additionally clear a current user approval.

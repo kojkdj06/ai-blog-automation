@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from research import search_mock, SCENARIOS
 from validator import validate, needs_revalidation
 
@@ -52,7 +53,7 @@ class AppTests(unittest.TestCase):
             legacy={'블로그 주제':'가상 청년 지원','참고자료':'참고','저장한 날짜와 시간':'2025-01-01'}
             target=root/'data'/'old.json'
             target.write_text(json.dumps(legacy,ensure_ascii=False),encoding='utf-8')
-            source=Path('app.py').read_text(encoding='utf-8').replace('Path(__file__).resolve().parent','Path('+repr(folder)+')')
+            source=app_source(folder)
             app=AppTest.from_string(source).run()
             def click(label):
                 next(b for b in app.button if b.label==label).click().run()

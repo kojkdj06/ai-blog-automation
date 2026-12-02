@@ -120,3 +120,109 @@ def classify_candidate(claim, excerpt, claim_title='', source_title=''):
     if old['allowed']:
         return result('related', old['reason'])
     return result('review_only', old['reason'] + ' 원문 맥락을 직접 확인하세요.')
+
+
+# These are references to a named programme, not new literal programme names.
+PROGRAM_REFERENCE = re.compile(r'(?<![가-힣])(?:동일한?|같은|해당|본)\s*사업(?![가-힣]|\s*(?:명|안내))')
+BENEFICIARY = re.compile(r'수혜|지원\s*받|지급\s*받')
+EXCLUSION = re.compile(r'제외|불가|제한')
+EXCEPTION = re.compile(r'다만|예외|제외\s*(?:하지 않|아님)|신청\s*(?:할 수 있|가능)')
+
+
+# Full, affirmative exclusion statements only. Exceptions, different years and
+# other eligibility clauses require their original wording to be reviewed.
+SAME_YEAR_EXCLUSION = re.compile(
+    r'(?:같은 해|(?:같은|동일)\s*연도)\s+(?:같은|동일한?)\s*사업\s+'
+    r'(?:수혜자|지원을 받은 사람)(?:는|은)\s+'
+    r'신청\s*대상에서 제외(?:됩니다|합니다)?[.。]?'
+)
+
+
+def same_year_exclusion(text):
+    return bool(SAME_YEAR_EXCLUSION.fullmatch(' '.join(text.split())))
+
+
+def programme_context(title, document, *, allow_exclusion_variants=False):
+    """Collect explicit document-level signals once. Ambiguity blocks quick linking."""
+    title_names = names(title)
+    cleaned = PROGRAM_REFERENCE.sub(' ', document)
+    target_lines = [line for line in document.splitlines() if 'target' in categories(line)
+                    and not re.search(r'수혜|제외|신청\s*불가', line)]
+    target = '\n'.join(target_lines)
+    unclear_exclusion = any(
+        PROGRAM_REFERENCE.search(line) and BENEFICIARY.search(line)
+        and (not EXCLUSION.search(line) or EXCEPTION.search(line))
+        for line in document.splitlines()
+    )
+    residency_gap = r'(?:에)?\s*' if allow_exclusion_variants else r'\s*'
+    age_gap = r'\s*(?:만\s*)?' if allow_exclusion_variants else r'\s*'
+    relevant_exception = False
+    if allow_exclusion_variants:
+        relevant_exception = any(
+            re.search(r'^(?:단,|단\s|다만|예외)|[.!。]\s*(?:단,|단\s|다만|예외)', line.strip())
+            for line in document.splitlines()
+        )
+    return dict(
+        title_names=title_names,
+        body_names=set(names(cleaned)),
+        unclear_exclusion=unclear_exclusion,
+        explicit_exception=relevant_exception,
+        years=set(re.findall(r'(?<!\d)(?:19|20|21)\d{2}(?!\d)', title))
+              | {year for line in document.splitlines() if 'application_period' in categories(line) or re.search(r'사업\s*(?:연도|년도)|당해\s*연도', line)
+                 for year in re.findall(r'(?<!\d)((?:19|20|21)\d{2})\s*년', line)},
+        organizers=set(re.findall(r'(?m)^\s*(?:[-•]\s*)?(?:주관\s*기관|주관|주최|운영\s*기관|사업\s*주체)(?:\s*[:：]\s*|은\s+|는\s+)([^\n.;]+)', document)),
+        group=set(re.findall(r'청년|중장년|노인|아동|청소년|대학생|소상공인|장애인|농업인|구직자|근로자', target)),
+        residency=set(re.findall(r'([가-힣]+(?:특별시|광역시|시|군|구|도))' + residency_gap + '거주', target)),
+        ages=set(re.findall(r'(\d+)\s*(?:세\s*)?(?:[~∼–-]|부터)' + age_gap + r'(\d+)\s*세', target)),
+        employment=set(re.findall(r'미취업|재직|(?<!미)취업(?=\s*(?:청년|근로자))', target)),
+    )
+
+
+def classify_contextual_candidate(claim, excerpt, claim_title, source_title, left, right, *, allow_exclusion_variants=False):
+    """Resolve only a same-programme exclusion reference with corroborating titles."""
+    original = classify_candidate(claim, excerpt, claim_title, source_title)
+    surface_match = ' '.join(claim.split()) == ' '.join(excerpt.split())
+    variant = (allow_exclusion_variants and not surface_match
+               and ' '.join(claim_title.split()) == ' '.join(source_title.split())
+               and same_year_exclusion(claim) and same_year_exclusion(excerpt))
+    can_resolve_reference = (
+        original['status'] == 'review_only'
+        and len(left['title_names']) == 1 and left['title_names'] == right['title_names']
+        and (variant or (surface_match and all(
+            PROGRAM_REFERENCE.search(text) and BENEFICIARY.search(text) and EXCLUSION.search(text)
+            for text in (claim, excerpt))))
+    )
+    if original['status'] != 'related' and not can_resolve_reference:
+        return original
+
+    def hold(reason):
+        return {**original, 'status': 'review_only', 'reason': reason}
+
+    for field, label in [('years', '사업 연도'), ('organizers', '사업 주체'),
+                         ('residency', '거주 대상'), ('ages', '대상 연령'), ('group', '지원 대상'),
+                         ('employment', '취업 상태')]:
+        a, b = left[field], right[field]
+        if len(a) > 1 or len(b) > 1 or (a and b and a != b):
+            return hold(f'{label}가 다르거나 여러 표기가 있어 원문 확인이 필요합니다.')
+    if left['years'] != right['years']:
+        return hold('한쪽 문서에서만 사업 연도를 확인했습니다. 같은 연도인지 확인하세요.')
+    for page in (left, right):
+        known = set(page['title_names']) | page['body_names']
+        if len(known) > 1:
+            return hold('문서에 여러 사업명 또는 상충하는 명칭이 있어 원문 확인이 필요합니다.')
+    if original['status'] == 'related':
+        return original
+    if variant and any(left[field] != right[field]
+                       for field in ('organizers', 'residency', 'ages', 'group', 'employment')):
+        return hold('한쪽 문서의 사업 주체나 지원 대상 조건을 대조할 수 없습니다.')
+    if (left['unclear_exclusion'] or right['unclear_exclusion']
+            or (variant and (left['explicit_exception'] or right['explicit_exception']))):
+        return hold('수혜 제외·예외 문맥이 불명확하거나 충돌합니다. 원문을 직접 확인하세요.')
+    if not left['years']:
+        return hold('제외 조건이 참조하는 사업의 명시적인 공통 연도를 확인하세요.')
+
+    resolved = classify_candidate(PROGRAM_REFERENCE.sub(' ', claim), PROGRAM_REFERENCE.sub(' ', excerpt),
+                                  claim_title, source_title)
+    if resolved['status'] == 'related':
+        return {**resolved, 'reason': '양쪽 제목의 단일 사업명과 제외 문맥이 일치합니다. 조건·사실은 원문을 직접 확인하세요.'}
+    return original

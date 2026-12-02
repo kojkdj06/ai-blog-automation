@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock,patch
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from document_fetcher import FetchedDocument,MockDocumentFetcher
 from document_state import (search_results,new_book,source_key,attempt_mock,record_document,validate_book,
                             evidence_status,evidence_revision,state_label,document_availability,for_work)
@@ -128,14 +129,14 @@ class DocumentStateAppTests(unittest.TestCase):
     def setUp(self):
         self.original={p:p.read_bytes() for p in Path('data').rglob('*') if p.is_file()}
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
-        self.code=Path('app.py').read_text(encoding='utf-8').replace('Path(__file__).resolve().parent','Path('+repr(self.tmp.name)+')')
+        self.code=app_source(self.tmp.name)
         self.app=AppTest.from_string(self.code).run();self.assertFalse(self.app.exception)
     def tearDown(self):
         self.assertEqual(self.original,{p:p.read_bytes() for p in Path('data').rglob('*') if p.is_file()})
     def click(self,label):
         next(b for b in self.app.button if b.label==label).click().run();self.assertFalse(self.app.exception)
     def prepare(self):
-        self.app.text_input(key='topic').set_value('topic')
+        self.app.text_input(key='topic').set_value('topic').run()
         self.app.text_area(key='references').set_value('refs').run()
         self.click('Mock 검색 실행');self.click('예시 원고 생성');self.click('원고 재검증')
     def collect(self,source_id):
@@ -207,7 +208,9 @@ class DocumentStateAppTests(unittest.TestCase):
             with self.subTest(metadata=metadata):
                 result=SearchResult('real','Real title','tavily',url='https://example.org/',metadata=metadata)
                 fake=Mock();fake.search.return_value=[result]
-                with patch('research.get_search_provider',return_value=fake):self.click('Tavily 검색 실행')
+                with patch('research.get_search_provider',return_value=fake):
+                    self.click('Tavily 검색 1회 승인')
+                    self.click('Tavily 검색 실행')
                 self.assertFalse(any('검색 자료가 없습니다' in item.value for item in self.app.info))
                 self.click('실제 수집 비활성 사유 기록')
                 entry=next(iter(self.app.session_state['document_states']['results'].values()))

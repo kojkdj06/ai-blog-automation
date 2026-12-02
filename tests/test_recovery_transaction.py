@@ -117,6 +117,7 @@ class TransactionUITests(unittest.TestCase):
         self.assertEqual(len(self.app.checkbox), 0)
         self.assertEqual(len(self.app.button), 0)
         self.assertTrue(any('차단' in error.value for error in self.app.error))
+        self.assertTrue(any('마지막 저장 이후 입력의 복구 여부' in error.value for error in self.app.error))
         self.assertEqual(self.original_path.read_bytes(), self.original_bytes)
         self.assertEqual(self.manual.read_bytes(), self.manual_bytes)
 

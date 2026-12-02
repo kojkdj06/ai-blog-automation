@@ -128,6 +128,23 @@ class TriageAppTests(unittest.TestCase):
         self.assertIsNone(self.app.session_state['checked'])
         self.assertFalse(self.app.session_state['publication_ready'])
 
+    def test_comparison_retains_original_metadata_and_prioritizes_missing_claims(self):
+        from manual_sources import make_source
+
+        claim = '모집 인원은 50명입니다.'
+        missing = '완전히 별개의 가상 명칭입니다.'
+        self.app = prepared_app(self.code, draft=claim + '\n' + missing + '\n' + claim, draft_title='푸른꿈사업')
+        source = make_source('푸른꿈사업', '가상 기관', url='https://example.invalid/source',
+                             published_at='2026-11-20', text=claim)
+        self.app.session_state['manual_sources'] = [source]
+        self.click('근거 후보 탐색')
+        markdown = [m.value for m in self.app.markdown]
+        labels = [v for v in markdown if v in ('**2. 선택 가능한 근거 부족**', '**1. 근거 미선택**', '**3. 근거 미선택**')]
+        self.assertEqual(labels, ['**2. 선택 가능한 근거 부족**', '**1. 근거 미선택**', '**3. 근거 미선택**'])
+        self.assertTrue(any('**50명**' in v for v in markdown))
+        self.assertTrue(any(c.value == '발행일: 2026-11-20' for c in self.app.caption))
+        self.assertEqual(sum(e.label == '등록 원문 전체 보기' for e in self.app.expander), 1)
+
     def test_save_reload_preserves_review_without_promoting_it(self):
         before = copy.deepcopy(self.app.session_state['evidence_candidates'])
         self.click('새 작업 저장')

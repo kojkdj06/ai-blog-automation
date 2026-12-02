@@ -4,11 +4,16 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 import io
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event
 import traceback
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
+from uuid import uuid4
+
+from blogger_attempt_store import BloggerAttemptStore
 
 from blogger_draft import (prepare_draft, approve_draft, BloggerDraftClient,
                            BloggerDraftError, BloggerApprovalError, BloggerDuplicateError,
@@ -57,7 +62,25 @@ def send(client, draft, **kwargs):
     return client.create_draft(draft, **values)
 
 
+def install_test_attempt_stores(test):
+    """Default clients in existing Fake tests use private, isolated SQLite files."""
+    temporary = TemporaryDirectory()
+    test.addCleanup(temporary.cleanup)
+
+    def new_store():
+        store = BloggerAttemptStore(Path(temporary.name) / str(uuid4()) / 'attempts.sqlite3')
+        store.initialize()
+        return store
+
+    factory = patch('blogger_draft.BloggerAttemptStore', side_effect=new_store)
+    factory.start()
+    test.addCleanup(factory.stop)
+
+
 class DraftContractTests(unittest.TestCase):
+    def setUp(self):
+        install_test_attempt_stores(self)
+
     def test_projection_determinism_hashes_and_input_immutability(self):
         links = [dict(title='가상 출처', url='https://example.invalid/a')]
         original = deepcopy(links)
@@ -133,6 +156,9 @@ class DraftContractTests(unittest.TestCase):
 
 
 class DraftClientTests(unittest.TestCase):
+    def setUp(self):
+        install_test_attempt_stores(self)
+
     def test_defaults_missing_approval_and_ai_like_flags_never_send(self):
         draft = prepared()
         fake = FakeTransport()
@@ -294,6 +320,9 @@ class DraftClientTests(unittest.TestCase):
 
 
 class DraftTransportTests(unittest.TestCase):
+    def setUp(self):
+        install_test_attempt_stores(self)
+
     def test_fixed_host_draft_only_post_bounded_read_and_no_redirect(self):
         opener = MagicMock()
         stream = opener.open.return_value.__enter__.return_value

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from research import search_mock
 from storage import atomic_write, validate_work
 
@@ -14,7 +15,7 @@ class StableTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)
-        self.source=Path('app.py').read_text(encoding='utf-8').replace('Path(__file__).resolve().parent','Path('+repr(str(self.root))+')')
+        self.source=app_source(str(self.root))
         self.app=AppTest.from_string(self.source).run()
     def tearDown(self):
         self.assertEqual(self.original,{p:p.read_bytes() for p in Path('data').glob('*.json')})
@@ -22,7 +23,7 @@ class StableTests(unittest.TestCase):
         next(b for b in self.app.button if b.label==label).click().run()
         self.assertFalse(self.app.exception)
     def save(self):
-        self.app.text_input(key='topic').set_value('주제')
+        self.app.text_input(key='topic').set_value('주제').run()
         self.app.text_area(key='references').set_value('자료').run()
         self.click('예시 원고 생성'); self.click('새 작업 저장')
         return self.root/'data'/self.app.selectbox(key='selected_file').value
@@ -52,7 +53,7 @@ class StableTests(unittest.TestCase):
         self.assertNotEqual(one,two)
     def test_changed_inputs_save_and_external_change_blocked(self):
         path=self.save()
-        self.app.text_input(key='topic').set_value('다른 주제').run(); self.click('기존 작업 변경사항 저장')
+        self.app.text_input(key='topic').set_value('다른 주제').run(); self.click('동일 작업의 주제 수정'); self.click('기존 작업 변경사항 저장')
         self.assertFalse(self.app.error)
         self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['블로그 주제'], '다른 주제')
         self.click('불러오기')
@@ -90,7 +91,7 @@ class StableTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate_work(bad)
     def test_atomic_new_failure_cleanup_and_no_overwrite(self):
         self.root.joinpath('data').mkdir()
-        self.app.text_input(key='topic').set_value('주제').run()
+        self.app.text_input(key='topic').set_value('주제').run().run()
         # Autosave is independent: failed manual creation must preserve the
         # complete pre-existing file set, including recovery JSON/lock files.
         before_files = {p.relative_to(self.root): p.read_bytes()

@@ -117,7 +117,7 @@ class RevisionAppTests(unittest.TestCase):
         row = book['sentences'][index]
         key = 'sentence_revision_' + self.app.session_state['candidate_widget_epoch'] + '_' + row['sentence_id']
         self.app.text_area(key=key).set_value(replacement)
-        [b for b in self.app.button if b.label == '문장 수정 반영'][index].click().run()
+        self.app.button(key='FormSubmitter:' + key + '_form-문장 수정 반영').click().run()
         self.assertFalse(self.app.exception)
 
     def history(self):

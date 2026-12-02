@@ -1,5 +1,7 @@
 """Editable work content must not participate in save-target identity."""
 import json
+import multiprocessing
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,7 +10,70 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, saved_work_fixture
 from document_state import evidence_revision
-from storage import digest
+from storage import atomic_write, digest, read_work_snapshot, replace_work, _work_write_lock
+
+
+def competing_save(path, body, ready, outcomes):
+    data, expected = read_work_snapshot(path)
+    data['원고'] = body
+    ready.wait(10)
+    try:
+        replace_work(path, data, expected)
+    except ValueError as error:
+        outcomes.put(('conflict', body, data['원고'], str(error)))
+    else:
+        outcomes.put(('saved', body, data['원고'], ''))
+
+
+def hold_save_lock(path, ready):
+    with _work_write_lock(path):
+        ready.wait(10)
+        multiprocessing.Event().wait(30)
+
+
+class ConcurrentSaveTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / 'work.json'
+        self.original = {'블로그 주제': '가상 주제', '원고': '원본', '참고자료': '보존 자료',
+                         '저장한 날짜와 시간': '2026-11-23'}
+        atomic_write(self.path, self.original)
+        self.ctx = multiprocessing.get_context('spawn')
+
+    def close_process(self, worker):
+        if worker.is_alive():
+            worker.terminate()
+        worker.join(10)
+
+    def test_two_processes_accept_only_one_save_of_shared_snapshot(self):
+        gate, outcomes = self.ctx.Barrier(2), self.ctx.Queue()
+        self.addCleanup(outcomes.close)
+        for body in ('편집 A', '편집 B'):
+            worker = self.ctx.Process(target=competing_save, args=(self.path, body, gate, outcomes))
+            worker.start()
+            self.addCleanup(self.close_process, worker)
+        results = {entry[0]: entry[1:] for entry in (outcomes.get(timeout=15), outcomes.get(timeout=15))}
+        self.assertEqual(set(results), {'saved', 'conflict'})
+        accepted, _, _ = results['saved']
+        rejected, retained, message = results['conflict']
+        self.assertEqual(rejected, retained)
+        self.assertIn('외부 파일 변경 감지', message)
+        self.assertEqual(read_work_snapshot(self.path)[0], dict(self.original, 원고=accepted))
+
+    def test_os_releases_save_lock_after_process_termination(self):
+        ready = self.ctx.Barrier(2)
+        worker = self.ctx.Process(target=hold_save_lock, args=(self.path, ready))
+        worker.start()
+        self.addCleanup(self.close_process, worker)
+        expected = digest(self.path)
+        ready.wait(10)
+        worker.terminate()
+        worker.join(10)
+        self.assertIsNotNone(worker.exitcode)
+        self.assertEqual(digest(self.path), expected)
+        saved = dict(self.original, 원고='다시 저장')
+        replace_work(self.path, saved, expected)
+        self.assertEqual(read_work_snapshot(self.path)[0], saved)
 
 
 class SavePolicyTests(unittest.TestCase):
@@ -37,6 +102,8 @@ class SavePolicyTests(unittest.TestCase):
     def edit(self, key, value):
         widgets = self.app.text_input if key == 'topic' else self.app.text_area
         widgets(key=key).set_value(value).run()
+        if key == 'topic':
+            self.click('동일 작업의 주제 수정')
 
     def save(self):
         self.click('기존 작업 변경사항 저장')
@@ -98,6 +165,17 @@ class SavePolicyTests(unittest.TestCase):
         self.assertIn('저장 대상 불일치', self.app.error[0].value)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_two_sessions_preserve_the_unsaved_draft_on_conflict(self):
+        other = AppTest.from_string(app_source(self.root)).run()
+        next(b for b in other.button if b.label == '불러오기').click().run()
+        other.text_area(key='draft').set_value('두 번째 탭의 편집').run()
+        self.edit('draft', '첫 번째 탭의 편집')
+        self.save()
+        next(b for b in other.button if b.label == '기존 작업 변경사항 저장').click().run()
+        self.assertIn('외부 파일 변경 감지', other.error[0].value)
+        self.assertEqual(other.text_area(key='draft').value, '두 번째 탭의 편집')
+        self.assertEqual(self.read()['원고'], '첫 번째 탭의 편집')
+
     def test_external_change_blocked_without_updating_baseline(self):
         binding = self.app.session_state['editing_work']
         self.path.write_bytes(self.path.read_bytes() + b' ')
@@ -117,6 +195,9 @@ class SavePolicyTests(unittest.TestCase):
                 self.assertFalse(self.app.session_state['approval'])
                 self.assertEqual(self.app.session_state['approved_version'], '')
                 self.assertIsNone(self.app.session_state['checked'])
+                if key == 'topic':
+                    self.assertTrue(any('이전 원고' in w.value for w in self.app.warning))
+                    self.click('현재 주제에 맞게 이전 원고를 확인했음')
                 self.assertTrue(any('재검증 필요' in w.value for w in self.app.warning))
                 self.save()
                 meta = self.read()['v0.2']
@@ -139,6 +220,50 @@ class SavePolicyTests(unittest.TestCase):
         self.assertEqual(self.app.session_state['editing_work'], binding)
         self.assertFalse(list(self.path.parent.glob('*.tmp')))
         self.save()
+
+    def test_confirmation_does_not_bind_the_contents_written_by_another_save(self):
+        binding = self.app.session_state['editing_work']
+        self.edit('draft', '내 편집')
+        original_replace = os.replace
+
+        def replace_then_external_edit(source, target):
+            original_replace(source, target)
+            external = self.read()
+            external['원고'] = '다른 편집'
+            self.path.write_text(json.dumps(external, ensure_ascii=False), encoding='utf-8')
+
+        with patch('storage.os.replace', side_effect=replace_then_external_edit):
+            self.click('기존 작업 변경사항 저장')
+        self.assertTrue(any('저장 결과 확인 불가' in item.value for item in self.app.warning))
+        self.assertFalse(any('저장되었습니다' in item.value for item in self.app.success))
+        self.assertEqual(self.app.session_state['editing_work'], binding)
+        self.assertEqual(self.app.text_area(key='draft').value, '내 편집')
+        self.assertEqual(self.read()['원고'], '다른 편집')
+
+    def test_post_replace_confirmation_error_keeps_old_binding_and_reports_uncertainty(self):
+        binding = self.app.session_state['editing_work']
+        self.edit('draft', '가상 변경 원고')
+        with patch('storage.digest', side_effect=[digest(self.path), PermissionError('FAKE-PRIVATE')]):
+            self.click('기존 작업 변경사항 저장')
+        self.assertTrue(any('저장 결과 확인 불가' in warning.value for warning in self.app.warning))
+        self.assertNotIn('FAKE-PRIVATE', str([warning.value for warning in self.app.warning]))
+        self.assertFalse(any('저장되었습니다' in item.value for item in self.app.success))
+        self.assertEqual(self.read()['원고'], '가상 변경 원고')
+        self.assertEqual(self.app.session_state['editing_work'], binding)
+        self.assertEqual(self.app.text_area(key='draft').value, '가상 변경 원고')
+
+    def test_new_save_confirmation_error_does_not_switch_active_work(self):
+        old_bytes = self.path.read_bytes()
+        old_id = self.app.session_state['active_work_id']
+        old_binding = self.app.session_state['editing_work']
+        with patch('storage.digest', side_effect=PermissionError('FAKE-PRIVATE')):
+            self.click('새 작업 저장')
+        self.assertTrue(any('저장 결과 확인 불가' in warning.value for warning in self.app.warning))
+        self.assertFalse(any('저장되었습니다' in item.value for item in self.app.success))
+        self.assertEqual(self.path.read_bytes(), old_bytes)
+        self.assertEqual(len(list(self.path.parent.glob('*.json'))), 2)
+        self.assertEqual(self.app.session_state['active_work_id'], old_id)
+        self.assertEqual(self.app.session_state['editing_work'], old_binding)
 
     def test_legacy_file_without_work_id_remains_editable(self):
         self.path = self.root / 'data' / 'legacy.json'

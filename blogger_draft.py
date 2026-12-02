@@ -12,6 +12,7 @@ from threading import Lock
 from urllib.error import URLError
 from urllib.parse import urlsplit
 
+from blogger_attempt_store import AttemptExists, AttemptStoreError, BloggerAttemptStore
 from blogger_transport import (DraftTransport, GoogleDraftTransport, HTTPResponse,
                                MAX_RESPONSE_BYTES, draft_endpoint)
 
@@ -32,6 +33,10 @@ class BloggerApprovalError(BloggerDraftError):
 
 
 class BloggerDuplicateError(BloggerDraftError):
+    pass
+
+
+class BloggerLedgerError(BloggerDraftError):
     pass
 
 
@@ -213,20 +218,21 @@ def _receipt(response, draft):
 
 
 class BloggerDraftClient:
-    """One in-memory attempt per request hash, including failure/interruption.
-
-    Keep this instance across UI reruns. No cross-process/session exactly-once
-    guarantee; no reset/retry method. A new instance requires caller reconciliation.
-    """
-    def __init__(self, transport: DraftTransport | None = None):
+    """Preserve the session guards and claim the shared ledger before each POST."""
+    def __init__(self, transport: DraftTransport | None = None, *, attempt_store=None):
         self._transport = GoogleDraftTransport() if transport is None else transport
+        self._store = BloggerAttemptStore() if attempt_store is None else attempt_store
         self._attempts = {}
         self._lock = Lock()
 
     def attempt_state(self, draft):
         current = _checked(draft)
+        try:
+            status = self._store.status(current.request_sha256, current.blog_id)
+        except AttemptStoreError as error:
+            raise BloggerLedgerError(str(error)) from None
         with self._lock:
-            return self._attempts.get(current.request_sha256, 'not_attempted')
+            return self._attempts.get(current.request_sha256, status)
 
     def create_draft(self, draft, *, approval=None, allow_network=False, access_token=None):
         current = _checked(draft)
@@ -243,23 +249,34 @@ class BloggerDraftClient:
                 raise BloggerDuplicateError('이미 시도한 초안입니다. Blogger에서 결과를 확인하세요. 자동 재전송하지 않습니다.')
             if len(self._attempts) >= MAX_ATTEMPTS:
                 raise BloggerDraftError('세션 전송 시도 한도에 도달했습니다. 기존 결과를 확인하세요.')
-            # Record before any external call; BaseException leaves this guard intact.
+            try:
+                attempt_id = self._store.claim(key, current.blog_id)
+            except AttemptExists:
+                raise BloggerDuplicateError('이미 원장에 기록된 요청입니다. Blogger에서 결과를 확인하세요.') from None
+            except AttemptStoreError as error:
+                raise BloggerLedgerError(str(error)) from None
             self._attempts[key] = 'in_flight'
         try:
             result = self._send(current, access_token)
         except BloggerUncertainError:
-            self._finish(key, 'uncertain')
+            self._finish(current, attempt_id, 'uncertain')
             raise
         except BloggerDraftError:
-            self._finish(key, 'rejected')
+            self._finish(current, attempt_id, 'rejected')
             raise
-        # Execution-control exceptions are intentionally not swallowed.
-        self._finish(key, 'succeeded')
+        # Execution-control exceptions leave the committed in_flight row intact.
+        self._finish(current, attempt_id, 'succeeded')
         return result
 
-    def _finish(self, key, state):
+    def _finish(self, draft, attempt_id, state):
+        try:
+            self._store.finish(draft.request_sha256, draft.blog_id, attempt_id, state)
+        except AttemptStoreError:
+            with self._lock:
+                self._attempts[draft.request_sha256] = 'uncertain'
+            raise BloggerUncertainError('전송 결과를 원장에 기록하지 못했습니다. Blogger에서 먼저 확인하세요.') from None
         with self._lock:
-            self._attempts[key] = state
+            self._attempts[draft.request_sha256] = state
 
     def _send(self, draft, token):
         try:

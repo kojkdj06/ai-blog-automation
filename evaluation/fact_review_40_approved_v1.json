@@ -1,0 +1,562 @@
+[
+  {
+    "id": "synthetic-01",
+    "source": "지원 금액은 100만원입니다.",
+    "claim": "지원 금액은 100만원입니다.",
+    "gold": "supported",
+    "rationale": "지원 금액이 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 16,
+      "text": "지원 금액은 100만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-02",
+    "source": "접수 마감일은 6월 12일입니다.",
+    "claim": "접수 마감일은 6월 12일입니다.",
+    "gold": "supported",
+    "rationale": "접수 마감일이 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 18,
+      "text": "접수 마감일은 6월 12일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-03",
+    "source": "지원 금액은 100만원입니다.",
+    "claim": "지원 금액은 80만원입니다.",
+    "gold": "contradicted",
+    "rationale": "명시된 지원 금액이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 16,
+      "text": "지원 금액은 100만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-04",
+    "source": "접수 마감일은 6월 12일입니다.",
+    "claim": "접수 마감일은 6월 15일입니다.",
+    "gold": "contradicted",
+    "rationale": "명시된 접수 마감일이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 18,
+      "text": "접수 마감일은 6월 12일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-05",
+    "source": "지원 금액은 별도 안내로 공지합니다.",
+    "claim": "지원 금액은 100만원입니다.",
+    "gold": "insufficient",
+    "rationale": "제공 자료에는 구체적인 금액이 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 20,
+      "text": "지원 금액은 별도 안내로 공지합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-06",
+    "source": "교육 신청은 온라인에서 받습니다.",
+    "claim": "교육 신청은 온라인에서 받으며 참가비는 무료입니다.",
+    "gold": "insufficient",
+    "rationale": "신청 경로는 확인되지만 참가비는 알 수 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 18,
+      "text": "교육 신청은 온라인에서 받습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-07",
+    "source": "지원 금액은 최대 100만원입니다.",
+    "claim": "지원 금액은 100만원입니다.",
+    "gold": "distorted",
+    "rationale": "원문에서 지원액의 상한을 뜻하는 최대 조건이 주장에 빠졌다.",
+    "evidence": {
+      "start": 0,
+      "end": 19,
+      "text": "지원 금액은 최대 100만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-08",
+    "source": "교육 참가비는 재학생에 한해 무료입니다.",
+    "claim": "교육 참가비는 누구에게나 무료입니다.",
+    "gold": "distorted",
+    "rationale": "적용 대상 제한을 전체 참가자로 바꿨다.",
+    "evidence": {
+      "start": 0,
+      "end": 22,
+      "text": "교육 참가비는 재학생에 한해 무료입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-09",
+    "source": "도시농업 실습은 만 19세 이상 주민을 대상으로 합니다.",
+    "claim": "도시농업 실습은 만 19세 이상 주민을 대상으로 합니다.",
+    "gold": "supported",
+    "rationale": "대상과 연령 하한이 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 31,
+      "text": "도시농업 실습은 만 19세 이상 주민을 대상으로 합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-10",
+    "source": "재활용 수거함 교체 사업의 접수 개시일은 4월 2일입니다.",
+    "claim": "재활용 수거함 교체 사업의 접수 개시일은 4월 6일입니다.",
+    "gold": "contradicted",
+    "rationale": "동일 사업의 개시일이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 32,
+      "text": "재활용 수거함 교체 사업의 접수 개시일은 4월 2일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-11",
+    "source": "참가자 100명 중 40명이 안전 교육을 이수했습니다.",
+    "claim": "참가자 100명 중 45명이 안전 교육을 이수했습니다.",
+    "gold": "contradicted",
+    "rationale": "같은 분모와 집계 범위에서 이수자 수가 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 30,
+      "text": "참가자 100명 중 40명이 안전 교육을 이수했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-12",
+    "source": "상반기 이동도서관은 18회 운영했습니다.",
+    "claim": "상반기 이동도서관은 16회 운영했습니다.",
+    "gold": "contradicted",
+    "rationale": "같은 기간의 운영 횟수가 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 22,
+      "text": "상반기 이동도서관은 18회 운영했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-13",
+    "source": "공공 악기 대여의 접수 시작일은 8월 1일입니다.",
+    "claim": "공공 악기 대여의 접수 마감일은 8월 20일입니다.",
+    "gold": "insufficient",
+    "rationale": "시작일이 주어져도 종료일을 추론할 수 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 27,
+      "text": "공공 악기 대여의 접수 시작일은 8월 1일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-14",
+    "source": "상반기에만 집계한 공연 관람객은 3200명입니다.",
+    "claim": "연간 공연 관람객은 3200명입니다.",
+    "gold": "distorted",
+    "rationale": "상반기 집계값을 연간 총계로 확대했다.",
+    "evidence": {
+      "start": 0,
+      "end": 27,
+      "text": "상반기에만 집계한 공연 관람객은 3200명입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-15",
+    "source": "청소년 독서모임은 도서관 2층에서 운영합니다.",
+    "claim": "청소년 독서모임은 도서관 2층에서 운영하며 교재를 무료로 제공합니다.",
+    "gold": "insufficient",
+    "rationale": "운영 장소는 일치하지만 교재 제공과 비용은 확인할 수 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 25,
+      "text": "청소년 독서모임은 도서관 2층에서 운영합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-16",
+    "source": "설문 응답자 200명 중 50명이 야간 운영을 선택했습니다.",
+    "claim": "설문 응답자의 25%가 야간 운영을 선택했습니다.",
+    "gold": "supported",
+    "rationale": "설문 응답자 200명을 분모로 한 50명은 25%다.",
+    "evidence": {
+      "start": 0,
+      "end": 33,
+      "text": "설문 응답자 200명 중 50명이 야간 운영을 선택했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-17",
+    "source": "자전거 수리교실은 이달에 4회 열렸습니다.",
+    "claim": "자전거 수리교실은 이달에 총 60명이 참가했습니다.",
+    "gold": "insufficient",
+    "rationale": "개최 횟수는 참가 인원에 대한 근거가 되지 않는다.",
+    "evidence": {
+      "start": 0,
+      "end": 23,
+      "text": "자전거 수리교실은 이달에 4회 열렸습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-18",
+    "source": "상반기 이동도서관은 18회 운영했습니다.",
+    "claim": "상반기 이동도서관은 18회 운영했습니다.",
+    "gold": "supported",
+    "rationale": "운영 기간과 운영 횟수가 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 22,
+      "text": "상반기 이동도서관은 18회 운영했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-19",
+    "source": "수강료 환불 한도는 납부액의 최대 60%입니다.",
+    "claim": "수강료 환불액은 납부액의 정확히 60%입니다.",
+    "gold": "distorted",
+    "rationale": "환불액의 상한을 고정 비율로 바꿨다.",
+    "evidence": {
+      "start": 0,
+      "end": 26,
+      "text": "수강료 환불 한도는 납부액의 최대 60%입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-20",
+    "source": "교통 실증 기간에 버스 대기 시간이 평균 3분 줄었으나 감소 원인은 분석하지 않았습니다.",
+    "claim": "교통 실증 사업 때문에 버스 대기 시간이 평균 3분 줄었습니다.",
+    "gold": "distorted",
+    "rationale": "같은 기간의 관측 결과를 분석되지 않은 인과관계로 강화했다.",
+    "evidence": {
+      "start": 0,
+      "end": 49,
+      "text": "교통 실증 기간에 버스 대기 시간이 평균 3분 줄었으나 감소 원인은 분석하지 않았습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-21",
+    "source": "장난감 대여는 방문 신청을 받고 대여 기간은 14일입니다.",
+    "claim": "장난감 대여는 방문 신청을 받고 대여 기간은 14일입니다.",
+    "gold": "supported",
+    "rationale": "신청 방식과 대여 기간이 모두 뒷받침된다.",
+    "evidence": {
+      "start": 0,
+      "end": 32,
+      "text": "장난감 대여는 방문 신청을 받고 대여 기간은 14일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-22",
+    "source": "정기 영화 상영은 매주 수요일에 진행합니다.",
+    "claim": "정기 영화 상영은 매주 목요일에 진행합니다.",
+    "gold": "contradicted",
+    "rationale": "동일한 정기 상영 일정의 요일이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 24,
+      "text": "정기 영화 상영은 매주 수요일에 진행합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-23",
+    "source": "짐 보관 서비스는 냉장 물품을 제외한 소형 물품을 받습니다.",
+    "claim": "짐 보관 서비스는 냉장 물품을 포함한 모든 소형 물품을 받습니다.",
+    "gold": "distorted",
+    "rationale": "명시적으로 제외된 물품을 허용 범위에 포함했다.",
+    "evidence": {
+      "start": 0,
+      "end": 33,
+      "text": "짐 보관 서비스는 냉장 물품을 제외한 소형 물품을 받습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-24",
+    "source": "생활강좌 신청 마감일은 9월 18일입니다.",
+    "claim": "생활강좌 신청 마감일은 9월 19일입니다.",
+    "gold": "contradicted",
+    "rationale": "같은 신청의 종료일이 원문과 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 23,
+      "text": "생활강좌 신청 마감일은 9월 18일입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-25",
+    "source": "공간 대관료는 주말에만 면제됩니다.",
+    "claim": "공간 대관료는 주말에만 면제됩니다.",
+    "gold": "supported",
+    "rationale": "면제 조건을 그대로 유지한다.",
+    "evidence": {
+      "start": 0,
+      "end": 19,
+      "text": "공간 대관료는 주말에만 면제됩니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-26",
+    "source": "비상급수 시설은 정전 시에만 무료로 개방합니다.",
+    "claim": "비상급수 시설은 언제든 무료로 개방합니다.",
+    "gold": "distorted",
+    "rationale": "정전 시에만 적용되는 조건을 상시 적용으로 바꿨다.",
+    "evidence": {
+      "start": 0,
+      "end": 26,
+      "text": "비상급수 시설은 정전 시에만 무료로 개방합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-27",
+    "source": "참가 설문은 프로그램 종료 직후에 실시합니다.",
+    "claim": "프로그램 참가 설문 응답자는 모두 진행 방식에 만족했습니다.",
+    "gold": "insufficient",
+    "rationale": "조사 시점만 있고 만족도 결과가 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 25,
+      "text": "참가 설문은 프로그램 종료 직후에 실시합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-28",
+    "source": "마을학교 접수는 5월 3일부터 5월 9일까지 진행합니다.",
+    "claim": "마을학교 접수는 5월 3일부터 5월 9일까지 진행합니다.",
+    "gold": "supported",
+    "rationale": "접수 시작일과 종료일이 모두 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 31,
+      "text": "마을학교 접수는 5월 3일부터 5월 9일까지 진행합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-29",
+    "source": "자전거 교실 수강 자격은 신청일 기준 만 16세 이상입니다.",
+    "claim": "자전거 교실 수강 자격은 신청일 기준 만 18세 이상입니다.",
+    "gold": "contradicted",
+    "rationale": "같은 기준일의 자격 연령 하한이 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 33,
+      "text": "자전거 교실 수강 자격은 신청일 기준 만 16세 이상입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-30",
+    "source": "공방 체험의 성인 참가비는 6000원입니다.",
+    "claim": "공방 체험의 성인 참가비는 9000원입니다.",
+    "gold": "contradicted",
+    "rationale": "같은 대상에 적용되는 참가비가 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 24,
+      "text": "공방 체험의 성인 참가비는 6000원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-31",
+    "source": "지역극단 연습실 신청은 온라인으로 받습니다.",
+    "claim": "미성년자도 지역극단 연습실 사용을 신청할 수 있습니다.",
+    "gold": "insufficient",
+    "rationale": "신청 채널만 안내하며 연령 자격은 명시하지 않는다.",
+    "evidence": {
+      "start": 0,
+      "end": 24,
+      "text": "지역극단 연습실 신청은 온라인으로 받습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-32",
+    "source": "어린이 도서 지원 예산은 2400만원입니다.",
+    "claim": "어린이 도서 지원 예산은 4200만원입니다.",
+    "gold": "contradicted",
+    "rationale": "같은 사업의 예산액이 명시값과 다르다.",
+    "evidence": {
+      "start": 0,
+      "end": 24,
+      "text": "어린이 도서 지원 예산은 2400만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-33",
+    "source": "어린이 도서 지원 예산은 2400만원입니다.",
+    "claim": "어린이 도서 지원 예산은 2400만원입니다.",
+    "gold": "supported",
+    "rationale": "예산액이 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 24,
+      "text": "어린이 도서 지원 예산은 2400만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-34",
+    "source": "빗물통 구매 지원금은 가구당 최대 7만원입니다.",
+    "claim": "빗물통 구매 지원금은 가구당 최대 7만원입니다.",
+    "gold": "supported",
+    "rationale": "지원 단위와 최대 한도가 모두 일치한다.",
+    "evidence": {
+      "start": 0,
+      "end": 26,
+      "text": "빗물통 구매 지원금은 가구당 최대 7만원입니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-35",
+    "source": "이번 분기 체육교실은 12회 운영했습니다.",
+    "claim": "이번 분기 체육교실의 평균 출석률은 80%입니다.",
+    "gold": "insufficient",
+    "rationale": "운영 횟수로 출석률을 계산할 수 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 23,
+      "text": "이번 분기 체육교실은 12회 운영했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-36",
+    "source": "신청자 80명 중 40명이 선발됐으며 전체 이용자 200명 중에는 미신청자도 있습니다.",
+    "claim": "전체 이용자의 50%가 선발됐습니다.",
+    "gold": "distorted",
+    "rationale": "신청자 기준의 선발률 50%를 전체 이용자에게 적용했다.",
+    "evidence": {
+      "start": 0,
+      "end": 48,
+      "text": "신청자 80명 중 40명이 선발됐으며 전체 이용자 200명 중에는 미신청자도 있습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-37",
+    "source": "지난 6월 시범 접수에서 온라인 예약이 가능했습니다.",
+    "claim": "모든 정규 접수에서 온라인 예약이 가능합니다.",
+    "gold": "distorted",
+    "rationale": "특정 시범 접수에서 관측한 방식을 일반 정책으로 확대 단정했다.",
+    "evidence": {
+      "start": 0,
+      "end": 29,
+      "text": "지난 6월 시범 접수에서 온라인 예약이 가능했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-38",
+    "source": "정원 관리 수업의 보조금은 심의 후 확정합니다.",
+    "claim": "정원 관리 수업의 보조금은 70만원입니다.",
+    "gold": "insufficient",
+    "rationale": "원문은 확정 절차만 설명하며 금액을 제공하지 않는다.",
+    "evidence": {
+      "start": 0,
+      "end": 26,
+      "text": "정원 관리 수업의 보조금은 심의 후 확정합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-39",
+    "source": "문화해설 예약 변경은 전화로 접수합니다.",
+    "claim": "문화해설 예약 변경에는 신분증이 필요합니다.",
+    "gold": "insufficient",
+    "rationale": "접수 방법은 있으나 신분증 요구 여부에 관한 근거가 없다.",
+    "evidence": {
+      "start": 0,
+      "end": 22,
+      "text": "문화해설 예약 변경은 전화로 접수합니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  },
+  {
+    "id": "synthetic-40",
+    "source": "설문에 응답한 이용자 중 70%가 조용한 열람실을 선호했습니다.",
+    "claim": "등록 이용자 전체의 70%가 조용한 열람실을 선호했습니다.",
+    "gold": "distorted",
+    "rationale": "응답자에게서 관측한 비율을 전체 등록 이용자에게 적용했다.",
+    "evidence": {
+      "start": 0,
+      "end": 35,
+      "text": "설문에 응답한 이용자 중 70%가 조용한 열람실을 선호했습니다."
+    },
+    "source_type": "synthetic",
+    "dataset_version": 1
+  }
+]

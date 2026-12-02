@@ -5,7 +5,13 @@ import re
 
 from manual_sources import revision, text_hash
 from candidate_analysis import relevance, assess_numbers, assess_numbers_legacy
-from policy_identity import candidate_gate, classify_candidate
+from policy_identity import (candidate_gate, classify_candidate, classify_contextual_candidate,
+                             programme_context)
+
+CURRENT_METHOD = 'lexical_v7'
+CONTEXTUAL_METHODS = ('lexical_v6', CURRENT_METHOD)
+CLASSIFIED_METHODS = ('lexical_v4', 'lexical_v5', *CONTEXTUAL_METHODS)
+NUMERIC_METHODS = ('lexical_v5', *CONTEXTUAL_METHODS)
 
 STOPWORDS = {'그리고', '그러나', '하지만', '있습니다', '합니다', '입니다', 'the', 'and', 'with', 'this'}
 
@@ -38,24 +44,29 @@ def context_revision(draft, sources, title=''):
 
 
 def build_candidates(draft, sources, title='', *, method='lexical_v3'):
-    if method not in ('lexical_v1', 'lexical_v2', 'lexical_v3', 'lexical_v4', 'lexical_v5'):
+    if method not in ('lexical_v1', 'lexical_v2', 'lexical_v3', *CLASSIFIED_METHODS):
         raise ValueError('지원하지 않는 근거 탐색 방식입니다.')
     context = context_revision(draft, sources, title)
+    allow_exclusion_variants = method == CURRENT_METHOD
+    draft_profile = (programme_context(title, draft, allow_exclusion_variants=allow_exclusion_variants)
+                     if method in CONTEXTUAL_METHODS else None)
     passages = []
     for source in sources:
+        profile = (programme_context(source['title'], source['text'], allow_exclusion_variants=allow_exclusion_variants)
+                   if draft_profile is not None else None)
         for begin, end, _ in spans(source['text']):
             # Bound excerpts without rewriting any of the original text.
             for start in range(begin, end, 400):
                 stop = min(start + 400, end)
                 excerpt = source['text'][start:stop]
-                passages.append((source, start, stop, excerpt, terms(excerpt)))
+                passages.append((source, start, stop, excerpt, terms(excerpt), profile))
     sentences = []
     for start, end, text in spans(draft):
         sentence_id = text_hash(json.dumps([start, end, text], ensure_ascii=False))
         keywords = terms(text)
         candidates = []
         review_candidates, excluded_candidates = [], []
-        for source, begin, stop, excerpt, tokens in passages:
+        for source, begin, stop, excerpt, tokens, profile in passages:
             matched = sorted(keywords & tokens)
             exact = text.casefold() in excerpt.casefold()
             gate = candidate_gate(text, excerpt, title, source['title']) if method == 'lexical_v3' else None
@@ -72,11 +83,14 @@ def build_candidates(draft, sources, title='', *, method='lexical_v3'):
             # Identity uses the original v1 payload; ranking and warnings never rebind a choice.
             if method != 'lexical_v1':
                 candidate['relevance'] = ranking
-                candidate['numeric_review'] = (assess_numbers if method == 'lexical_v5' else assess_numbers_legacy)(text, excerpt)
+                candidate['numeric_review'] = (assess_numbers if method in NUMERIC_METHODS else assess_numbers_legacy)(text, excerpt)
             if gate:
                 candidate['policy_identity'] = gate
-            if method in ('lexical_v4', 'lexical_v5'):
-                candidate['classification'] = classify_candidate(text, excerpt, title, source['title'])
+            if method in CLASSIFIED_METHODS:
+                candidate['classification'] = (classify_contextual_candidate(
+                    text, excerpt, title, source['title'], draft_profile, profile,
+                    allow_exclusion_variants=allow_exclusion_variants) if draft_profile is not None
+                    else classify_candidate(text, excerpt, title, source['title']))
                 bucket = candidate['classification']['status']
                 if bucket != 'related':
                     (review_candidates if bucket == 'review_only' else excluded_candidates).append(candidate)
@@ -90,7 +104,7 @@ def build_candidates(draft, sources, title='', *, method='lexical_v3'):
             candidates.sort(key=lambda c: (c['match_kind'] != 'substring', -len(c['matched_terms']),
                                            c['source_id'], c['start']))
         sentence = dict(sentence_id=sentence_id, start=start, end=end, text=text, candidates=candidates[:5])
-        if method in ('lexical_v4', 'lexical_v5'):
+        if method in CLASSIFIED_METHODS:
             review_candidates.sort(key=lambda c: (-c['relevance']['item_match'], -c['relevance']['keyword_overlap'], c['source_id'], c['start']))
             sentence.update(review_candidates=review_candidates[:5], excluded_candidates=excluded_candidates)
         sentences.append(sentence)

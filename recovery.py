@@ -7,9 +7,10 @@ preserved, so callers must not pass credentials as draft/reference text.
 
 The project must be on a trusted LOCAL filesystem. Directory identities and
 opened files are checked, but this is not a sandbox against a process that can
-arbitrarily rename/delete the storage tree. Windows ACLs and network filesystem
-locking guarantees are not established here. Lock files must never be removed
-while the store is in use.
+arbitrarily rename/delete the storage tree. Windows checks the ACLs for the
+project/recovery directories and opened files. Network filesystem locking
+guarantees are outside this contract. Lock files must never be removed while
+the store is in use.
 """
 from contextlib import contextmanager
 from copy import deepcopy
@@ -27,7 +28,13 @@ import threading
 import uuid
 from weakref import WeakValueDictionary
 
-from storage import atomic_write, validate_work
+from review_scope_records import HISTORY as SCOPE_HISTORY
+from work_topic import REVIEW
+from storage import (AI_REVIEW_RECORDS, MAX_WORK_BYTES, atomic_write, reject_json_constant,
+                     unique_json_object, validate_work)
+
+if os.name == 'nt':
+    import recovery_acl
 
 
 WORK_FIELDS = frozenset({'블로그 주제', '참고자료', '저장한 날짜와 시간', '원고', 'work_id', 'v0.2'})
@@ -38,13 +45,14 @@ META_FIELDS = frozenset({
     'evidence_verification_status', 'publication_ready', 'common_search_results',
     'sources', 'source_evaluations', 'verification', 'checked', 'revalidation_needed',
     'approval', 'draft_version', 'approved_version', 'draft_title', 'draft_body', 'improvements',
+    AI_REVIEW_RECORDS, SCOPE_HISTORY, REVIEW,
 })
 LEGACY_FIELDS = frozenset({
     'id', 'title', 'source', 'source_type', 'published_at', 'identifier', 'claims',
     'applicable_year', 'policy', 'conditions', 'original', 'searched_at', 'mock', 'topic', 'search_result',
 })
 RECOVERY_FIELDS = frozenset({'format_version', 'saved_at', 'sha256'})
-DEFAULT_MAX_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_BYTES = MAX_WORK_BYTES
 MAX_JSON_DEPTH = 64
 MAX_JSON_NODES = 200_000
 _WINDOWS = os.name == 'nt'
@@ -230,6 +238,7 @@ def _work_copy(work, limit=DEFAULT_MAX_BYTES):
         if 'draft_body' in meta and meta['draft_body'] != result['원고']:
             raise RecoveryError('Draft fields disagree.')
         _legacy_records(meta.get('sources', []))
+        _legacy_records(meta.get(REVIEW, {}).get('sources', []))
         if meta.get('checked') is not None:
             _legacy_records(meta['checked'][4])
         for key in ('verification', 'improvements', 'source_evaluations'):
@@ -237,7 +246,8 @@ def _work_copy(work, limit=DEFAULT_MAX_BYTES):
                        {'claim', 'error_type', 'status', 'reason', 'source_ids'})
             if any(set(row) != allowed for row in meta.get(key, [])):
                 raise RecoveryError('Unexpected review record fields.')
-        for row in meta.get('common_search_results', []):
+        for row in (*meta.get('common_search_results', []),
+                    *meta.get(REVIEW, {}).get('common_search_results', [])):
             metadata = row.get('metadata', {})
             types = {'mock': bool, 'summary': str, 'summary_kind': str, 'verification_status': str}
             if any(key not in types or type(value) is not types[key] for key, value in metadata.items()):
@@ -265,19 +275,6 @@ def prepare_recovery_work(work, *, max_bytes=DEFAULT_MAX_BYTES):
     """
     _validate_max_bytes(max_bytes)
     return _work_copy(work, max_bytes)
-
-
-def _unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise RecoveryError('Duplicate JSON fields.')
-        result[key] = value
-    return result
-
-
-def _reject_constant(value):
-    raise RecoveryError('Non-finite JSON numbers are not supported.')
 
 
 def _lock_fd(fd):
@@ -331,9 +328,18 @@ def _opened_identity(fd, path):
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
             _is_link(path) or _identity(info) != _identity(named)):
         raise RecoveryError('Opened recovery file identity or links are unsafe.')
-    if not _WINDOWS and (info.st_uid != os.geteuid() or info.st_mode & 0o022):
+    if _WINDOWS:
+        _require_private_acl(fd=fd)
+    elif info.st_uid != os.geteuid() or info.st_mode & 0o022:
         raise RecoveryError('Recovery files must be owned by this user and not writable by others.')
     return _identity(info)
+
+
+def _require_private_acl(**target):
+    try:
+        recovery_acl.require_private(**target)
+    except OSError:
+        raise RecoveryError('Windows ACL must verify a trusted owner and restricted recovery writes.') from None
 
 
 def _read_up_to(file, limit):
@@ -395,8 +401,10 @@ class RecoveryStore:
             info = part.lstat()
             if _is_link(part) or not stat.S_ISDIR(info.st_mode):
                 raise RecoveryError('Recovery ancestors must be real directories.')
-            if not _WINDOWS and part in (self.root, *self.root.parents[:3]):
-                if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            if part in (self.root, *self.root.parents[:3]):
+                if _WINDOWS:
+                    _require_private_acl(path=part)
+                elif info.st_uid != os.geteuid() or info.st_mode & 0o022:
                     raise RecoveryError('Project/recovery directories must be owned by this user and not writable by others.')
             signature.append((str(part), _identity(info)))
         return tuple(signature)
@@ -487,7 +495,7 @@ class RecoveryStore:
             return None
         try:
             _json_complexity(raw)
-            payload = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+            payload = json.loads(raw, object_pairs_hook=unique_json_object, parse_constant=reject_json_constant)
             _preflight(payload, self.max_bytes)
             if type(payload) is not dict:
                 raise RecoveryError('Invalid snapshot object.')
@@ -610,7 +618,7 @@ class RecoveryStore:
                     pass
                 verify()
                 proposed = Snapshot(deepcopy(data), token, info['saved_at'], changed=True)
-                atomic_write(path, payload)
+                atomic_write(path, payload, max_bytes=self.max_bytes)
                 return proposed
         except OSError as error:
             if proposed is not None:

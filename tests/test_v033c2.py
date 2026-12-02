@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from search_types import SearchResult
 
 
@@ -16,8 +17,7 @@ class UserInterfaceTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.source = Path('app.py').read_text(encoding='utf-8')
-        self.app = AppTest.from_string(self.source.replace(
-            'Path(__file__).resolve().parent', 'Path(' + repr(self.tmp.name) + ')')).run()
+        self.app = AppTest.from_string(app_source(self.root)).run()
         self.assertFalse(self.app.exception)
 
     def click(self, label):
@@ -31,8 +31,8 @@ class UserInterfaceTests(unittest.TestCase):
     def test_five_sections_and_save_controls_in_first_section(self):
         self.assertEqual([h.value for h in self.app.header], [
             '1. 작업 입력 및 저장·불러오기', '2. 자료 검색 및 원문 수집',
-            '3. 원고 작성 및 편집', '4. 검증·승인 및 게시 준비 상태',
-            '5. Blogger 비공개 초안 임시저장'])
+            '3. 원고 작성 및 편집', '4. 근거 확인 및 원고 검토',
+            '7. Blogger 비공개 초안 임시저장'])
         sections = [c for c in self.app.main.children.values() if c.type == 'flex_container']
         # Streamlit containers contain all save controls before the search section.
         first = next(c for c in sections if any(
@@ -40,6 +40,18 @@ class UserInterfaceTests(unittest.TestCase):
         self.assertEqual([b.label for b in first.get('button')],
                          ['새 작업 저장', '기존 작업 변경사항 저장'])
         self.assertTrue(any('현재 선택한 저장 파일: 없음' == c.value for c in self.app.caption))
+
+    def test_overview_shows_initial_and_current_draft_without_granting_approval(self):
+        self.assertIn('**등록 자료** 0건 · **원고** 미작성', [m.value for m in self.app.markdown])
+        self.assertIn('**품질 평가** 미시작 · **최종 사람 검수** 보류 · **Blogger 비공개 초안** 전송 대기',
+                      [m.value for m in self.app.markdown])
+        self.assertIn('다음 권장 행동 · 1단계에서 블로그 주제를 입력하세요.', [c.value for c in self.app.caption])
+        self.app.text_input(key='topic').set_value('가상 주제').run()
+        self.assertIn('다음 권장 행동 · 2단계에서 참고할 원문을 등록하세요.', [c.value for c in self.app.caption])
+        self.app.text_area(key='draft').set_value('가상 공고문입니다.').run()
+        self.assertIn('**등록 자료** 0건 · **원고** 작성됨', [m.value for m in self.app.markdown])
+        self.assertFalse(self.app.session_state['approval'])
+        self.assertFalse(self.app.session_state['publication_ready'])
 
     def test_mock_cards_show_source_summary_status_and_warning(self):
         self.search()
@@ -79,7 +91,7 @@ class UserInterfaceTests(unittest.TestCase):
                 draft = prefix + '2026년 기본 지원 금액은 월 60만 원입니다.'
                 self.app.text_area(key='draft').set_value(draft).run()
                 self.click('원고 재검증')
-                self.app.text_input(key='topic').set_value('변경 주제 ' + prefix).run()
+                self.app.text_area(key='references').set_value('변경 자료 ' + prefix).run()
                 self.assertTrue(any(w.value.startswith('재검증 필요:') for w in self.app.warning))
                 self.assertIn('(보완필요) 2026년 기본 지원 금액은 월 60만 원입니다.',
                               [m.value for m in self.app.markdown])
@@ -117,8 +129,7 @@ class UserInterfaceTests(unittest.TestCase):
         self.app.checkbox(key='approval').check().run()
         self.assertTrue(any('사용자 승인 (현재 원고 버전): 승인됨' == m.value
                             for m in self.app.markdown))
-        self.assertTrue(any(w.value.startswith('근거 재검토: 필요') for w in self.app.warning))
-        self.assertTrue(any(i.value.startswith('게시 가능 여부: 불가') for i in self.app.info))
+        self.assertIn('게시 가능 여부: 불가 — 근거 재검토가 필요합니다.', [i.value for i in self.app.info])
         self.assertFalse(self.app.session_state['publication_ready'])
         self.assertTrue(self.app.session_state['evidence_review_required'])
 
@@ -128,6 +139,7 @@ class UserInterfaceTests(unittest.TestCase):
         provider.search.return_value = [SearchResult('real', '실제 검색 제목', 'tavily',
             url='https://example.org/article', metadata={'summary': '검색 요약만 있음'})]
         with patch('research.get_search_provider', return_value=provider):
+            self.click('Tavily 검색 1회 승인')
             self.click('Tavily 검색 실행')
         self.assertTrue(any(m.value == '검색 요약: 검색 요약만 있음' for m in self.app.markdown))
         self.assertTrue(any(c.value == '출처: https://example.org/article' for c in self.app.caption))

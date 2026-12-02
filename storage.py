@@ -1,4 +1,5 @@
 """JSON 검증과 원자적 기록. 기존 파일은 명시적 저장 때만 변경합니다."""
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -9,10 +10,101 @@ from document_state import validate_book, search_results, evidence_revision
 from manual_sources import validate_sources as validate_manual_sources, revision as manual_revision
 from evidence_candidates import validate_book as validate_candidates
 from draft_revisions import validate_history
+from semantic_records import validate_records
+from review_scope_records import HISTORY as SCOPE_HISTORY, validate_scope_history
+from work_topic import REVIEW, MATERIALS, item_key
 
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+MAX_WORK_BYTES = 16 * 1024 * 1024
+AI_REVIEW_RECORDS = 'ai_review_records'
+
+
+def _read_bytes(path, max_bytes):
+    with path.open('rb') as file:
+        if os.fstat(file.fileno()).st_size > max_bytes:
+            raise ValueError('작업 파일 크기 제한을 초과했습니다.')
+        raw = file.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError('작업 파일 크기 제한을 초과했습니다.')
+    return raw
+
+
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('JSON에 중복 키가 있습니다.')
+        result[key] = value
+    return result
+
+
+def reject_json_constant(_):
+    raise ValueError('JSON 숫자 값이 올바르지 않습니다.')
+
+
+def _decode_work(raw):
+    try:
+        data = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_json_object,
+                          parse_constant=reject_json_constant)
+    except (UnicodeError, RecursionError, json.JSONDecodeError):
+        raise ValueError('작업 JSON 형식 또는 중첩이 올바르지 않습니다.') from None
+    return validate_work(data)
+
+
+def read_work_json(path, *, max_bytes=MAX_WORK_BYTES):
+    return _decode_work(_read_bytes(path, max_bytes))
+
+
+def read_work_snapshot(path):
+    raw = _read_bytes(path, MAX_WORK_BYTES)
+    return _decode_work(raw), hashlib.sha256(raw).hexdigest()
+
+
+def digest(path, *, expected=None):
+    raw = _read_bytes(path, MAX_WORK_BYTES)
+    if expected is not None and _decode_work(raw) != expected:
+        raise ValueError('디스크에 기록된 작업이 저장한 내용과 다릅니다.')
+    return hashlib.sha256(raw).hexdigest()
+
+
+@contextmanager
+def _work_write_lock(path):
+    # Keep the sidecar so all sessions lock the same file even after JSON replacement.
+    lock_path = path.with_name(path.name + '.lock')
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(lock_path, flags, 0o600), 'r+b', buffering=0) as lock:
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+        # The OS releases the lock on descriptor close, including process exit.
+
+
+@contextmanager
+def _new_work_lock(path):
+    # Windows rename refuses to replace a destination. On POSIX, serialize
+    # the existence check and rename without leaving a file on failed saves.
+    if os.name == 'nt':
+        yield
+        return
+    import fcntl
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(directory)
+
+
+def replace_work(path, data, expected_digest):
+    with _work_write_lock(path):
+        if digest(path) != expected_digest:
+            raise ValueError('외부 파일 변경 감지: 불러온 뒤 저장 파일의 내용이 변경되었습니다. '
+                             '현재 편집 내용을 새 작업으로 저장하거나 파일을 다시 불러와 주세요.')
+        atomic_write(path, data)
 
 
 def validate_work(data):
@@ -30,6 +122,11 @@ def validate_work(data):
     typed(data, 'work_id', str, '작업', True)
     meta = data.get('v0.2', {})
     require(type(meta) is dict, 'v0.2')
+    if AI_REVIEW_RECORDS in meta:
+        require(type(meta[AI_REVIEW_RECORDS]) is dict, 'AI 검토 기록 묶음')
+        validate_records(meta[AI_REVIEW_RECORDS])
+    if SCOPE_HISTORY in meta:
+        validate_scope_history(meta[SCOPE_HISTORY])
     validate_history(meta.get('draft_revision_history', []))
     manual = validate_manual_sources(meta.get('manual_sources', []))
     if 'manual_sources_revision' in meta:
@@ -46,12 +143,14 @@ def validate_work(data):
         require(meta['evidence_review_required'] is True,'근거 재검토 필요')
     if 'publication_ready' in meta:
         require(meta['publication_ready'] is False,'검증 미완료 자료의 게시 차단')
+    def tavily_results(rows):
+        require(type(rows) is list, 'common_search_results')
+        for result in rows:
+            common = SearchResult.from_dict(result)
+            require(common.provider == 'tavily' and common.original_access_status == 'not_fetched'
+                    and not common.evidence, 'Tavily 검색 결과는 원문 미확보 상태여야 합니다.')
     common_results = meta.get('common_search_results', [])
-    require(type(common_results) is list, 'common_search_results')
-    for result in common_results:
-        common = SearchResult.from_dict(result)
-        require(common.provider == 'tavily' and common.original_access_status == 'not_fetched' and not common.evidence,
-                'Tavily 검색 결과는 원문 미확보 상태여야 합니다.')
+    tavily_results(common_results)
     for k, t in {'schema_version':str, 'mock':bool, 'approval':bool, 'revalidation_needed':bool,
                  'draft_title':str, 'draft_body':str, 'draft_version':str, 'approved_version':str}.items():
         typed(meta, k, t, 'v0.2', True)
@@ -107,21 +206,34 @@ def validate_work(data):
     return data
 
 
-def atomic_write(path, data, new=False):
+def atomic_write(path, data, new=False, *, max_bytes=MAX_WORK_BYTES):
     validate_work(data)
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
                                          prefix='.draft_', suffix='.tmp', delete=False) as file:
             temp=Path(file.name)
-            json.dump(data,file,ensure_ascii=False,indent=2)
+            remaining = max_bytes
+
+            class BoundedWriter:
+                def write(self, chunk):
+                    nonlocal remaining
+                    remaining -= len(chunk.encode('utf-8'))
+                    if os.linesep == '\r\n':
+                        remaining -= chunk.count('\n')
+                    if remaining < 0:
+                        raise ValueError('저장할 작업 JSON의 크기 제한을 초과했습니다.')
+                    file.write(chunk)
+
+            json.dump(data, BoundedWriter(), ensure_ascii=False, indent=2, allow_nan=False)
             file.flush()
             os.fsync(file.fileno())
         if new:
             # Windows rename는 기존 파일이 있으면 실패하므로 덮어쓰지 않습니다.
-            if path.exists():
-                raise FileExistsError('같은 이름의 작업 파일이 이미 있습니다.')
-            os.rename(temp,path)
+            with _new_work_lock(path):
+                if path.exists():
+                    raise FileExistsError('같은 이름의 작업 파일이 이미 있습니다.')
+                os.rename(temp,path)
         else:
             os.replace(temp,path)
     finally:

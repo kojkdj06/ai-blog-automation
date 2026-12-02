@@ -101,9 +101,16 @@ class CLITests(unittest.TestCase):
             self.run_cli([],lambda:{'safe':False,'reason':'fake-secret-never-print'})
         self.assertNotIn('fake-secret-never-print',json.dumps(self.reports))
     def test_subprocess_missing_approval_does_not_inspect_or_spawn_dns(self):
-        result=subprocess.run([sys.executable,'-B','fetch_once.py','--execute','--url','https://example.org/'],capture_output=True,text=True)
+        project = Path(__file__).resolve().parents[1]
+        env = dict(os.environ, PYTHONPATH=str(project), PYTHONIOENCODING='ascii')
+        result = subprocess.run(
+            [sys.executable, '-B', 'fetch_once.py', '--execute', '--url', 'https://example.org/'],
+            cwd=project, env=env, capture_output=True, encoding='utf-8',
+        )
         self.assertEqual(result.returncode,2)
-        self.assertEqual(json.loads(result.stdout)['error_type'],'approval_required')
+        report = json.loads(result.stdout)
+        self.assertEqual(report['error_type'], 'approval_required')
+        self.assertIn('사용자 승인', report['error_reason'])
 
 class ACLTests(unittest.TestCase):
     def setUp(self):

@@ -190,7 +190,7 @@ class RecoveryTests(unittest.TestCase):
         self.work['v0.2']['secret'] = 'FAKE-SECRET'
         self.work['v0.2']['usage_ledger'] = object()
         self.save()
-        body = self.store.path_for(WORK_ID).read_text()
+        body = self.store.path_for(WORK_ID).read_text(encoding='utf-8')
         self.assertNotIn('FAKE-KEY', body)
         self.assertNotIn('FAKE-SECRET', body)
         self.assertNotIn('ledger', body)
@@ -420,6 +420,14 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(errors, ['busy'])
         self.assertIsNotNone(self.store.load(WORK_ID))
 
+    def child_command(self, code, *args):
+        project = Path(__file__).resolve().parents[1]
+        bootstrap = f'import sys; sys.path.insert(0, {str(project)!r})\n'
+        # The Windows venv executable is a redirector. These fixtures only use
+        # the standard library and project source, so spawn the worker directly.
+        executable = sys._base_executable if os.name == 'nt' else sys.executable
+        return [executable, '-B', '-c', bootstrap + code, str(self.project), *args]
+
     def test_other_process_cannot_acquire_held_lock(self):
         self.save()
         code = ('import sys; from recovery import RecoveryStore, RecoveryConflict\n'
@@ -427,7 +435,7 @@ class RecoveryTests(unittest.TestCase):
                 'except RecoveryConflict: sys.exit(3)\n'
                 'sys.exit(0)\n')
         with self.store._locked(WORK_ID):
-            child = subprocess.run([sys.executable, '-B', '-c', code, str(self.project), WORK_ID],
+            child = subprocess.run(self.child_command(code, WORK_ID),
                                    capture_output=True, timeout=10)
         self.assertEqual(child.returncode, 3, child.stderr.decode())
         self.assertIsNotNone(self.store.load(WORK_ID))
@@ -441,7 +449,7 @@ class RecoveryTests(unittest.TestCase):
         children = []
         try:
             for text in ('가상 경쟁 원고 A입니다.', '가상 경쟁 원고 B입니다.'):
-                child = subprocess.Popen([sys.executable, '-B', '-c', code, str(self.project), first.sha256],
+                child = subprocess.Popen(self.child_command(code, first.sha256),
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 children.append(child)
                 child.stdin.write((json.dumps(with_draft(self.work, text)) + '\n').encode())
@@ -462,7 +470,7 @@ class RecoveryTests(unittest.TestCase):
                 'with RecoveryStore(sys.argv[1])._locked(sys.argv[2]):\n'
                 ' print("ready",flush=True)\n'
                 ' sys.stdin.readline()\n')
-        child = subprocess.Popen([sys.executable, '-B', '-c', code, str(self.project), WORK_ID],
+        child = subprocess.Popen(self.child_command(code, WORK_ID),
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         ready = queue.Queue()
         reader = threading.Thread(target=lambda: ready.put(child.stdout.readline()), daemon=True)
@@ -482,31 +490,38 @@ class RecoveryTests(unittest.TestCase):
         first = self.save()
         path = self.store.path_for(WORK_ID)
         before = path.read_bytes()
-        code = ('import json,sys,storage; from recovery import RecoveryStore\n'
+        code = ('import json,os,sys,storage; from recovery import RecoveryStore\n'
                 'work=json.loads(sys.stdin.readline())\n'
-                'def stop_before_replace(*args):\n'
-                ' print("ready",flush=True)\n'
+                'def stop_before_replace(temp, destination):\n'
+                ' print(f"ready {os.getpid()}",flush=True)\n'
                 ' sys.stdin.readline()\n'
                 ' raise OSError("never publish")\n'
                 'storage.os.replace=stop_before_replace\n'
                 'RecoveryStore(sys.argv[1]).save(work,expected_sha256=sys.argv[2])\n')
-        child = subprocess.Popen([sys.executable, '-B', '-c', code, str(self.project), first.sha256],
+        child = subprocess.Popen(self.child_command(code, first.sha256),
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        child.stdin.write((json.dumps(with_draft(self.work, '완료되지 않은 가상 원고입니다.')) + '\n').encode())
-        child.stdin.flush()
         ready = queue.Queue()
         reader = threading.Thread(target=lambda: ready.put(child.stdout.readline()), daemon=True)
         reader.start()
         try:
-            self.assertEqual(ready.get(timeout=10).strip(), b'ready')
+            child.stdin.write((json.dumps(with_draft(self.work, '완료되지 않은 가상 원고입니다.')) + '\n').encode())
+            child.stdin.flush()
+            self.assertEqual(ready.get(timeout=10).strip(), f'ready {child.pid}'.encode('ascii'))
+            staged = list(self.store.root.glob('*.tmp'))
+            self.assertEqual(len(staged), 1)
         finally:
-            child.kill()
-            child.communicate(timeout=10)
+            if child.poll() is None:
+                child.kill()
+            # Wait for termination before communicate closes stdin. EOF could
+            # otherwise let the worker unwind and remove the temporary file.
+            child.wait(timeout=10)
             reader.join(timeout=5)
+            child.communicate(timeout=10)
+        self.assertNotEqual(child.returncode, 0)
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(self.store.load(WORK_ID).sha256, first.sha256)
         self.assertEqual(len(list(self.store.root.glob('*.json'))), 1)
-        self.assertEqual(len(list(self.store.root.glob('*.tmp'))), 1)
+        self.assertEqual(list(self.store.root.glob('*.tmp')), staged)
         self.assertTrue(self.save(with_draft(self.work, '재시도 가상 원고입니다.'), first.sha256).changed)
 
     def test_windows_backend_uses_nonblocking_one_byte_lock_and_unlock(self):
@@ -727,8 +742,8 @@ class RecoveryTests(unittest.TestCase):
     def test_directory_change_after_first_commit_is_uncertain_not_not_saved(self):
         original = recovery.atomic_write
         moved = self.store.root.with_name('recovery-after-commit')
-        def publish_then_swap(path, payload):
-            original(path, payload)
+        def publish_then_swap(path, payload, **options):
+            original(path, payload, **options)
             try:
                 self.store.root.rename(moved)
             except PermissionError:
@@ -741,18 +756,31 @@ class RecoveryTests(unittest.TestCase):
         committed = (moved if moved.exists() else self.store.root) / (WORK_ID + '.json')
         self.assertEqual(json.loads(committed.read_bytes())['원고'], self.work['원고'])
 
-    @unittest.skipIf(recovery._WINDOWS, 'POSIX permission check; Windows ACLs need native validation.')
     def test_existing_world_writable_recovery_directory_is_rejected(self):
         self.save()
-        for directory in (self.store.root, self.store.root.parent, self.project,
-                          self.store.path_for(WORK_ID), self.store.path_for(WORK_ID).with_suffix('.lock')):
-            mode = directory.stat().st_mode & 0o777
-            directory.chmod(0o777)
-            try:
-                with self.subTest(directory=directory), self.assertRaises(RecoveryError):
-                    self.store.load(WORK_ID)
-            finally:
-                directory.chmod(mode)
+        self.assertIsNotNone(self.store.load(WORK_ID))
+        for path in (self.store.root, self.store.root.parent, self.project,
+                     self.store.path_for(WORK_ID), self.store.path_for(WORK_ID).with_suffix('.lock')):
+            with self.subTest(path=path):
+                if recovery._WINDOWS:
+                    # S-1-1-0 is Everyone even on a localized Windows installation.
+                    subprocess.run(['icacls.exe', str(path), '/grant', '*S-1-1-0:(M)'],
+                                   check=True, capture_output=True)
+                    try:
+                        with self.assertRaisesRegex(RecoveryError, 'Windows ACL'):
+                            self.store.load(WORK_ID)
+                    finally:
+                        subprocess.run(['icacls.exe', str(path), '/remove:g', '*S-1-1-0'],
+                                       check=True, capture_output=True)
+                else:
+                    mode = path.stat().st_mode & 0o777
+                    path.chmod(0o777)
+                    try:
+                        with self.assertRaises(RecoveryError):
+                            self.store.load(WORK_ID)
+                    finally:
+                        path.chmod(mode)
+                self.assertIsNotNone(self.store.load(WORK_ID))
 
     def test_windows_reparse_attribute_is_rejected_even_without_symlink_mode(self):
         info = Mock(st_mode=0o100600, st_file_attributes=__import__('stat').FILE_ATTRIBUTE_REPARSE_POINT)

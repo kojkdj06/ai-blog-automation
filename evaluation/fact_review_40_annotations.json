@@ -1,0 +1,249 @@
+{
+  "dataset_version": 1,
+  "cases": {
+    "synthetic-01": {
+      "source_group_id": "source-01",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-02": {
+      "source_group_id": "source-02",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-03": {
+      "source_group_id": "source-01",
+      "primary_error": "amount_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-04": {
+      "source_group_id": "source-02",
+      "primary_error": "deadline_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-05": {
+      "source_group_id": "source-03",
+      "primary_error": "unreported_amount",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-06": {
+      "source_group_id": "source-04",
+      "primary_error": "unsupported_conjunct",
+      "secondary_errors": [],
+      "review_status": "confirmed"
+    },
+    "synthetic-07": {
+      "source_group_id": "source-05",
+      "primary_error": "limit_omission",
+      "secondary_errors": [],
+      "review_status": "confirmed"
+    },
+    "synthetic-08": {
+      "source_group_id": "source-06",
+      "primary_error": "target_expansion",
+      "secondary_errors": [
+        "explicit_contradiction"
+      ],
+      "review_status": "confirmed"
+    },
+    "synthetic-09": {
+      "source_group_id": "source-09",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-10": {
+      "source_group_id": "source-16",
+      "primary_error": "start_date_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-11": {
+      "source_group_id": "source-18",
+      "primary_error": "count_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-12": {
+      "source_group_id": "source-11",
+      "primary_error": "count_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-13": {
+      "source_group_id": "source-22",
+      "primary_error": "unreported_deadline",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-14": {
+      "source_group_id": "source-30",
+      "primary_error": "period_expansion",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-15": {
+      "source_group_id": "source-26",
+      "primary_error": "unsupported_conjunct",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-16": {
+      "source_group_id": "source-10",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-17": {
+      "source_group_id": "source-25",
+      "primary_error": "unreported_count",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-18": {
+      "source_group_id": "source-11",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-19": {
+      "source_group_id": "source-34",
+      "primary_error": "limit_omission",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-20": {
+      "source_group_id": "source-33",
+      "primary_error": "causal_overstatement",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-21": {
+      "source_group_id": "source-14",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-22": {
+      "source_group_id": "source-20",
+      "primary_error": "schedule_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-23": {
+      "source_group_id": "source-32",
+      "primary_error": "exception_removed",
+      "secondary_errors": [
+        "explicit_contradiction"
+      ],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-24": {
+      "source_group_id": "source-15",
+      "primary_error": "deadline_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-25": {
+      "source_group_id": "source-12",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-26": {
+      "source_group_id": "source-31",
+      "primary_error": "condition_omission",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-27": {
+      "source_group_id": "source-28",
+      "primary_error": "unreported_result",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-28": {
+      "source_group_id": "source-08",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-29": {
+      "source_group_id": "source-17",
+      "primary_error": "eligibility_threshold_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-30": {
+      "source_group_id": "source-19",
+      "primary_error": "fee_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-31": {
+      "source_group_id": "source-23",
+      "primary_error": "unreported_eligibility",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-32": {
+      "source_group_id": "source-07",
+      "primary_error": "budget_mismatch",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-33": {
+      "source_group_id": "source-07",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-34": {
+      "source_group_id": "source-13",
+      "primary_error": null,
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-35": {
+      "source_group_id": "source-24",
+      "primary_error": "unreported_rate",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-36": {
+      "source_group_id": "source-29",
+      "primary_error": "denominator_shift",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-37": {
+      "source_group_id": "source-36",
+      "primary_error": "scope_expansion",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-38": {
+      "source_group_id": "source-21",
+      "primary_error": "unreported_amount",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-39": {
+      "source_group_id": "source-27",
+      "primary_error": "unreported_requirement",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    },
+    "synthetic-40": {
+      "source_group_id": "source-35",
+      "primary_error": "denominator_shift",
+      "secondary_errors": [],
+      "review_status": "pending_human_review"
+    }
+  }
+}

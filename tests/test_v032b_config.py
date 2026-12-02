@@ -27,8 +27,10 @@ class ConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'ledger.sqlite3'
             ledger=CreditLedger.initialize(path,'2026-11',1000,used=799)
-            ledger.reserve(1)
-            with self.assertRaises(BudgetError): ledger.reserve(1)
+            ledger.issue('first','binding')
+            ledger.issue('next','binding')
+            ledger.reserve(1, approval_id='first', binding='binding')
+            with self.assertRaises(BudgetError): ledger.reserve(1, approval_id='next', binding='binding')
             before=path.read_bytes()
             with self.assertRaises(FileExistsError): CreditLedger.initialize(path,'2026-11',1000)
             self.assertEqual(path.read_bytes(),before)

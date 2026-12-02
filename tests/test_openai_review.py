@@ -1,4 +1,5 @@
 """One-shot opt-in tests: fake transport/HTTP and temporary synthetic originals."""
+from openai_budget_fixture import use_budget, approved
 from copy import deepcopy
 import json
 import os
@@ -22,6 +23,7 @@ ENV={'OPENAI_API_KEY':'FAKE-PRIVATE-KEY-DO-NOT-LOG','OPENAI_REVIEW_MODEL':MODEL}
 
 class ReviewAPITests(unittest.TestCase):
     def setUp(self):
+        self.budget = use_budget(self)
         self.env=patch.dict(os.environ,ENV);self.env.start();self.addCleanup(self.env.stop)
         self.review,self.rows,self.selection=fixture()
         self.prepared=self.prepare()
@@ -30,7 +32,9 @@ class ReviewAPITests(unittest.TestCase):
         return api.prepare_review(self.review,DRAFT,self.rows,selections=self.selection,**kw)
 
     def run_review(self,**kw):
-        defaults=dict(allow_network=True,consent_revision=self.prepared['request_revision']);defaults.update(kw)
+        defaults = dict(allow_network=True, consent_revision=self.prepared['request_revision'],
+                        permit=approved(self.budget, 'review', self.prepared['body']))
+        defaults.update(kw)
         return api.run_review(self.review,DRAFT,self.rows,selections=self.selection,**defaults)
 
     def test_default_deny_missing_or_stale_consent_no_posts(self):
@@ -117,7 +121,8 @@ class ReviewAPITests(unittest.TestCase):
         p=api.prepare_review(review,'해양 생태계를 연구합니다.',rows,selections=selection)
         with patch('openai_review.post_response') as post,patch.dict(os.environ,{'OPENAI_API_KEY':''}):
             result=api.run_review(review,'해양 생태계를 연구합니다.',rows,selections=selection,
-                                  allow_network=True,consent_revision=p['request_revision'])
+                                  allow_network=True,consent_revision=p['request_revision'],
+                                 permit=approved(self.budget, 'review', p['body']))
             self.assertEqual(result['execution'],'local_only')
             self.assertEqual(result['local_results'][0]['outcome'],'insufficient_evidence')
             post.assert_not_called()
@@ -143,6 +148,7 @@ class ReviewAPITests(unittest.TestCase):
 
 class ReviewProvenanceTests(unittest.TestCase):
     def setUp(self):
+        self.budget = use_budget(self)
         env=patch.dict(os.environ,ENV);env.start();self.addCleanup(env.stop)
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         with patch('web_import.get_document_fetcher',return_value=FakeFetcher(self.root/'data/private/documents')):
@@ -168,7 +174,8 @@ class ReviewProvenanceTests(unittest.TestCase):
         p=api.prepare_review(review,self.draft,[changed],selections=sel,provenance_root=self.root)
         with patch('openai_review.post_response',return_value=envelope(response_data(p))):
             result=api.run_review(review,self.draft,[changed],selections=sel,provenance_root=self.root,
-                                 allow_network=True,consent_revision=p['request_revision'])
+                                 allow_network=True,consent_revision=p['request_revision'],
+                                 permit=approved(self.budget, 'review', p['body']))
         self.assertEqual(result['source_observations'][changed['source_id']],'modified_since_registration')
         review,rows,selection=fixture()
         manual=api.prepare_review(review,DRAFT,rows,selections=selection,provenance_root=self.root)
@@ -191,7 +198,8 @@ class ReviewProvenanceTests(unittest.TestCase):
         with patch('openai_review.post_response') as post:
             with self.assertRaises(SemanticReviewError):
                 api.run_review(self.review,self.draft,self.rows,selections=self.selection,provenance_root=self.root,
-                               allow_network=True,consent_revision=p['request_revision'])
+                               allow_network=True,consent_revision=p['request_revision'],
+                                 permit=approved(self.budget, 'review', p['body']))
             post.assert_not_called()
         with patch('openai_review.check_web_provenance',side_effect=AssertionError('no disk access')):
             self.prepare()

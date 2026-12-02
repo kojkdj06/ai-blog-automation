@@ -142,7 +142,11 @@ class CandidateAppTests(unittest.TestCase):
         self.assertTrue(selected['selections'])
         self.assertTrue(any(i.value == '근거 후보 없음' for i in self.app.info))
         self.assertTrue(any(t.value == '출처: 제공 기관' for t in self.app.text))
-        self.assertTrue(any(t.value.startswith('원문 발췌:') for t in self.app.text))
+        comparisons = [[item.value for item in column.get('markdown')]
+                       for column in self.app.get('column')]
+        self.assertTrue(any('**등록 원문 발췌**' in column
+                            and any('**60만원**' in value for value in column)
+                            for column in comparisons))
         self.assertFalse(self.app.session_state['publication_ready'])
         self.assertTrue(self.app.session_state['evidence_review_required'])
 

@@ -11,18 +11,21 @@ from streamlit.runtime.scriptrunner_utils.exceptions import StopException
 from app_test_support import app_source
 import blogger_ui as ui
 from blogger_oauth import BloggerConnection, BloggerOAuthError
+from blogger_attempt_store import AttemptStoreError
 from blogger_draft import BloggerDraftClient
 from blogger_transport import HTTPResponse
 from evidence_candidates import build_candidates
+from final_review import ITEMS, STATE, apply_action, synchronize as sync_final
 from manual_sources import make_source
 from recovery import RecoveryStore
 from recovery_restore import RESTORE_TRANSACTION, RestoreTransaction
 from test_blogger_oauth import CONFIG, SECRET, TOKEN, FakeCredentials, FakeFlow, FakeBlogs, catalog
-from test_blogger_draft import FakeTransport
+from test_blogger_draft import FakeTransport, install_test_attempt_stores
 
 
 class BloggerUITests(unittest.TestCase):
     def setUp(self):
+        install_test_attempt_stores(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)/'project'
@@ -66,7 +69,16 @@ class BloggerUITests(unittest.TestCase):
         self.item('selectbox','blogger_target_').select('12345').run()
         self.item('multiselect','blogger_sources_').select(self.source['source_id']).run()
 
+    def complete_final(self):
+        state = dict(self.app.session_state._state.filtered_state)
+        review = sync_final(state)
+        for item in ITEMS:
+            self.assertTrue(apply_action(state, review.epoch, item, 'manual', '가상 등록 원문 직접 대조'))
+        self.app.session_state[STATE] = state[STATE]
+        self.app.run()
+
     def approve(self):
+        self.complete_final()
         self.item('checkbox','blogger_human_').check().run()
         self.item('checkbox','blogger_transfer_').check().run()
         self.assertFalse(self.app.button(key='blogger_send').disabled)
@@ -75,6 +87,26 @@ class BloggerUITests(unittest.TestCase):
         return {k:deepcopy(self.app.session_state[k]) for k in
                 ('draft','draft_title','manual_sources','draft_revision_history','approval','approved_version')
                 if k in self.app.session_state}
+
+    def test_final_review_hold_blocks_ui_and_direct_send_before_token_or_reservation(self):
+        self.connect()
+        self.select()
+        state = self.app.session_state
+        draft, token = ui.current_request(dict(state._state.filtered_state))
+        state['blogger_reviewed'] = state['blogger_approved'] = token
+        self.app.run()
+        self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.assertTrue(any('최종 검수를 완료' in box.value for box in self.app.warning))
+        direct_state = dict(state._state.filtered_state)
+        direct_state['blogger_reviewed'] = direct_state['blogger_approved'] = token
+        with patch.object(self.connection, 'access_token_for', side_effect=AssertionError) as access:
+            ui.action(direct_state, self.root, 'send', token)
+        access.assert_not_called()
+        self.assertEqual(self.client.attempt_state(draft), 'not_attempted')
+        self.assertEqual(self.post.calls, [])
+        self.assertFalse(state['blogger_runtime'].attempts)
+        self.assertIn('최종 검수를 완료', direct_state['blogger_error'])
+        self.assertNotIn('blogger_approved', direct_state)
 
     def test_initial_and_rerun_have_zero_external_calls_and_reuse_handles(self):
         runtime = self.app.session_state['blogger_runtime']
@@ -134,6 +166,25 @@ class BloggerUITests(unittest.TestCase):
         self.assertEqual(len(self.blogs.calls), 1)
         self.assertEqual(self.post.calls, [])
 
+    def test_scope_confirmation_revokes_blogger_consent_without_changing_request(self):
+        transition = '함께 내용을 살펴볼까요?'
+        self.app.text_area(key='draft').set_value(self.app.session_state['draft'] + '\n' + transition).run()
+        self.connect()
+        self.select()
+        self.approve()
+        old, binding = ui.current_request(self.app.session_state)
+        group = next(e for e in self.app.expander if e.label.startswith('판단 불확실 문장'))
+        next(w for w in group.text_input if w.label == '안내 문장으로 제외하는 사유').set_value('글의 진행을 안내함')
+        next(w for w in group.button if w.label == '안내 문장으로 확인').click().run()
+        self.assertFalse(self.app.exception)
+        new, new_binding = ui.current_request(self.app.session_state)
+        self.assertEqual(old.request_sha256, new.request_sha256)
+        self.assertNotEqual(binding, new_binding)
+        self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.assertFalse(self.app.session_state.get('blogger_approved'))
+        self.assertFalse(self.app.session_state.get('blogger_reviewed'))
+        self.assertEqual(self.post.calls, [])
+
     def test_stage_gates_exact_preview_single_draft_and_no_approval_side_effects(self):
         self.app.text_input(key='blogger_config_path').set_value(str(self.config_path)).run()
         self.click('blogger_load')
@@ -156,8 +207,11 @@ class BloggerUITests(unittest.TestCase):
         self.assertIn(draft.body,text)
         self.assertIn(self.source['url'],text)
         self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.complete_final()
+        self.assertTrue(any('사람 확인란' in item.value for item in self.app.info))
         self.item('checkbox','blogger_human_').check().run()
         self.assertTrue(self.app.button(key='blogger_send').disabled)
+        self.assertTrue(any('별도 전송 동의가 필요' in item.value for item in self.app.info))
         self.item('checkbox','blogger_transfer_').check().run()
         before=self.editor()
         self.click('blogger_send')
@@ -166,9 +220,26 @@ class BloggerUITests(unittest.TestCase):
         self.assertFalse(self.app.session_state['publication_ready'])
         self.assertTrue(any('67890' in s.value and 'DRAFT' in s.value for s in self.app.success))
         self.app.run()
+        self.assertTrue(any('이 요청은 이미 시도했습니다' in item.value for item in self.app.warning))
         ui.action(self.app.session_state,self.root,'send',binding)
         self.assertEqual(len(self.post.calls),1)
         self.assertIs(self.app.session_state['blogger_runtime'].client,self.client)
+
+    def test_unavailable_ledger_disables_button_and_direct_callback(self):
+        self.connect()
+        self.select()
+        self.approve()
+        _, token = ui.current_request(self.app.session_state)
+        with patch.object(self.client._store, 'status', side_effect=AttemptStoreError()):
+            self.app.run()
+            self.assertFalse(self.app.exception)
+            self.assertTrue(self.app.button(key='blogger_send').disabled)
+            self.assertTrue(any('원장을 안전하게 확인할 수 없어' in item.value
+                                for item in self.app.warning))
+            # Call the previously approved action despite the disabled button.
+            with patch('streamlit.session_state', self.app.session_state):
+                ui.action(self.app.session_state, self.root, 'send', token)
+        self.assertFalse(self.post.calls)
 
     def test_title_body_and_registered_source_changes_revoke_both_checks(self):
         self.connect(); self.select(); self.approve()
@@ -179,7 +250,9 @@ class BloggerUITests(unittest.TestCase):
             self.assertFalse(self.item('checkbox','blogger_human_').value)
             self.assertFalse(self.item('checkbox','blogger_transfer_').value)
             self.assertTrue(self.app.button(key='blogger_send').disabled)
+            self.assertTrue(any(item.value == ui.RECONFIRMATION_NEEDED for item in self.app.info))
             self.approve()
+            self.assertFalse(any(item.value == ui.RECONFIRMATION_NEEDED for item in self.app.info))
         changed=make_source('변경 자료','기관',url=self.source['url'],text='수정된 가상 원문',previous=self.source)
         self.app.session_state['manual_sources']=[changed]
         self.app.run()
@@ -242,7 +315,13 @@ st.button('가상 이전 확인 콜백', key='test_changed_preview', on_click=ch
         self.assertEqual(self.editor(),before)
         self.assertTrue(self.app.session_state['blogger_runtime'].uncertain)
         self.assertTrue(self.app.button(key='blogger_send').disabled)
+        notices = [item.value for item in self.app.error if '결과 불확정' in item.value]
+        self.assertEqual(len(notices), 1)
+        self.assertIn('Blogger 관리자에서', notices[0])
+        self.assertIn('이 세션의 추가 전송은 차단', notices[0])
+        self.assertTrue(any('Blogger 비공개 초안** 결과 불확정' in item.value for item in self.app.markdown))
         self.app.text_area(key='draft').set_value('사용자가 편집한 새 내용').run()
+        self.complete_final()
         self.item('checkbox','blogger_human_').check().run()
         self.item('checkbox','blogger_transfer_').check().run()
         self.assertTrue(self.app.button(key='blogger_send').disabled)
@@ -323,6 +402,7 @@ st.button('가상 이전 확인 콜백', key='test_changed_preview', on_click=ch
         self.click('blogger_load')
         self.item('checkbox','blogger_connect_allow_').check().run()
         self.click('blogger_connect')
+        self.assertTrue(any('연결 확인란·OAuth 설정' in item.value for item in self.app.error))
         self.assertEqual(self.editor(),before)
         self.flow.failure=None
         self.item('checkbox','blogger_connect_allow_').check().run()
@@ -330,6 +410,7 @@ st.button('가상 이전 확인 콜백', key='test_changed_preview', on_click=ch
         self.blogs.result=HTTPResponse(403,(SECRET+TOKEN).encode())
         self.item('checkbox','blogger_list_allow_').check().run()
         self.click('blogger_list')
+        self.assertTrue(any('목록 조회 확인란·현재 계정' in item.value for item in self.app.error))
         self.assertEqual(self.editor(),before)
         visible='\n'.join(str(x.value) for kind in ('text','code','json','error','caption','success','warning')
                            for x in getattr(self.app,kind))
@@ -340,6 +421,7 @@ st.button('가상 이전 확인 콜백', key='test_changed_preview', on_click=ch
 
 class BloggerGuardTests(unittest.TestCase):
     def setUp(self):
+        install_test_attempt_stores(self)
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)/'project'; self.root.mkdir()
         self.post=FakeTransport()

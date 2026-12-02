@@ -257,7 +257,8 @@ class OAuthTests(unittest.TestCase):
     def test_auth_recovery_does_not_reset_old_draft_attempt_or_approval_policy(self):
         from blogger_draft import (BloggerDraftClient, BloggerAuthenticationError,
                                    BloggerDuplicateError, BloggerApprovalError)
-        from test_blogger_draft import FakeTransport, prepared, send
+        from test_blogger_draft import FakeTransport, install_test_attempt_stores, prepared, send
+        install_test_attempt_stores(self)
         fake = FakeTransport(HTTPResponse(401, b''))
         client, draft = BloggerDraftClient(fake), prepared()
         with self.assertRaises(BloggerAuthenticationError):

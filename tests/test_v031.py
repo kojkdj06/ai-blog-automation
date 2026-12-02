@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from research import SCENARIOS, get_search_provider, search_mock, search_for_app, ProviderUnavailableError
 from search_types import SearchResult, from_legacy_mock, to_legacy_mock
 from storage import validate_work
@@ -78,7 +79,7 @@ class SearchAppTests(unittest.TestCase):
     def test_ui_roundtrip_and_approval_and_error(self):
         existing={p:p.read_bytes() for p in Path('data').glob('*.json')}
         with tempfile.TemporaryDirectory() as folder:
-            source=Path('app.py').read_text(encoding='utf-8').replace('Path(__file__).resolve().parent','Path('+repr(folder)+')')
+            source=app_source(folder)
             app=AppTest.from_string(source).run()
             def click(label):
                 next(b for b in app.button if b.label==label).click().run()

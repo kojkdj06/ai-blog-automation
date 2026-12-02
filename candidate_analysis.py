@@ -68,6 +68,63 @@ def numeric_values(text):
     return values
 
 
+_SINO_DIGITS = '영일이삼사오육칠팔구'
+_SINO_DAYS = {
+    ('삼' if n >= 30 else '이' if n >= 20 else '') + ('십' if n >= 10 else '')
+    + (_SINO_DIGITS[n % 10] if n % 10 else ''): n for n in range(1, 32)
+}
+_KOREAN_NUMBER = r'(?:[0-9]{1,2}|[일이삼사오육칠팔구십]{1,3})'
+_MONTH = re.compile(rf'(?<![\d가-힣])([0-9]{{4}})\s*년\s*({_KOREAN_NUMBER})\s*월')
+_DAY = rf'{_KOREAN_NUMBER}(?:[ \t]*일)?'
+_DAY_LIST = re.compile(rf'[ \t]*(?:[가-힣]+[ \t]+){{0,6}}?({_DAY}(?:[ \t]*[·ㆍ‧,、][ \t]*{_DAY})*)')
+_FULL_DATE = re.compile(r'(?<![\d-])([0-9]{4})[-./]([0-9]{1,2})[-./]([0-9]{1,2})(?![\d-])'
+                        r'|(?m:^[ \t]*([0-9]{4})([0-9]{2})([0-9]{2})[ \t]*$)')
+
+
+def dated_spans(text):
+    """Yield valid dates with original offsets, without filling in ranges or absent years."""
+    from datetime import date
+
+    def parsed(year, month, day):
+        parts = [int(value) if value.isascii() and value.isdecimal() else _SINO_DAYS.get(value, 0)
+                 for value in (year, month, day)]
+        try:
+            return date(*parts)
+        except ValueError:
+            return None
+
+    found = []
+    for match in _FULL_DATE.finditer(text):
+        value = parsed(*(item for item in match.groups() if item is not None))
+        if value:
+            found.append((value, match.start(), match.end()))
+    for head in _MONTH.finditer(text):
+        tail = _DAY_LIST.match(text, head.end(), min(head.end() + 120, len(text)))
+        if not tail or not tail[1].endswith('일'):
+            continue
+        # Only list enumerated days. A range prefix followed by a range marker gives no list.
+        if re.match(r'[ \t]*(?:[~∼–-]|부터)', text[tail.end():]):
+            continue
+        parts = re.split(r'\s*[·ㆍ‧,、]\s*', tail[1])
+        days = [part.removesuffix('일').strip() if index == len(parts) - 1 or part not in _SINO_DAYS
+                else part for index, part in enumerate(parts)]
+        for day in days:
+            value = parsed(head[1], head[2], day)
+            if value:
+                found.append((value, head.start(), tail.end()))
+    return sorted(found, key=lambda item: (item[1], item[2], item[0]))
+
+
+def missing_schedule_dates(topic, draft, sources):
+    """Find dates for human coverage review only when the topic explicitly asks about a schedule."""
+    if not draft.strip() or not re.search(r'일정|휴관|휴무|마감|운영일|개관일|날짜|기간', topic):
+        return []
+    present = {date for date, _, _ in dated_spans(draft)}
+    expected = {date for source in sources for date, _, _ in dated_spans(source['text'])}
+    return sorted(expected - present)
+
+
+
 def basis(text):
     return dict(cycle='monthly' if re.search(r'매월|월\s*\d|월별', text) else
                 'yearly' if re.search(r'연간|연\s*\d', text) else 'unspecified',

@@ -5,11 +5,13 @@ import json
 import os
 import tempfile
 import unittest
+from uuid import uuid4
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from concurrent.futures import ThreadPoolExecutor
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from search_budget import CreditLedger, BudgetError
 from tavily_provider import TavilyProvider, TavilyError, convert_response, live_search
 from research import get_search_provider
@@ -26,8 +28,12 @@ class TavilyTests(unittest.TestCase):
         self.env.start(); self.addCleanup(self.env.stop)
     def provider(self,transport=None):
         return TavilyProvider(enabled=True,ledger=self.ledger,transport=transport or (lambda *args:copy.deepcopy(FAKE)))
+    def approved_search(self, provider, topic='q'):
+        token = str(uuid4())
+        provider.approve(topic, work_id='work', approval_id=token)
+        return provider.search(topic, work_id='work', approval_id=token)
     def test_conversion_and_no_verified_evidence(self):
-        row=self.provider().search('query')[0]
+        row=self.approved_search(self.provider(), 'query')[0]
         self.assertEqual(row.provider,'tavily'); self.assertEqual(row.metadata['summary'],FAKE['results'][0]['content'])
         self.assertEqual(row.original_access_status,'not_fetched'); self.assertEqual(row.evidence,[])
         self.assertEqual(row.metadata['verification_status'],'insufficient')
@@ -50,21 +56,24 @@ class TavilyTests(unittest.TestCase):
         self.assertEqual(self.ledger.stats()['call_attempts'],0)
     def test_budget_expected_and_reserved_boundary(self):
         ledger=CreditLedger.initialize(Path(self.tmp.name)/'small.db','test',10,used=6,reserved=2)
-        with self.assertRaises(BudgetError): TavilyProvider(enabled=True,ledger=ledger,transport=lambda *a:self.fail('called')).search('q')
+        with self.assertRaises(BudgetError): self.approved_search(TavilyProvider(enabled=True,ledger=ledger,transport=lambda *a:self.fail('called')))
         self.assertEqual(ledger.stats()['call_attempts'],0)
         ledger=CreditLedger.initialize(Path(self.tmp.name)/'edge.db','test',10,used=6,reserved=1)
-        TavilyProvider(enabled=True,ledger=ledger,transport=lambda *a:FAKE).search('q')
-        with self.assertRaises(BudgetError): ledger.reserve(1)
+        self.approved_search(TavilyProvider(enabled=True,ledger=ledger,transport=lambda *a:FAKE))
+        with self.assertRaises(BudgetError): self.approved_search(
+            TavilyProvider(enabled=True,ledger=ledger,transport=lambda *a:self.fail('called')))
         self.assertEqual(ledger.stats()['used_credits'],7)
     def test_concurrent_reservation_and_persistence(self):
         ledger=CreditLedger.initialize(Path(self.tmp.name)/'parallel.db','test',10,used=7)
         def reserve(_):
-            try: ledger.reserve(); return True
+            token = str(uuid4())
+            ledger.issue(token, 'binding')
+            try: ledger.reserve(1, approval_id=token, binding='binding'); return True
             except BudgetError: return False
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(sum(pool.map(reserve,range(2))),1)
         self.assertEqual(CreditLedger(ledger.path,'test').stats()['reserved_credits'],1)
-        with self.assertRaises(BudgetError): CreditLedger(ledger.path,'other').reserve()
+        with self.assertRaises(BudgetError): CreditLedger(ledger.path,'other').reserve(1, approval_id='none', binding='binding')
     def test_auth_timeout_429_separate_no_key_in_errors(self):
         for code,exc in [('authentication',HTTPError('https://api.tavily.com/search',401,'fake-unit-test-secret',{},None)),
                          ('authentication',HTTPError('url',403,'secret',{},None)),
@@ -72,16 +81,28 @@ class TavilyTests(unittest.TestCase):
             with self.subTest(code=code):
                 def transport(*args): raise exc
                 before=self.ledger.stats()
-                with self.assertRaises(TavilyError) as caught: self.provider(transport).search('q')
+                with self.assertRaises(TavilyError) as caught: self.approved_search(self.provider(transport))
                 self.assertEqual(caught.exception.code,code)
                 self.assertNotIn('fake-unit-test-secret',str(caught.exception))
                 self.assertEqual(self.ledger.stats()['reserved_credits'],before['reserved_credits']+1)
     def test_invalid_responses_keep_reservation(self):
         for response in (None,{}, {'results':{}}, {'results':[{}]}, {'results':[{'title':'a','url':'bad','content':'b'}]},dict(FAKE,usage={'credits':'oops'})):
             with self.subTest(response=response):
-                with self.assertRaises(TavilyError) as caught: self.provider(lambda *args:response).search('q')
+                with self.assertRaises(TavilyError) as caught: self.approved_search(self.provider(lambda *args:response))
                 self.assertEqual(caught.exception.code,'invalid_response')
         self.assertEqual(self.ledger.stats()['used_credits'],10)
+    def test_missing_or_empty_usage_keeps_reservation_unsettled(self):
+        for response in ({'results': []}, dict(FAKE, usage={})):
+            with self.subTest(response=response):
+                before = self.ledger.stats()
+                with self.assertRaises(TavilyError) as caught:
+                    self.approved_search(self.provider(lambda *args: response))
+                self.assertEqual(caught.exception.code, 'usage_uncertain')
+                after = self.ledger.stats()
+                self.assertEqual(after['used_credits'], before['used_credits'])
+                self.assertEqual(after['reserved_credits'], before['reserved_credits'] + 1)
+                self.assertEqual(after['call_attempts'], before['call_attempts'] + 1)
+
     def test_fixed_safe_payload_and_key_redaction(self):
         def transport(payload,key,timeout):
             self.assertEqual(payload['search_depth'],'basic'); self.assertFalse(payload['auto_parameters'])
@@ -89,18 +110,18 @@ class TavilyTests(unittest.TestCase):
             self.assertNotIn(key,json.dumps(payload)); self.assertEqual(timeout,10)
             data=copy.deepcopy(FAKE); data['results'][0]['content']=key
             return data
-        result=self.provider(transport).search('q')
+        result=self.approved_search(self.provider(transport))
         self.assertNotIn('fake-unit-test-secret',json.dumps([r.to_dict() for r in result]))
     def test_unexpected_credit_usage_halts_following_calls(self):
         with self.assertRaises(TavilyError) as caught:
-            self.provider(lambda *a:dict(FAKE,usage={'credits':2})).search('q')
+            self.approved_search(self.provider(lambda *a:dict(FAKE,usage={'credits':2})))
         self.assertEqual(caught.exception.code,'unexpected_usage')
         self.assertEqual(self.ledger.stats()['used_credits'],12)
-        with self.assertRaises(BudgetError): self.provider().search('q')
+        with self.assertRaises(BudgetError): self.approved_search(self.provider())
 
     def test_ui_disabled_and_fake_result_roundtrip(self):
         existing={p:p.read_bytes() for p in Path('data').glob('*.json')}
-        source=Path('app.py').read_text(encoding='utf-8').replace('Path(__file__).resolve().parent','Path('+repr(self.tmp.name)+')')
+        source=app_source(self.tmp.name)
         app=AppTest.from_string(source).run()
         def click(label):
             next(b for b in app.button if b.label==label).click().run(); self.assertFalse(app.exception)
@@ -108,7 +129,9 @@ class TavilyTests(unittest.TestCase):
         with patch('tavily_provider.live_search',side_effect=AssertionError('live')):
             with patch.dict(os.environ,{'TAVILY_ENABLE_NETWORK':'0'}): click('Tavily 검색 실행')
             self.assertTrue(app.error)
-            with patch('research.get_search_provider',return_value=self.provider()): click('Tavily 검색 실행')
+            with patch('research.get_search_provider',return_value=self.provider()):
+                click('Tavily 검색 1회 승인')
+                click('Tavily 검색 실행')
         self.assertEqual(app.session_state['sources'],[])
         self.assertFalse(any(r['status']=='verified' for r in app.session_state['verification']))
         click('새 작업 저장'); click('불러오기')

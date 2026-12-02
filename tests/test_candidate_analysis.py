@@ -183,7 +183,7 @@ class AnalysisAppTests(unittest.TestCase):
         self.assertTrue(any('이전 탐색 방식' in i.value for i in self.app.info))
         self.click('근거 후보 탐색')
         book = self.app.session_state['evidence_candidates']
-        self.assertEqual(book['method'], 'lexical_v5')
+        self.assertEqual(book['method'], 'lexical_v7')
         self.assertEqual(book['selections'], {})
         self.assertFalse(self.app.session_state['approval'])
         self.assertFalse(self.app.session_state['publication_ready'])

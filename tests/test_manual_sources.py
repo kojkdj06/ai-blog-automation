@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
+from app_test_support import app_source
 from manual_sources import make_source, validate_sources, revision
 from storage import validate_work
 
@@ -91,8 +92,7 @@ class ManualAppTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        source = Path('app.py').read_text(encoding='utf-8').replace(
-            'Path(__file__).resolve().parent', 'Path(' + repr(self.tmp.name) + ')')
+        source = app_source(self.tmp.name)
         self.app = AppTest.from_string(source).run()
         self.assertFalse(self.app.exception)
 

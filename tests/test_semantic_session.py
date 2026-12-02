@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from openai_budget_fixture import use_budget
+from openai_work import APPROVAL_KEY
 from app_test_support import prepared_app, app_source
 from manual_sources import make_source
 from recovery_restore import RestoreTransaction, RESTORE_TRANSACTION, apply_session_patch
@@ -18,6 +20,7 @@ from test_semantic_review import response_data,envelope,DRAFT,MODEL
 
 class SessionTests(unittest.TestCase):
     def setUp(self):
+        use_budget(self)
         env=patch.dict(os.environ,{'OPENAI_REVIEW_MODEL':MODEL,'OPENAI_API_KEY':'FAKE-ONLY'});env.start();self.addCleanup(env.stop)
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         self.state=dict(active_work_id='A',draft=DRAFT,draft_title='가상 제목',manual_sources=[make_source('자료 제목','가상 기관',text=DRAFT)],approval=True,approved_version='old',verification=['old'],draft_revision_history=[],editing_work=('virtual.json','A'),selected_file='virtual.json')
@@ -44,7 +47,7 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn('semantic_result',self.state)
 
     def test_preview_exact_content_consent_success_ack_does_not_change_editor(self):
-        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
+        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY}
         self.consent();p=self.state['semantic_preview'];body=json.loads(p['body'])
         self.assertEqual(body['model'],MODEL)
         self.assertEqual(p['input']['draft_title'],'가상 제목')
@@ -56,7 +59,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(post.call_count,1)
         result=self.state['semantic_result'];ss.action(self.state,self.root,'ack',result['request_revision'])
         self.assertEqual(self.state['semantic_ack_revision'],result['request_revision'])
-        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
+        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY})
         self.assertFalse(result['publication_ready'])
 
     def test_content_model_work_changes_and_A_B_A_clear_all_previous_state(self):
@@ -85,7 +88,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.state['evidence_candidates']['selections'],{'legacy':'unchanged'})
 
     def test_failure_requires_explicit_new_preview_and_consent(self):
-        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
+        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY}
         self.consent()
         with patch('openai_review.post_response',side_effect=TimeoutError('private')) as post:
             ss.action(self.state,self.root,'execute');ss.action(self.state,self.root,'execute')
@@ -96,7 +99,7 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn('semantic_consent_revision',self.state)
         self.assertNotIn('semantic_preview',self.state)
         self.assertTrue(self.state['approval'])
-        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
+        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY})
 
     def test_interrupted_execution_latches_running_and_blocks_callback_retry(self):
         self.consent()
@@ -148,7 +151,7 @@ class SessionTests(unittest.TestCase):
     def test_preflight_provenance_or_revision_failure_preserves_editor_no_post(self):
         for failure in ('provenance','revision'):
             self.consent()
-            before={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
+            before={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY}
             with patch('openai_review.post_response') as post:
                 if failure=='provenance':
                     with patch('openai_review.check_web_provenance',return_value={'status':'error'}):
@@ -157,7 +160,7 @@ class SessionTests(unittest.TestCase):
                     self.state['semantic_radius_'+self.state['semantic_epoch']]=400
                     ss.action(self.state,self.root,'execute')
                 post.assert_not_called()
-            self.assertEqual(before,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
+            self.assertEqual(before,{k:v for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY})
 
     def test_provenance_error_cannot_be_disabled_by_ui(self):
         with patch('openai_review.check_web_provenance',return_value={'status':'error'}),patch('openai_review.post_response') as post:
@@ -168,6 +171,7 @@ class SessionTests(unittest.TestCase):
 
 class ReviewUITests(unittest.TestCase):
     def setUp(self):
+        use_budget(self)
         env=patch.dict(os.environ,{'OPENAI_REVIEW_MODEL':MODEL,'OPENAI_API_KEY':'FAKE'});env.start();self.addCleanup(env.stop)
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         self.app=prepared_app(app_source(self.root),topic='가상 주제',draft=DRAFT,draft_title='가상 원고 제목')
@@ -208,6 +212,10 @@ class ReviewUITests(unittest.TestCase):
         with patch('openai_review.post_response') as post:
             self.app.run();self.assertFalse(self.app.exception);post.assert_not_called()
         self.assertEqual(self.app.session_state['semantic_attempt']['phase'],'uncertain')
+        notices = [item.value for item in self.app.error
+                   if item.value.startswith('AI 의미 검토 처리 여부를 확인할 수 없음')]
+        self.assertEqual(len(notices), 1)
+        self.assertIn('자동 재시도하지 않으며 새 요청에는 별도 동의가 필요합니다.', notices[0])
         self.assertNotIn('semantic_consent_revision',self.app.session_state._state.filtered_state)
 
     def test_edit_clears_widget_choices_and_result_state(self):
@@ -219,10 +227,10 @@ class ReviewUITests(unittest.TestCase):
     def test_manual_save_load_and_recovery_payload_omit_semantic_state(self):
         self.preview();self.click('새 작업 저장')
         paths=list((self.root/'data').glob('*.json'));self.assertEqual(len(paths),1)
-        data=json.loads(paths[0].read_text())
+        data=json.loads(paths[0].read_text(encoding='utf-8'))
         self.assertNotIn('semantic_',json.dumps(data))
         for p in (self.root/'data/private/recovery').glob('*.json'):
-            self.assertNotIn('semantic_',p.read_text())
+            self.assertNotIn('semantic_',p.read_text(encoding='utf-8'))
         self.assertNotIn('semantic_preview',self.app.session_state._state.filtered_state)
 
     def test_load_same_work_clears_old_preview_and_widget_keys(self):

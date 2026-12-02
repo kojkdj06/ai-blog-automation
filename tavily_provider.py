@@ -1,14 +1,16 @@
 """Tavily 준비 어댑터. 기본 비활성, 원문 수집·사실 검증 없음."""
 import hashlib
+import hmac
 import json
 import os
 import socket
+from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime
 from urllib import request, error
 from zoneinfo import ZoneInfo
 from search_types import SearchResult
-from search_budget import CreditLedger, BudgetError
+from search_budget import ApprovalError, CreditLedger, BudgetError
 
 
 def configured_ledger_path(period):
@@ -32,9 +34,31 @@ class TavilyError(ValueError):
         super().__init__(message)
 
 
+def search_payload(topic):
+    return dict(query=topic, search_depth='basic', auto_parameters=False, max_results=5,
+                include_answer=False, include_raw_content=False, include_images=False, include_usage=True)
+
+
+def approval_binding(payload, work_id, key, work_version=None):
+    encoded = json.dumps([work_id, work_version, payload, key], ensure_ascii=False, sort_keys=True).encode('utf-8')
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def require_free_plan(key, period):
+    fingerprint = hashlib.sha256(key.encode('utf-8')).hexdigest()
+    if (os.environ.get('TAVILY_FREE_CONFIRMED_PERIOD') != period
+            or not hmac.compare_digest(os.environ.get('TAVILY_FREE_KEY_SHA256', '').encode('utf-8'),
+                                       fingerprint.encode('ascii'))):
+        raise TavilyError('free_plan_unconfirmed',
+                          '이 Tavily 키의 당월 무료 플랜과 종량제 비활성을 확인하세요.')
+
+
 def live_search(payload, key, timeout=10, *, allow_network=False):
-    if not allow_network:
+    if not allow_network or os.environ.get('TAVILY_ENABLE_NETWORK') != '1':
         raise TavilyError('disabled','실제 Tavily 요청은 기본 비활성화되어 있습니다.')
+    require_free_plan(key, datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y-%m'))
+    if type(payload) is not dict or payload != search_payload(payload.get('query')):
+        raise TavilyError('invalid_query','승인된 Tavily Basic 검색 형식만 전송할 수 있습니다.')
     req=request.Request('https://api.tavily.com/search',data=json.dumps(payload).encode('utf-8'),
                         headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},method='POST')
     # 인증 헤더가 다른 호스트로 전달되지 않게 redirect를 차단합니다.
@@ -77,7 +101,7 @@ class TavilyProvider:
         return cls(enabled=os.environ.get('TAVILY_ENABLE_NETWORK')=='1',
                    ledger=CreditLedger(path,period))
 
-    def search(self, topic, scenario=None):
+    def _credentials(self, topic):
         if not self.enabled:
             raise TavilyError('disabled','Tavily 실제 검색은 비활성 상태입니다. 외부 요청을 실행하지 않았습니다.')
         key=os.environ.get('TAVILY_API_KEY','').strip()
@@ -87,9 +111,29 @@ class TavilyProvider:
             raise TavilyError('invalid_query','검색 주제를 입력해 주세요.')
         if self.ledger is None:
             raise BudgetError('무료 예산 원장이 설정되지 않아 호출을 차단했습니다.')
-        payload=dict(query=topic,search_depth='basic',auto_parameters=False,max_results=5,
-                     include_answer=False,include_raw_content=False,include_images=False,include_usage=True)
-        self.ledger.reserve(1)
+        if self.transport is None:
+            require_free_plan(key, datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y-%m'))
+        return key
+
+    def approve(self, topic, *, work_id, approval_id, work_version=None):
+        key = self._credentials(topic)
+        if not work_id or not approval_id:
+            raise ApprovalError('현재 작업에 대한 명시적 승인이 필요합니다.')
+        self.ledger.issue(approval_id, approval_binding(search_payload(topic), work_id, key, work_version))
+
+    def search(self, topic, scenario=None, *, work_id=None, approval_id=None, work_version=None, dispatch_guard=None):
+        key = self._credentials(topic)
+        if not work_id or not approval_id:
+            raise ApprovalError('실제 검색을 승인한 후 실행하세요.')
+        payload = search_payload(topic)
+        binding = approval_binding(payload, work_id, key, work_version)
+        with (dispatch_guard() if dispatch_guard else nullcontext(True)) as allowed:
+            if allowed:
+                attempt_id = self.ledger.reserve(1, approval_id=approval_id, binding=binding)
+            else:
+                self.ledger.cancel_approval(approval_id, binding)
+        if not allowed:
+            raise TavilyError('stopped', '계획이 중단되어 호출을 시작하지 않았습니다. 검색하려면 새 승인이 필요합니다.')
         try:
             if self.transport is not None:
                 data=self.transport(payload,key,10)
@@ -106,11 +150,15 @@ class TavilyProvider:
                 return value
             data=scrub(data)
             rows=convert_response(data)
-            usage=data.get('usage',{})
-            actual=usage.get('credits',1) if type(usage) is dict else None
+            usage = data.get('usage')
+            if 'usage' not in data or (type(usage) is dict and 'credits' not in usage):
+                raise TavilyError('usage_uncertain', '사용 크레딧을 확인하지 못했습니다. 예약량은 유지됩니다. '
+                                  'Tavily 사용량을 확인하세요. 자동 재시도하지 않습니다.')
+            actual = usage.get('credits') if type(usage) is dict else None
             if type(actual) is not int or actual < 0:
-                raise TavilyError('invalid_response','사용 크레딧 정보가 올바르지 않습니다. 예약량은 유지됩니다.')
-            self.ledger.settle(1,actual)
+                raise TavilyError('invalid_response', '사용 크레딧이 불확실하여 예약량을 유지합니다. '
+                                  'Tavily 사용량을 확인하세요. 자동 재시도하지 않습니다.')
+            self.ledger.settle(attempt_id, actual, approval_id=approval_id)
             if actual > 1:
                 raise TavilyError('unexpected_usage','예상보다 많은 사용량이 보고되었습니다. 원장 확인 후 다시 시도하세요.')
             return rows
