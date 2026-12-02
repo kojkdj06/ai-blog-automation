@@ -559,6 +559,9 @@ class BloggerGuardTests(unittest.TestCase):
         with self.assertRaises(BloggerOAuthError):
             ui.load_config(str(internal),self.root)
         link=Path(self.tmp.name)/'link.json'
-        link.symlink_to(path)
+        try:
+            link.symlink_to(path)
+        except OSError:
+            self.skipTest('This Windows account cannot create symlinks.')
         with self.assertRaises(BloggerOAuthError):
             ui.load_config(str(link),self.root)
