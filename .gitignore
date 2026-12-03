@@ -27,3 +27,6 @@ __pycache__/
 /tests/test_tls_diagnostics.py
 /tests/test_tls_offline.py
 /tests/test_tls_probe.py
+
+# Local launcher lock
+.aiblog-offline-start.lock
