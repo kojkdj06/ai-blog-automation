@@ -648,3 +648,34 @@ class RecoveryStore:
         if (verified.sha256 if verified else None) == previous_sha256:
             raise RecoveryError('Save was not committed; the previous snapshot is unchanged.') from None
         raise RecoverySaveUncertain(proposed.sha256) from None
+
+    def archive(self, work_id, *, expected_sha256, destination):
+        """Move a confirmed snapshot out of discovery into a new folder; never delete.
+
+        The JSON moves under the OS lock only while its checksum still equals
+        expected_sha256, so a snapshot changed by anyone else stays in place.
+        The lock file follows after the lock is released. Returns False when only
+        the lock file could not be moved; a lone lock file is never a candidate.
+        """
+        if type(expected_sha256) is not str or re.fullmatch('[0-9a-f]{64}', expected_sha256) is None:
+            raise RecoveryError('A confirmed snapshot checksum is required.')
+        destination = Path(destination).absolute()
+        if destination == self.root or self.root in destination.parents:
+            raise RecoveryError('Archive must be outside the recovery folder.')
+        path = self.path_for(work_id)
+        try:
+            _safe_path(destination)
+            destination.mkdir(parents=True, exist_ok=False, mode=0o700)
+            with self._locked(work_id) as (path, verify):
+                current = self._read(path, work_id)
+                if current is None or current.sha256 != expected_sha256:
+                    raise RecoveryConflict('Snapshot changed; it was kept in place.')
+                verify()
+                os.replace(path, destination / path.name)
+        except OSError:
+            raise RecoveryError('Snapshot could not be archived.') from None
+        try:
+            os.replace(path.with_suffix('.lock'), destination / path.with_suffix('.lock').name)
+        except OSError:
+            return False
+        return True

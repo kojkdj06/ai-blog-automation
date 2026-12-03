@@ -220,10 +220,10 @@ class RestoreUITests(unittest.TestCase):
         self.restore()
         old = self.app.session_state['recovery_contexts'].active
         self.click('새 작업 저장')
+        self.app.text_area(key='draft').set_value('신규 수동 저장 후 추가 편집').run()
         new = self.app.session_state['recovery_contexts'].active
         self.assertNotEqual(new.recovery_work_id, old.recovery_work_id)
         self.assertNotEqual(new.expected_sha256, old.expected_sha256)
-        self.app.text_area(key='draft').set_value('신규 수동 저장 후 추가 편집').run()
         saved = self.store.load(new.recovery_work_id)
         self.assertEqual(saved.work['원고'], '신규 수동 저장 후 추가 편집')
         self.assertEqual(self.original_path.read_bytes(), self.original_bytes)

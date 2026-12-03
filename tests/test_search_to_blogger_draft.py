@@ -15,7 +15,7 @@ from app_test_support import app_source
 from blogger_attempt_store import BloggerAttemptStore
 from blogger_oauth import BloggerConnection
 from final_review import ITEMS, STATE
-from recovery import RecoveryStore
+from recovery import RecoveryError, RecoveryStore
 from search_types import SearchResult
 from source_provenance import lookup_provenance
 from test_blogger_draft import response as blogger_response
@@ -217,8 +217,12 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.go('facts')
             self.control('checkbox', 'approval').check().run()
             self.go('home')
-            self.click('새 작업 저장')
+            # A matching snapshot is normally archived on save; keep one through the
+            # cleanup-failure path so restore without approvals is still exercised.
+            with patch.object(RecoveryStore, 'archive', side_effect=RecoveryError('synthetic')):
+                self.click('새 작업 저장')
             self.assertFalse(self.app.error, [item.value for item in self.app.error])
+            self.assertTrue(any('자동 저장본을 정리하지 못했습니다' in item.value for item in self.app.warning))
             saved_work = self.app.session_state['active_work_id']
             snapshot_store = RecoveryStore(root)
             context = self.app.session_state['recovery_contexts'].active

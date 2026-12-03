@@ -938,6 +938,9 @@ def autosave_new_work():
         return
     if st.session_state.get('recovery_loaded_manual', False):
         return
+    baseline = st.session_state.get('recovery_manual_baseline')
+    if baseline and baseline == (st.session_state.get('active_work_id'), manual_fingerprint()):
+        return  # Identical to the manual file just written: no duplicate snapshot.
     has_content = any(st.session_state.get(k, '').strip()
                       for k in ('topic', 'references', 'draft_title', 'draft'))
     has_content = has_content or REVIEW in st.session_state or any(st.session_state.get(key) for key in MATERIALS)
@@ -982,6 +985,48 @@ def autosave_new_work():
         contexts = save_failed(contexts, error if isinstance(error, RecoveryError)
                                else RecoveryError('Autosave failed.'))
     st.session_state['recovery_contexts'] = contexts
+
+
+def manual_fingerprint():
+    """Digest of what a new manual save writes for the active work."""
+    state = st.session_state
+    work_id = state.get('active_work_id', '')
+    payload = [state.get('topic', ''), state.get('references', ''), state.get('draft_title', ''),
+               state.get('draft', ''), metadata(work_id)]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+                          .encode('utf-8')).hexdigest()
+
+
+ARCHIVE_FAILED = '저장은 완료됐지만 이 세션의 자동 저장본을 정리하지 못했습니다. 자동으로 다시 시도하지 않습니다.'
+ARCHIVE_LOCK_LEFT = '저장은 완료됐고 자동 저장본도 정리했지만 잠금 파일 1개는 옮기지 못했습니다. 복구 후보로는 표시되지 않습니다.'
+
+
+def archive_saved_autosave(source_key, data):
+    """After a successful new manual save, move only this session's matching snapshot.
+
+    Owned means: this session's context for source_key holds a confirmed token and
+    the file still has exactly that checksum. Topic, references and draft must match
+    the manual file. Returns a warning text, or None. Never deletes, never retries.
+    """
+    contexts = st.session_state.get('recovery_contexts', Contexts())
+    context = next((c for c in contexts.entries if c.source_key == source_key), None)
+    if context is None or context.phase != 'ready' or type(context.expected_sha256) is not str:
+        return None
+    try:
+        store = RecoveryStore(data_dir.parent)
+        current = store.load(context.recovery_work_id)
+        if (current is None or current.sha256 != context.expected_sha256 or
+                any(current.work.get(key) != data.get(key) for key in ('블로그 주제', '참고자료', '원고'))):
+            return None
+        day = datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y%m%d')
+        target = data_dir / 'private' / 'recovery-archive' / f'{day}-saved-{context.recovery_work_id}'
+        lock_moved = store.archive(context.recovery_work_id, expected_sha256=current.sha256, destination=target)
+    except Exception:
+        return ARCHIVE_FAILED
+    st.session_state['recovery_contexts'] = Contexts(
+        tuple(c for c in contexts.entries if c.recovery_work_id != context.recovery_work_id),
+        None if contexts.active_id == context.recovery_work_id else contexts.active_id)
+    return None if lock_moved else ARCHIVE_LOCK_LEFT
 
 
 @guard_restore_callback
@@ -1241,6 +1286,7 @@ def render_home_controls():
             filename = file_path.name
             confirmed = confirm_saved_work(file_path, data)
         if confirmed:
+            previous_source = 'new:' + st.session_state.get('active_work_id', '')
             # Transfer permission only after successful manual creation. Tokens
             # remain in their old contexts; autosave allocates/checks a fresh UUID.
             if recovery_autosave_allowed() and not st.session_state.get('recovery_loaded_manual', False):
@@ -1254,6 +1300,12 @@ def render_home_controls():
             st.session_state["recovery_loaded_manual"] = False
             st.session_state['workspace_saved_stamp'] = work_stamp()
             st.success(f"저장되었습니다: {filename}")
+            # The saved file now holds this content; drop our own matching autosave
+            # and skip re-creating it under the new work ID until the content changes.
+            archive_warning = archive_saved_autosave(previous_source, data)
+            st.session_state['recovery_manual_baseline'] = (data['work_id'], manual_fingerprint())
+            if archive_warning:
+                st.warning(archive_warning)
 
     try:
         filenames = sorted(
@@ -1312,6 +1364,11 @@ def render_home_controls():
                 if confirm_saved_work(file_path, data):
                     state['workspace_saved_stamp'] = work_stamp()
                     st.success(f"원고가 저장되었습니다: {selected_file}")
+                    # Same rule as a new save: the file now holds this content.
+                    archive_warning = archive_saved_autosave('new:' + state.get('active_work_id', ''), data)
+                    state['recovery_manual_baseline'] = (state.get('active_work_id'), manual_fingerprint())
+                    if archive_warning:
+                        st.warning(archive_warning)
 
 
 def tavily_binding(state, topic):

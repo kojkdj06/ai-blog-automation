@@ -50,9 +50,12 @@ class SelfCandidateUITests(unittest.TestCase):
         old_bytes = old_path.read_bytes()
         next(b for b in self.app.button if b.label == '복구 후보 다시 확인').click().run()
         next(b for b in self.app.button if b.label == '새 작업 저장').click().run()
+        self.edit('새 수동 작업의 가상 수정')
         new = self.context()
         self.assertNotEqual(new.recovery_work_id, old.recovery_work_id)
-        self.edit('새 수동 작업의 가상 수정')
         from recovery import RecoveryStore
         self.assertEqual(RecoveryStore(self.root).load(new.recovery_work_id).work['원고'], '새 수동 작업의 가상 수정')
-        self.assertEqual(old_path.read_bytes(), old_bytes)
+        # The old snapshot matched the saved file: moved out of discovery, bytes intact.
+        self.assertFalse(old_path.exists())
+        archived = list((self.root / 'data/private/recovery-archive').rglob(old_path.name))
+        self.assertEqual([p.read_bytes() for p in archived], [old_bytes])

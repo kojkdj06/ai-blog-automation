@@ -118,13 +118,18 @@ class AutosaveTests(unittest.TestCase):
         a = self.context()
         source_a = self.app.session_state['active_work_id']
         book_a = deepcopy(self.app.session_state['document_states'])
+        # Edit and save in one interaction, so A's snapshot differs from the saved file
+        # and is kept; B's context starts with the first edit after the save.
+        self.app.text_area(key='draft').set_value('B로 저장할 가상 원고입니다.')
         self.click('새 작업 저장')
+        self.edit('B에서 이어서 쓴 가상 원고입니다.')
         b = self.context()
         self.assertNotEqual(a.recovery_work_id, b.recovery_work_id)
         self.assertEqual(len(self.app.session_state['recovery_contexts'].entries), 2)
         # Controlled source switch simulates returning to the original session work.
         self.app.session_state['active_work_id'] = source_a
         self.app.session_state['document_states'] = book_a
+        self.app.text_area(key='draft').set_value('가상 원고입니다.')
         self.app.run()
         self.assertFalse(self.app.exception)
         returned = self.context()
