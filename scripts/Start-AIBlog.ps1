@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     # Pass GEMINI_FREE_* and GEMINI_API_KEY from the user's environment and allow
-    # HTTPS to the Gemini endpoint only. Everything else stays offline.
+    # public HTTPS (port 443, public IPs only) for Gemini and web collection.
+    # Offline mode (no switch) keeps all external networking off.
     [switch]$GeminiFree
 )
 
@@ -65,51 +66,17 @@ try {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, $set[$name], 'Process')
     }
-    # PowerShell 5.1 drops empty native arguments, so '-' means "no external host".
-    $allowedHosts = if ($GeminiFree) { 'generativelanguage.googleapis.com' } else { '-' }
+    # PowerShell 5.1 drops empty native arguments, so '-' means "offline: no external host".
+    # public-https: only public IPs on port 443; rules live in network_guard.py.
+    $networkMode = if ($GeminiFree) { 'public-https' } else { '-' }
     Set-Location -LiteralPath $root
     $bootstrap = @'
-import ipaddress
-import socket
+import importlib
 import sys
 
-ALLOWED_HOSTS = frozenset(name for name in sys.argv[2].split(",") if name not in ("", "-"))
-allowed_ips = set()
-
-def local(host):
-    if host in (None, "", "localhost", b"localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-def checked(address):
-    host = address[0]
-    if local(host) or (host in allowed_ips and address[1] == 443):
-        return
-    raise OSError("External network is disabled in this launcher.")
-
-def guard(method, select_address):
-    def invoke(sock, *args, **kwargs):
-        checked(select_address(*args, **kwargs))
-        return method(sock, *args, **kwargs)
-    return invoke
-
-for name in ("connect", "connect_ex"):
-    setattr(socket.socket, name, guard(getattr(socket.socket, name), lambda address: address))
-socket.socket.sendto = guard(socket.socket.sendto, lambda *args: args[-1])
-resolve = socket.getaddrinfo
-def resolve_guarded(host, port=None, *args, **kwargs):
-    if local(host):
-        return resolve(host, port, *args, **kwargs)
-    name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
-    if name not in ALLOWED_HOSTS or str(port) not in ("443", "https"):
-        raise OSError("External network is disabled in this launcher.")
-    infos = resolve(host, port, *args, **kwargs)
-    allowed_ips.update(info[4][0] for info in infos)
-    return infos
-socket.getaddrinfo = resolve_guarded
+# argv: app path, mode ("public-https" or "-" for offline). -I removed the project root from sys.path.
+sys.path.insert(0, sys.argv[3])
+importlib.import_module("network_guard").install(public_https=(sys.argv[2] == "public-https"))
 
 from streamlit.web.cli import main
 sys.argv = ["streamlit", "run", sys.argv[1], "--server.address=127.0.0.1",
@@ -120,12 +87,12 @@ main()
     if ($GeminiFree) {
         $present = @(Get-ChildItem Env: | Where-Object { $_.Name -match '^GEMINI_FREE_' -or $_.Name -eq 'GEMINI_API_KEY' } |
                      Select-Object -ExpandProperty Name | Sort-Object)
-        Write-Host ('AI Blog (Gemini free; other networks off): http://127.0.0.1:' + $port)
+        Write-Host ('AI Blog (Gemini free; public HTTPS 443 only): http://127.0.0.1:' + $port)
         Write-Host ('Gemini variables present: ' + $(if ($present) { $present -join ', ' } else { 'none' }))
     } else {
         Write-Host ('AI Blog (offline): http://127.0.0.1:' + $port)
     }
-    $bootstrap | & $python -I -B - $app $allowedHosts
+    $bootstrap | & $python -I -B - $app $networkMode $root
     if ($LASTEXITCODE -ne 0) {
         throw ('Streamlit exited with code ' + $LASTEXITCODE + '. Review the messages above.')
     }

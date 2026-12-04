@@ -16,6 +16,13 @@ class FetchPolicyError(ValueError):
         super().__init__(reason)
 
 
+# 키가 없어도 접근하지 않을 API 호스트(다층 방어). 실행기·런처 모두 이 목록을 재사용합니다.
+BLOCKED_API_HOSTS = frozenset({
+    'api.openai.com', 'api.tavily.com', 'oauth2.googleapis.com',
+    'accounts.google.com', 'www.googleapis.com', 'blogger.googleapis.com',
+})
+
+
 def public_ip(value):
     try:
         ip = ipaddress.ip_address(value)
@@ -49,6 +56,8 @@ def validate_url(url):
     host = host.rstrip('.').lower()
     if host in ('localhost', 'metadata.google.internal', 'metadata', 'instance-data') or host.endswith(('.localhost', '.local', '.internal', '.lan', '.home', '.test', '.invalid')):
         raise FetchPolicyError('blocked_host', '로컬·내부망·메타데이터 호스트는 허용하지 않습니다.')
+    if host in BLOCKED_API_HOSTS:
+        raise FetchPolicyError('blocked_host', '수집 대상이 될 수 없는 API 호스트입니다.')
     try:
         ipaddress.ip_address(host)
     except ValueError:
