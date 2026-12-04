@@ -3,14 +3,16 @@ import hashlib
 import io
 from pathlib import Path
 import ssl
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
 from document_fetcher import get_document_fetcher, FetcherUnavailableError
-from fetch_policy import FetchPolicy
+from fetch_policy import FetchPolicy, FetchPolicyError
 from http_fetcher import HTTPDocumentFetcher, DocumentStore
-from http_transport import PinnedHTTPTransport, resolve_bounded
+from http_transport import PinnedHTTPTransport, PinnedResponse, resolve_bounded
 from search_types import SearchResult
 
 HTML=b'<!doctype html><html><body>Original bytes</body></html>'
@@ -157,14 +159,54 @@ class HTTPFetcherTests(unittest.TestCase):
                         {'content-type':'text/html','content-encoding':'br'}):
             result=self.fetcher(FakeTransport(FakeResponse(headers=headers))).fetch(self.source)
             self.assertNotEqual(result.access_status,'fetched')
-    def test_dns_process_timeout_is_terminated_without_dns(self):
-        from contextlib import nullcontext
-        context=Mock(); receiver=Mock(); sender=Mock(); proc=Mock(); proc.pid=1
-        context.Pipe.return_value=(receiver,sender); context.Process.return_value=proc
-        receiver.poll.return_value=False; proc.is_alive.return_value=True
-        with patch('http_transport.multiprocessing.get_context',return_value=context):
-            with self.assertRaises(TimeoutError): resolve_bounded('example.org',443,time.monotonic()+1)
-        proc.terminate.assert_called_once(); receiver.close.assert_called_once()
+    def test_dns_timeout_raises_without_waiting_for_lookup(self):
+        import threading
+        release=threading.Event()
+        def slow(*args,**kwargs):
+            release.wait(5); return []
+        try:
+            with patch('http_transport.socket.getaddrinfo',side_effect=slow):
+                started=time.monotonic()
+                with self.assertRaises(TimeoutError): resolve_bounded('example.org',443,time.monotonic()+0.2)
+                self.assertLess(time.monotonic()-started,2)
+        finally: release.set()
+    def test_dns_failure_is_dns_failed(self):
+        for side in ({'side_effect':OSError('denied')},{'return_value':[]}):
+            with self.subTest(side=side),patch('http_transport.socket.getaddrinfo',**side):
+                with self.assertRaises(FetchPolicyError) as raised: resolve_bounded('example.org',443,time.monotonic()+5)
+                self.assertEqual(raised.exception.code,'dns_failed')
+    def test_dns_success_dedupes_addresses(self):
+        rows=[(2,1,6,'',('8.8.8.8',443)),(2,1,6,'',('8.8.8.8',443)),(2,1,6,'',('1.1.1.1',443))]
+        with patch('http_transport.socket.getaddrinfo',return_value=rows):
+            self.assertEqual(resolve_bounded('example.org',443,time.monotonic()+5),['8.8.8.8','1.1.1.1'])
+    def run_stdin_bootstrap(self, public_https, host, port):
+        # 런처처럼 python -I - 로 실행하고 network_guard를 먼저 설치합니다. 외부 접속은 하지 않습니다.
+        code=("import sys,time"+chr(10)+"sys.path.insert(0,sys.argv[1])"+chr(10)+
+              "import network_guard"+chr(10)+"network_guard.install(public_https=sys.argv[2]=='1')"+chr(10)+
+              "from http_transport import resolve_bounded"+chr(10)+
+              "from fetch_policy import FetchPolicyError"+chr(10)+
+              "try:"+chr(10)+" print('OK',resolve_bounded(sys.argv[3],int(sys.argv[4]),time.monotonic()+15))"+chr(10)+
+              "except FetchPolicyError as e:"+chr(10)+" print('ERR',e.code)"+chr(10))
+        root=str(Path(__file__).resolve().parents[1])
+        done=subprocess.run([sys.executable,'-I','-B','-',root,'1' if public_https else '0',host,str(port)],
+            input=code,capture_output=True,text=True,timeout=40)
+        self.assertEqual(done.returncode,0,done.stderr)
+        return done.stdout.strip()
+    def test_dns_works_from_stdin_bootstrap_via_guard(self):
+        self.assertIn('127.0.0.1',self.run_stdin_bootstrap(True,'localhost',443))
+    def test_dns_blocked_offline_and_port_80_without_real_lookup(self):
+        self.assertEqual(self.run_stdin_bootstrap(False,'example.org',443),'ERR dns_failed')
+        self.assertEqual(self.run_stdin_bootstrap(True,'example.org',80),'ERR dns_failed')
+    def test_duplicate_set_cookie_allowed_other_duplicates_rejected(self):
+        resp=Mock(); resp.status=200; sock=Mock(); sock.getpeername.return_value=('8.8.8.8',443)
+        resp.getheaders.return_value=[('Content-Type','text/html'),('Set-Cookie','a=1'),('set-cookie','b=2')]
+        headers=PinnedResponse(resp,sock,Mock(),time.monotonic()+5,2,time.monotonic).headers
+        self.assertEqual(headers['content-type'],'text/html'); self.assertEqual(headers['set-cookie'],'a=1')
+        for name in ('Content-Length','Location','Content-Type'):
+            resp.getheaders.return_value=[(name,'1'),(name.lower(),'2')]
+            with self.subTest(name=name),self.assertRaises(FetchPolicyError) as raised:
+                PinnedResponse(resp,sock,Mock(),time.monotonic()+5,2,time.monotonic)
+            self.assertEqual(raised.exception.code,'duplicate_header')
 
 class TransportTests(unittest.TestCase):
     def test_default_tls_context_requires_certificate_and_hostname(self):

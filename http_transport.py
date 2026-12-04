@@ -1,7 +1,6 @@
 """IP 고정 HTTP 전송. 기본 차단. 프록시·쿠키·인증·자동 재시도 없음."""
 import http.client
 import ipaddress
-import multiprocessing
 import socket
 import ssl
 import threading
@@ -17,36 +16,30 @@ def remaining(deadline, clock=time.monotonic):
     return value
 
 
-def _dns_worker(host, port, sender):
-    try:
-        addresses=list(dict.fromkeys(row[4][0] for row in socket.getaddrinfo(host,port,type=socket.SOCK_STREAM)))
-        sender.send(addresses)
-    except Exception:
-        sender.send(None)
-    finally:
-        sender.close()
-
-
 def resolve_bounded(host, port, deadline):
-    """OS DNS 조회를 종료 가능한 별도 프로세스에서 수행합니다."""
-    context=multiprocessing.get_context('spawn')
-    receiver,sender=context.Pipe(duplex=False)
-    process=context.Process(target=_dns_worker,args=(host,port,sender),daemon=True)
-    try:
-        process.start()
-        sender.close()
-        if not receiver.poll(remaining(deadline)):
-            raise TimeoutError('DNS 시간 제한')
-        result=receiver.recv()
-        remaining(deadline)
-        if not result:
-            raise FetchPolicyError('dns_failed','DNS 주소를 확보하지 못했습니다.')
-        return result
-    finally:
-        receiver.close(); sender.close()
-        if process.pid is not None:
-            if process.is_alive(): process.terminate()
-            process.join(timeout=1)
+    """OS DNS 조회를 데몬 스레드에서 수행하고 전체 제한 시간까지만 기다립니다.
+
+    같은 프로세스에서 조회하므로 런처가 설치한 network_guard(socket.getaddrinfo)를 거칩니다.
+    별도 프로세스(spawn)는 stdin 부트스트랩 런처에서 자식이 죽고 방어도 우회하므로 쓰지 않습니다.
+    스레드는 강제 종료할 수 없어 시간 초과 시 버려지며(데몬), 결과는 사용하지 않습니다.
+    """
+    box=[]
+    def work():
+        try:
+            rows=socket.getaddrinfo(host,port,type=socket.SOCK_STREAM)
+            box.append(list(dict.fromkeys(row[4][0] for row in rows)))
+        except Exception:
+            box.append(None)
+    thread=threading.Thread(target=work,name='dns-lookup',daemon=True)
+    thread.start()
+    thread.join(remaining(deadline))
+    if thread.is_alive():
+        raise TimeoutError('DNS 시간 제한')
+    remaining(deadline)
+    result=box[0] if box else None
+    if not result:
+        raise FetchPolicyError('dns_failed','DNS 주소를 확보하지 못했습니다.')
+    return result
 
 
 class PinnedResponse:
@@ -58,6 +51,9 @@ class PinnedResponse:
         self.headers={}
         for key,value in response.getheaders():
             name=key.lower()
+            # 쿠키는 저장·전송하지 않으므로 반복되어도 무해합니다. 첫 값만 두고 나머지는 버립니다.
+            if name=='set-cookie' and name in self.headers:
+                continue
             if name in self.headers:
                 self.close()
                 raise FetchPolicyError('duplicate_header','중복 HTTP 헤더는 허용하지 않습니다.')
