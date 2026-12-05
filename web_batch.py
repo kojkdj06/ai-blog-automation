@@ -1,0 +1,223 @@
+"""Batch web collection: several URLs in order, each tried once, registered as unverified sources.
+
+Reuses web_import.collect_preview (same network rules, raw-file archive and provenance sidecar).
+Adds automatic publisher/date metadata and a noise-trimmed copy of the text. The original extracted
+text and its hashes are stored unchanged; the trimmed copy is a separate row field. No retries.
+"""
+from datetime import date
+from html.parser import HTMLParser
+import re
+from urllib.parse import urlsplit
+
+from html_extraction import HTMLExtractionError, extract_html
+from manual_sources import make_source
+from source_provenance import ProvenanceError, save_provenance
+from web_import import WebImportError, collect_preview
+
+MAX_URLS = 8
+MAX_TITLE = 200
+MAX_PUBLISHER = 100
+
+# Longest matching domain suffix wins. Only well-known public institutions.
+PUBLISHERS = {
+    'mois.go.kr': '행정안전부',
+    'korea.kr': '정책브리핑(대한민국 정책포털)',
+    'seoul.go.kr': '서울특별시',
+    'eiec.kdi.re.kr': 'KDI 경제정보센터',
+    'kdi.re.kr': 'KDI 한국개발연구원',
+    'moef.go.kr': '기획재정부',
+    'mohw.go.kr': '보건복지부',
+    'molit.go.kr': '국토교통부',
+    'moel.go.kr': '고용노동부',
+    'msit.go.kr': '과학기술정보통신부',
+    'mss.go.kr': '중소벤처기업부',
+    'fsc.go.kr': '금융위원회',
+    'fss.or.kr': '금융감독원',
+    'kinfa.or.kr': '서민금융진흥원',
+    'nts.go.kr': '국세청',
+    'nps.or.kr': '국민연금공단',
+    'bokjiro.go.kr': '복지로',
+    'gov.kr': '정부24',
+    'bok.or.kr': '한국은행',
+    'wikipedia.org': '위키백과',
+}
+
+PUBLISHED_KEYS = ('article:published_time', 'og:article:published_time', 'datepublished', 'dc.date.issued',
+                  'dc.date', 'pubdate', 'publishdate', 'article:published')
+_DATE = re.compile(r'(?<!\d)((?:19|20)\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})(?!\d)')
+_NOISE = re.compile(
+    r'^(?:loading\.*|로딩\s*중\.*|공유(?:하기)?|sns\s*공유.*|페이스북|트위터|카카오(?:톡|스토리)?|밴드|url\s*복사|링크\s*복사'
+    r'|인쇄|프린트|글자\s*크기.*|글자\s*(?:확대|축소)|본문\s*바로가기|메뉴(?:\s*(?:바로가기|열기|닫기))?|전체\s*메뉴'
+    r'|목록|목록으로|맨\s*위로|top|스크랩|좋아요|이전|다음|닫기|검색|로그인|회원가입|사이트맵|home|홈)$', re.I)
+
+
+class WebBatchError(ValueError):
+    pass
+
+
+def parse_urls(text):
+    """One URL per line (blank lines and repeats ignored). More than MAX_URLS is rejected, not truncated."""
+    urls = list(dict.fromkeys(line.strip() for line in str(text).splitlines() if line.strip()))
+    if not urls:
+        raise WebBatchError('수집할 URL을 한 줄에 하나씩 입력하세요.')
+    if len(urls) > MAX_URLS:
+        raise WebBatchError(f'한 번에 최대 {MAX_URLS}개까지 수집할 수 있습니다. 현재 {len(urls)}개입니다.')
+    return urls
+
+
+class _Meta(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.values = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag != 'meta':
+            return
+        attrs = {key.lower(): value for key, value in attrs if value is not None}
+        name = (attrs.get('property') or attrs.get('name') or attrs.get('itemprop') or '').strip().lower()
+        content = (attrs.get('content') or '').strip()
+        if name and content:
+            self.values.setdefault(name, content)
+
+    handle_startendtag = handle_starttag
+
+
+def read_meta(raw, encoding='utf-8'):
+    """First value of each <meta property|name|itemprop> in the document head region."""
+    try:
+        parser = _Meta()
+        parser.feed(raw[:200_000].decode(encoding, errors='replace'))
+        return parser.values
+    except Exception:
+        return {}
+
+
+def _clean_name(value):
+    value = ' '.join(str(value).split())
+    if not value or len(value) > MAX_PUBLISHER or any(ord(c) < 32 for c in value):
+        return ''
+    return value
+
+
+def publisher_for(meta, url):
+    """og:site_name, then the institution table, then the plain domain."""
+    name = _clean_name(meta.get('og:site_name', ''))
+    if name:
+        return name
+    host = (urlsplit(url).hostname or '').lower().rstrip('.')
+    for domain in sorted(PUBLISHERS, key=len, reverse=True):
+        if host == domain or host.endswith('.' + domain):
+            return PUBLISHERS[domain]
+    return host[4:] if host.startswith('www.') else host
+
+
+def _valid_date(year, month, day):
+    try:
+        return date(int(year), int(month), int(day)).isoformat()
+    except ValueError:
+        return ''
+
+
+def published_for(meta, text):
+    """(YYYY-MM-DD, basis). basis is 'meta', 'body_estimate' (first date pattern in the body) or ''."""
+    for key in PUBLISHED_KEYS:
+        found = _DATE.search(meta.get(key, '')) or re.match(r'(\d{4})(\d{2})(\d{2})', meta.get(key, ''))
+        if found:
+            iso = _valid_date(*found.groups())
+            if iso:
+                return iso, 'meta'
+    for found in _DATE.finditer(text):
+        iso = _valid_date(*found.groups())
+        if iso:
+            return iso, 'body_estimate'
+    return '', ''
+
+
+def _norm(value):
+    return ' '.join(value.split()).casefold()
+
+
+def _title_parts(title):
+    parts = [title] + [p for p in re.split(r'\s+[|\-–:·]\s+', title) if p]
+    return [_norm(p) for p in dict.fromkeys(parts) if len(_norm(p)) >= 4]
+
+
+def clean_text(title, text):
+    """Drop leading menu/share/"Loading..." noise using simple rules; '' means "no trimmed copy".
+
+    Rules (paragraphs are separated by blank lines; only whole paragraphs are removed, so the result is
+    always made of original lines): (1) if a title string appears in a leading paragraph, start there;
+    (2) otherwise drop leading noise or very short paragraphs up to the first real paragraph; (3) then drop
+    standalone noise words among the first paragraphs. A result that would remove most of the text is refused.
+    """
+    paragraphs = text.split('\n\n')
+    start = 0
+    parts = _title_parts(title or '')
+    for index, paragraph in enumerate(paragraphs[:40]):
+        if any(part in _norm(paragraph) for part in parts):
+            start = index
+            break
+    else:
+        while (start < min(len(paragraphs), 30) and len(paragraphs[start].strip()) < 30
+               and (_NOISE.match(paragraphs[start].strip()) or len(paragraphs[start].strip()) <= 12)):
+            start += 1
+    kept = paragraphs[start:]
+    head = [p for p in kept[:15] if not _NOISE.match(p.strip())]
+    kept = head + kept[15:]
+    result = '\n\n'.join(kept).strip()
+    if not result or result == text.strip() or len(result) < 0.3 * len(text):
+        return ''
+    return result
+
+
+def _display_date(item):
+    return item['published_at'] + (' (추정)' if item['basis'] == 'body_estimate' and item['published_at'] else '')
+
+
+def table(items):
+    """Rows for the result table: status, title, publisher, date, characters, reason."""
+    return [{'결과': item['status'], '제목': item['title'] or item['url'], '출처': item['publisher'],
+             '발행일': _display_date(item), '글자 수': f"{item['chars']:,}" if item['chars'] else '', '사유': item['reason']} for item in items]
+
+
+def collect_batch(urls, root, *, existing=(), collect=None):
+    """Collect each URL once, in order. Returns (items, new_rows); failures are skipped with a reason."""
+    collect = collect or collect_preview
+    seen = {row['url'] for row in existing if row.get('url')}
+    items, rows = [], []
+    for url in urls:
+        item = dict(url=url, status='실패', title='', publisher='', published_at='', basis='', chars=0, reason='')
+        items.append(item)
+        try:
+            preview = collect(url, root, enabled=True)
+            if preview.final_url in seen:
+                item.update(status='건너뜀', title=preview.title or '', reason='이미 등록된 자료입니다.')
+                continue
+            with open(preview.storage_path, "rb") as stored:
+                raw = stored.read()
+            meta = read_meta(raw, extract_html(raw).encoding)
+            title = ' '.join((preview.title or '').split())[:MAX_TITLE]
+            publisher = publisher_for(meta, preview.final_url)
+            published_at, basis = published_for(meta, preview.text)
+            trimmed = clean_text(title, preview.text)
+            if not title:
+                title = (publisher + ' 웹 자료')[:MAX_TITLE]
+            row = make_source(title, publisher, url=preview.final_url, published_at=published_at,
+                              text=preview.text, clean_text=trimmed, published_basis=basis)
+            row['source_id'] = preview.source_id
+            save_provenance(root, preview, row)
+        except WebImportError as error:
+            item['reason'] = str(error)
+        except (HTMLExtractionError, ProvenanceError, OSError):
+            item['reason'] = '원본 보관·출처 기록을 확인하지 못했습니다. 저장 위치를 확인하세요.'
+        except ValueError:
+            item['reason'] = '자료 형식을 확인하지 못했습니다(제목·출처·본문 길이).'
+        except Exception:
+            item['reason'] = '수집 처리 중 오류가 발생했습니다.'
+        else:
+            seen.add(row['url'])
+            rows.append(row)
+            item.update(status='등록(미검증)', title=title, publisher=publisher, published_at=published_at,
+                        basis=basis, chars=len(preview.text))
+    return items, rows
+

@@ -34,6 +34,8 @@ import openai_work
 import gemini_operating as gemini
 from ai_mode import gemini_free_enabled, legacy_openai_enabled
 import publication
+import web_batch
+from check_summary import build as build_check_summary
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
 from tavily_provider import TavilyError, approval_binding, search_payload
 from search_budget import BudgetError
@@ -325,6 +327,18 @@ def record_generation_consent(prepared, widget_key):
         state['ai_generation_error'] = str(failure)
 
 
+@guard_restore_callback
+def approve_and_generate(prepared):
+    """One click = consent for the current request + exactly one generation call (no retry)."""
+    state = st.session_state
+    if prepared is None or prepared != state.get('ai_generation_prepared'):
+        return
+    key = 'ai_generation_consent_' + prepared[0]
+    state[key] = True
+    record_generation_consent(prepared, key)
+    execute_generation_request(prepared)
+
+
 def selected_generation_sources():
     registered = {row['source_id']: row for row in st.session_state.get('manual_sources', [])}
     return [registered[source_id] for source_id in st.session_state.get('ai_generation_source_ids', [])
@@ -370,6 +384,30 @@ def prepare_generation_request():
         state['ai_generation_error'] = str(error)
     else:
         state['ai_generation_prepared'] = (request_id, binding)
+
+
+def run_local_checks():
+    """After a generation: evidence candidates -> 4A local review -> quality start. Local only: the
+    Gemini/OpenAI meaning review is never run here. A failure here never undoes the generated draft."""
+    import content_quality
+    import semantic_session
+    state = st.session_state
+    state.pop('auto_check_error', None)
+    state['auto_check_order'] = []
+    try:
+        find_candidates()
+        state['auto_check_order'].append('evidence_candidates')
+        semantic_session.synchronize(state)  # a new draft re-binds the review owner before the local review
+        semantic_session.action(state, data_dir.parent, 'local')
+        if state.get('semantic_review') is None:
+            raise RuntimeError('local review missing')
+        state['auto_check_order'].append('local_review')
+        current = content_quality.synchronize(state)
+        if current is not None:
+            content_quality.apply_action(state, data_dir.parent, current[0].epoch, 'start')
+        state['auto_check_order'].append('quality')
+    except Exception:
+        state['auto_check_error'] = '자동 점검 일부를 실행하지 못했습니다. 4. 근거 확인 화면에서 직접 실행하세요.'
 
 
 @guard_restore_callback
@@ -437,6 +475,7 @@ def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=No
             if next_approval:
                 updates[openai_work.APPROVAL_KEY] = next_approval
             apply_session_patch(state, updates, ['ai_generation_review_needed'])
+            run_local_checks()
     except Exception as error:
         with result_guard() if result_guard else nullcontext(True) as active:
             if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
@@ -448,6 +487,13 @@ def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=No
                 state['ai_generation_error'] = str(error)
             else:
                 state['ai_generation_error'] = 'AI 요청 또는 원고 반영 결과를 확인하지 못했습니다.'
+
+
+def one_click_generation():
+    """Single consent+generate button, except while the conditional integrated run is waiting for its
+    own two-step consent (it drives execute_generation_request itself)."""
+    state = st.session_state
+    return not legacy_openai_enabled() and not state.get('workflow_source')
 
 
 def render_generation_request():
@@ -494,17 +540,28 @@ def render_generation_request():
             openai_work.render_cost(st, 'generation', body, budget_preview)
             label = ('이 원고 생성 요청의 실제 전송 내용을 확인했습니다.' if budget_preview.reuse
                      else '전송 범위와 비용 한도를 확인했으며 이 작업의 OpenAI 호출을 승인합니다.')
-        else:
+        elif not one_click_generation():
             try:
                 st.caption(gemini.quota_status())
             except gemini.GeminiError as failure:
                 st.warning(str(failure))
-        bind(st.checkbox, label,
-                    key=consent_key, on_change=record_generation_consent, args=(prepared, consent_key))
+        if not one_click_generation():
+            bind(st.checkbox, label,
+                        key=consent_key, on_change=record_generation_consent, args=(prepared, consent_key))
     attempt_key = prepared[0] if prepared else 'unprepared'
-    action_button(st.button, '실제 AI 원고 생성', key='ai_generation_execute_' + attempt_key,
-              on_click=execute_generation_request, args=(prepared,),
-              disabled=prepared is None or state.get('ai_generation_consent_revision') != prepared)
+    if one_click_generation():
+        if prepared is not None:
+            summary = gemini.generation_summary(body)
+            st.caption(f"전송 내용 요약: 등록 자료 {summary.get('sources', '?')}건 · 전달 본문 {summary.get('chars', '?')}자 · "
+                       + gemini.quota_status())
+            st.caption('버튼을 누르면 위 전송 내용을 확인하고 "' + gemini.PUBLIC_CONSENT + '"에 동의한 것으로 처리하며, '
+                       'Gemini 호출을 정확히 1회 합니다. 자동 재시도는 없습니다.')
+        action_button(st.button, '동의하고 원고 생성', key='ai_generation_execute_' + attempt_key,
+                      on_click=approve_and_generate, args=(prepared,), disabled=prepared is None)
+    else:
+        action_button(st.button, '실제 AI 원고 생성', key='ai_generation_execute_' + attempt_key,
+                  on_click=execute_generation_request, args=(prepared,),
+                  disabled=prepared is None or state.get('ai_generation_consent_revision') != prepared)
     if state.get('ai_generation_error'):
         st.error(state['ai_generation_error'])
 
@@ -706,10 +763,60 @@ def register_web_preview():
         st.session_state['web_error'] = '등록을 반영하지 못했습니다. 등록 자료 목록과 복구 상태를 확인하세요.'
 
 
+@guard_restore_callback
+def run_web_batch():
+    """One click: collect each URL once, in order, and register the successes as unverified sources."""
+    state = st.session_state
+    if transition_pending(state):
+        return
+    for key in ('web_batch_results', 'web_error', 'web_notice'):
+        state.pop(key, None)
+    if not state.get('web_enabled'):
+        state['web_error'] = '실제 웹 원문 수집을 먼저 활성화하세요.'
+        return
+    try:
+        urls = web_batch.parse_urls(state.get('web_batch_urls', ''))
+    except web_batch.WebBatchError as error:
+        state['web_error'] = str(error)
+        return
+    owner = request_owner(state)
+    rows = state.get('manual_sources', [])
+    items, added = web_batch.collect_batch(urls, data_dir.parent, existing=rows)
+    if not owns_response(state, owner):
+        return
+    state['web_batch_results'] = items
+    if not added:
+        state['web_error'] = '등록된 자료가 없습니다. 아래 표의 사유를 확인하세요. 자동으로 다시 시도하지 않습니다.'
+        return
+    try:
+        updates = dict(manual_sources=rows + added, approval=False, approved_version='', checked=None,
+                       manual_checked_revision='', verification=[], evidence_candidates=None,
+                       candidate_widget_epoch=str(uuid.uuid4()),
+                       web_notice=f'{len(added)}건을 미검증 자료로 등록했습니다. 원문 대조는 최종 검수에서 합니다.')
+        apply_session_patch(state, updates, ['web_error'])
+    except Exception:
+        state['web_error'] = '등록을 반영하지 못했습니다. 등록 자료 목록과 복구 상태를 확인하세요.'
+
+
 def render_web_import():
     st.subheader('웹 HTML 원문 가져오기')
     st.caption('명시적으로 활성화하고 수집 버튼을 누를 때만 해당 URL에 요청합니다. 원문 파일은 로컬에 보관되며 사실 검증이나 AI 전송은 수행하지 않습니다.')
     enabled = bind(st.checkbox, '실제 웹 원문 수집 활성화', key='web_enabled')
+    bind(st.text_area, '수집할 원문 URL (한 줄에 하나, 최대 8개)', key='web_batch_urls', height=120)
+    action_button(st.button, '웹 원문 일괄 수집·등록', key='web_batch_run', on_click=run_web_batch)
+    st.caption('순서대로 한 번씩만 수집합니다(자동 재시도 없음). 출처·발행일은 페이지 정보에서 자동으로 채우며 '
+               '본문에서 찾은 날짜는 "추정"으로 표시합니다. 등록한 자료는 미검증이므로 최종 검수에서 원문을 대조하세요.')
+    if st.session_state.get('web_error'):
+        st.warning(st.session_state['web_error'])
+    if st.session_state.get('web_notice'):
+        st.info(st.session_state['web_notice'])
+    if st.session_state.get('web_batch_results'):
+        st.dataframe(web_batch.table(st.session_state['web_batch_results']), hide_index=True)
+    with st.expander('단건 수집·미리보기 후 직접 확인 등록 (고급)', expanded=False):
+        render_single_web_import(enabled)
+
+
+def render_single_web_import(enabled):
     url = bind(st.text_input, '수집할 원문 URL', key='web_url', on_change=reset_web_preview)
     if action_button(st.button, 'HTML 원문 수집', key='web_fetch') and not transition_pending(st.session_state):
         owner = request_owner(st.session_state)
@@ -1570,8 +1677,37 @@ def render_sources():
                       on_click=delete_manual, args=(row['source_id'],))
 
 
-def render_draft():
+def render_check_summary(review):
+    state = st.session_state
+    if state.get('auto_check_error'):
+        st.warning(state['auto_check_error'])
+    summary = build_check_summary(review, title=state.get('draft_title', ''), draft=state.get('draft', ''),
+                                  topic=state.get('topic', ''), sources=state.get('manual_sources', []))
+    if summary is None:
+        return
+    with st.container(border=True):
+        st.subheader('자동 점검 요약 (로컬 점검 · 사실 검증 아님)')
+        columns = st.columns(4)
+        columns[0].metric('문장 수', summary['sentences'])
+        columns[1].metric('근거 후보 있음', summary['with_evidence'])
+        columns[2].metric('근거 후보 없음', summary['without_evidence'])
+        columns[3].metric('수치·날짜 불일치 의심', summary['mismatches'])
+        for warning in summary['quality_warnings']:
+            st.warning('품질 경고 · ' + warning)
+        if not summary['quality_warnings']:
+            st.caption('품질 경고 없음')
+        if summary['attention']:
+            st.markdown('**확인이 필요한 문장**')
+            for row in summary['attention']:
+                st.text(f"{row['number']}. {row['text']}  → " + ' / '.join(row['reasons']))
+        else:
+            st.caption('자동 점검에서 따로 표시한 문장이 없습니다. 최종 검수는 그대로 필요합니다.')
+        st.caption('근거 후보는 원문과 글자가 겹치는 구절일 뿐입니다. 원문 대조와 최종 검수 3단계는 사람이 합니다.')
+
+
+def render_draft(semantic=None):
     st.header("3. 원고 작성 및 편집")
+    render_check_summary(semantic[0] if semantic else None)
     pending = transition_pending(st.session_state)
     owner = request_owner(st.session_state)
     topic = st.session_state.get("topic", "")
@@ -2039,7 +2175,7 @@ if visible('sources'):
 if visible('draft'):
     draft_stamp = work_stamp()
     with st.container():
-        render_draft()
+        render_draft(semantic)
     if draft_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
 review_block = TOPIC_BLOCKED if transition_pending(state) else DRAFT_BLOCKED if draft_pending(state) else ''

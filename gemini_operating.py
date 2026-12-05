@@ -19,7 +19,7 @@ from gemini_wire import (ENDPOINT, MAX_RESPONSE_BYTES, MISSING, MODEL, GeminiRes
                          bind_review_wire, encoded, post_gemini, request_hash, response_text, semantic_envelope)
 from openai_writer import DRAFT_RULES, MAX_DRAFT_BYTES
 from semantic_review import SemanticReviewError, SemanticSourceError, build_request, parse_response
-from writer import build_generation_input
+from writer import MAX_EXCERPT_CHARS, build_generation_input
 
 GENERATION_MODE = 'Gemini 무료 API'
 REVIEW_MODE = 'Gemini 무료 외부 전송'
@@ -109,6 +109,7 @@ def _verify_public(root, sources):
 
 
 MAX_DEFAULT_SOURCES = 8
+MIN_EXCERPT_CHARS = 200
 
 
 def default_generation_sources(rows, *, root, limit=MAX_DEFAULT_SOURCES):
@@ -145,20 +146,24 @@ def _generation_body(instructions, data, schema):
     return body
 
 
+class GeminiInputLimit(GeminiError):
+    pass
+
+
 def _input_reservation(body):
     # UTF-8 wire size plus an allowance is a conservative local estimate, not a provider token count.
     estimate = len(body) + 1024
     if estimate > MAX_INPUT:
-        raise GeminiError('Gemini 입력 상한을 초과했습니다. 출처·문맥 범위를 줄이세요.')
+        raise GeminiInputLimit('Gemini 입력 상한을 초과했습니다. 출처·문맥 범위를 줄이세요.')
     return estimate
 
 
 def prepare_generation(topic, references, sources, *, root):
     if references.strip():
         raise GeminiError('확인되지 않은 참고 메모는 전송할 수 없습니다. 공개 원문을 선택하거나 수동 작성하세요.')
-    data = build_generation_input(topic, '', sources)
+    build_generation_input(topic, '', sources, max_chars=1)  # validates the sources before any further work
     _verify_public(root, sources)
-    allowed = sorted({row['source_id'] for row in data['evidence_excerpts']})
+    allowed = sorted(row['source_id'] for row in sources)
     schema = dict(type='object', additionalProperties=False, required=['draft', 'source_ids'],
                   properties=dict(draft=dict(type='string'), source_ids=dict(
                       type='array', minItems=1, maxItems=len(allowed), items=dict(type='string', enum=allowed))))
@@ -166,7 +171,36 @@ def prepare_generation(topic, references, sources, *, root):
                     'draft는 인용 표기만으로 이루어지지 않는 비어 있지 않은 한국어 초안 문자열입니다. '
                     '초안에 근거를 인용할 때 [자료 ID: <source_id>]로 표기하고 실제 ID를 그대로 넣으세요. '
                     'source_ids는 이 표기에 사용된 ID만 중복 없이 포함하는 비어 있지 않은 문자열 배열입니다.')
-    return _generation_body(instructions, data, schema)
+    def build(cap):
+        return _generation_body(instructions, build_generation_input(topic, '', sources, max_chars=cap), schema)
+
+    # Share the fixed request budget (MAX_INPUT) among the sources: the largest per-source excerpt that fits,
+    # at most MAX_EXCERPT_CHARS. Size limit, usage reservation and retry rules are unchanged.
+    try:
+        return build(MAX_EXCERPT_CHARS)
+    except GeminiInputLimit:
+        low, high = MIN_EXCERPT_CHARS, MAX_EXCERPT_CHARS - 1
+        best = None
+        while low <= high:
+            middle = (low + high) // 2
+            try:
+                best = build(middle)
+                low = middle + 1
+            except GeminiInputLimit:
+                high = middle - 1
+        if best is None:
+            raise
+        return best
+
+
+def generation_summary(body):
+    """Local counts for the consent line: sources, excerpt characters and request bytes."""
+    try:
+        text = json.loads(body)['contents'][0]['parts'][0]['text']
+        excerpts = json.loads(text)['evidence_excerpts']
+        return dict(sources=len(excerpts), chars=sum(len(row['excerpt']) for row in excerpts), bytes=len(body))
+    except (ValueError, KeyError, IndexError, TypeError):
+        return {}
 
 
 def prepare_review(review, draft, sources, title, *, selections, context_radius, root):

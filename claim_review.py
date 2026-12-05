@@ -9,7 +9,7 @@ import json
 import re
 
 from evidence_candidates import build_candidates, context_revision, spans
-from manual_sources import FIELDS, revision, text_hash, validate_sources
+from manual_sources import FIELDS, has_valid_fields, revision, text_hash, validate_sources
 from numeric_analysis import assess_numbers
 from candidate_analysis import dated_spans
 from policy_identity import classify_candidate
@@ -45,7 +45,7 @@ def _inputs(draft, sources, title):
         raise ClaimReviewLimitError('원고·제목·자료 수 제한을 초과했습니다.')
     text_chars = metadata_chars = 0
     for row in sources:
-        if type(row) is not dict or set(row) != FIELDS:
+        if not has_valid_fields(row):
             raise ClaimReviewError('등록 자료 구조가 올바르지 않습니다.')
         if any(type(row[k]) is not str for k in FIELDS - {'version'}):
             raise ClaimReviewError('등록 자료 값이 올바르지 않습니다.')

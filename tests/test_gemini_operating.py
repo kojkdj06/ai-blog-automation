@@ -121,7 +121,11 @@ class FreeGeminiTests(unittest.TestCase):
             gemini.prepare_generation('주제', '업무 메모', [self.source], root=self.root)
         rows = [make_source('가상 공개 원문', '기관', url='https://www.example.org/a',
                             text='가' * 800) for _ in range(8)]
-        with self.assertRaisesRegex(gemini.GeminiError, '입력 상한'):
+        # 자료당 분량은 고정 600자가 아니라 입력 상한 안에서 자료 수로 나눠 배분한다(상한은 그대로).
+        body = gemini.prepare_generation('가상 주제', '', rows, root=self.root)
+        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT)
+        self.assertEqual(gemini.generation_summary(body)['sources'], 8)
+        with patch('gemini_operating.MAX_INPUT', 3000), self.assertRaisesRegex(gemini.GeminiError, '입력 상한'):
             gemini.prepare_generation('가상 주제', '', rows, root=self.root)
         with patch.object(self.provenance, 'return_value', {'status': 'not_available'}):
             with self.assertRaisesRegex(gemini.GeminiError, 'HTTPS 공개 자료'):
@@ -468,19 +472,19 @@ class FreeGeminiTests(unittest.TestCase):
         def button(label):
             return next(item for item in app.button if item.label == label)
 
-        def consent():
+        def prepare():
             if any(item.label == 'AI 원고 생성 요청 다시 준비' for item in app.button):
                 button('AI 원고 생성 요청 다시 준비').click().run()
-            next(x for x in app.checkbox if (x.key or '').startswith('ai_generation_consent_')).check().run()
 
-        consent()
-        self.assertFalse(button('실제 AI 원고 생성').disabled)
+        # 체크박스 없이 버튼 1개: 동의 + 생성 호출 1회.
+        self.assertFalse(any((x.key or '').startswith('ai_generation_consent_') for x in app.checkbox))
+        self.assertFalse(button('동의하고 원고 생성').disabled)
         app.session_state['draft'] = '편집한 원고'
         app.run()
-        self.assertTrue(button('실제 AI 원고 생성').disabled)
-        consent()
+        self.assertTrue(button('동의하고 원고 생성').disabled)
+        prepare()
         with patch('gemini_operating.post_gemini', return_value=response(self.value)) as post:
-            button('실제 AI 원고 생성').click().run()
+            button('동의하고 원고 생성').click().run()
         post.assert_called_once()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state['draft'], self.draft)

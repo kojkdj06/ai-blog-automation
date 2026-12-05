@@ -39,7 +39,10 @@ def validate_generation_text(topic, references):
         raise ValueError('주제는 500자, 참고 메모는 10,000자 이내로 입력하세요.')
 
 
-def build_generation_input(topic, references, manual_sources):
+MAX_EXCERPT_CHARS = 4000
+
+
+def build_generation_input(topic, references, manual_sources, *, max_chars=600):
     """Local-only input: unverified notes plus bounded source-linked text windows.
 
     A literal topic match chooses a window; otherwise use the beginning. This is
@@ -51,14 +54,18 @@ def build_generation_input(topic, references, manual_sources):
     validate_sources(manual_sources)
     if not manual_sources:
         raise ValueError('원문 텍스트가 있는 사용자 자료를 먼저 등록하세요. URL이나 참고 메모만으로 원문을 확인하지 않습니다.')
+    if type(max_chars) is not int or not 1 <= max_chars <= MAX_EXCERPT_CHARS:
+        raise ValueError('자료당 전달 글자 수가 올바르지 않습니다.')
     if len(manual_sources) > 8:
         raise ValueError('가상 원고 생성은 등록 자료 8개까지 지원합니다.')
     excerpts = []
     for row in manual_sources:
-        text = row['text']
+        # The noise-trimmed copy is what the model sees; offsets refer to it. Evidence review keeps using
+        # the original `text` and hash. Rows without a trimmed copy behave exactly as before.
+        text = row.get('clean_text') or row['text']
         found = text.find(topic.strip())
         start = found if found >= 0 else 0
-        end = min(len(text), start + 600)
+        end = min(len(text), start + max_chars)
         excerpts.append(dict(source_id=row['source_id'], source_sha256=row['sha256'],
                              title=row['title'][:200], excerpt=text[start:end], start=start, end=end,
                              context_before=text[max(0, start-100):start],

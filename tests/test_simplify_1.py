@@ -17,10 +17,28 @@ from app_test_support import app_source, prepared_app
 from blogger_draft import body_html
 import gemini_operating as gemini
 import gemini_usage as usage
-from manual_sources import make_source
 import publication
 from test_gemini_operating import KEY, response
 from test_semantic_review import DRAFT
+
+from manual_sources import make_source as _make_source
+import itertools
+
+_ids = itertools.count()
+
+
+def make_source(*args, **kwargs):
+    """Deterministic, letters-only source ids so a random UUID can never trip the sensitive-content regex."""
+    row = _make_source(*args, **kwargs)
+    number, name = next(_ids), ''
+    while True:
+        number, rest = divmod(number, 26)
+        name += chr(97 + rest)
+        if not number:
+            break
+    row['source_id'] = 'source-' + name
+    return row
+
 
 DAY = date(2026, 12, 5)
 
@@ -149,7 +167,7 @@ class GeminiDefaultsTests(SimplifyAppBase):
             self.assertFalse(app.exception)
             self.assertIsNone(self.button(app, 'AI 원고 생성 요청 준비'))
             self.assertIsNone(self.button(app, 'AI 원고 생성 요청 다시 준비'))
-            self.assertTrue(self.button(app, '실제 AI 원고 생성').disabled)
+            self.assertFalse(self.button(app, '동의하고 원고 생성').disabled)
             self.assertTrue(any('실제 AI 원고 생성 요청' in e.label for e in app.expander))
             app.run()
             post.assert_not_called()
@@ -159,9 +177,7 @@ class GeminiDefaultsTests(SimplifyAppBase):
                 dict(draft=self.draft, source_ids=[self.source['source_id']]))) as post:
             app = self.start([self.source])
             post.assert_not_called()
-            next(x for x in app.checkbox if (x.key or '').startswith('ai_generation_consent_')).check().run()
-            post.assert_not_called()
-            self.button(app, '실제 AI 원고 생성').click().run()
+            self.button(app, '동의하고 원고 생성').click().run()
             post.assert_called_once()
             self.assertEqual(app.session_state['draft'], self.draft)
             for _ in range(3):
@@ -170,7 +186,7 @@ class GeminiDefaultsTests(SimplifyAppBase):
             # 완료 후에는 자동으로 새 요청을 준비하지 않는다(재생성은 사용자가 다시 준비).
             self.assertIsNone(app.session_state.get('ai_generation_prepared'))
             self.assertIsNotNone(self.button(app, 'AI 원고 생성 요청 다시 준비'))
-            self.assertTrue(self.button(app, '실제 AI 원고 생성').disabled)
+            self.assertTrue(self.button(app, '동의하고 원고 생성').disabled)
 
     def test_user_can_deselect_and_it_is_not_selected_again(self):
         app = self.start([self.source])
@@ -181,7 +197,7 @@ class GeminiDefaultsTests(SimplifyAppBase):
             app.run()
         self.assertEqual(app.session_state['ai_generation_source_ids'], [])
         self.assertIsNone(app.session_state.get('ai_generation_prepared'))
-        self.assertTrue(self.button(app, '실제 AI 원고 생성').disabled)
+        self.assertTrue(self.button(app, '동의하고 원고 생성').disabled)
 
     def test_at_most_eight_and_only_eligible_sources_are_selected(self):
         rows = [row(f'공개 자료 {n}', url=f'https://www.example.org/{n}') for n in range(10)]

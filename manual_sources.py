@@ -37,18 +37,47 @@ def validate_inputs(title, publisher, url, published_at, text):
             raise ValueError('발행일은 YYYY-MM-DD 형식의 유효한 날짜로 입력하세요.') from None
 
 
-def make_source(title, publisher, url='', published_at='', text='', previous=None):
+def make_source(title, publisher, url='', published_at='', text='', previous=None, *, clean_text='', published_basis=''):
+    """`text` is always the original extracted text. `clean_text` (noise-trimmed copy) and
+    `published_basis` ('meta' | 'body_estimate') are optional extra fields; old rows have neither."""
     validate_inputs(title, publisher, url, published_at, text)
     now = datetime.now(ZoneInfo('Asia/Seoul')).isoformat()
-    return dict(version=1, source_id=previous['source_id'] if previous else str(uuid.uuid4()),
-                provider='user_manual', title=title, publisher=publisher, url=url,
-                published_at=published_at, text=text, sha256=text_hash(text),
-                registered_at=previous['registered_at'] if previous else now, updated_at=now,
-                url_status='unconfirmed' if url else 'not_provided', verification_status='unverified')
+    row = dict(version=1, source_id=previous['source_id'] if previous else str(uuid.uuid4()),
+               provider='user_manual', title=title, publisher=publisher, url=url,
+               published_at=published_at, text=text, sha256=text_hash(text),
+               registered_at=previous['registered_at'] if previous else now, updated_at=now,
+               url_status='unconfirmed' if url else 'not_provided', verification_status='unverified')
+    if clean_text and clean_text != text:
+        row['clean_text'] = clean_text
+    if published_basis:
+        row['published_basis'] = published_basis
+    return row
 
 
 FIELDS = {'version', 'source_id', 'provider', 'title', 'publisher', 'url', 'published_at',
           'text', 'sha256', 'registered_at', 'updated_at', 'url_status', 'verification_status'}
+
+
+# Optional additions to the version-1 row. Rows without them (older saved work) stay valid.
+OPTIONAL_FIELDS = {'clean_text', 'published_basis'}
+PUBLISHED_BASES = ('meta', 'body_estimate')
+
+
+def has_valid_fields(row):
+    return type(row) is dict and FIELDS <= set(row) <= FIELDS | OPTIONAL_FIELDS
+
+
+def _validate_optional(row):
+    if any(type(row[k]) is not str for k in OPTIONAL_FIELDS & set(row)):
+        raise ValueError('사용자 제공 자료의 값은 문자열이어야 합니다.')
+    if 'clean_text' in row:
+        original = {line.strip() for line in row['text'].split('\n')}
+        lines = [line.strip() for line in row['clean_text'].split('\n') if line.strip()]
+        if (not lines or row['clean_text'] == row['text'] or len(row['clean_text']) > len(row['text'])
+                or any(line not in original for line in lines)):
+            raise ValueError('정리본은 원본 텍스트에서 줄을 덜어낸 것이어야 합니다.')
+    if 'published_basis' in row and (row['published_basis'] not in PUBLISHED_BASES or not row['published_at']):
+        raise ValueError('발행일 근거가 올바르지 않습니다.')
 
 
 def validate_sources(rows):
@@ -56,8 +85,9 @@ def validate_sources(rows):
         raise ValueError('사용자 제공 자료 목록이 올바르지 않습니다.')
     ids = set()
     for row in rows:
-        if type(row) is not dict or set(row) != FIELDS:
+        if not has_valid_fields(row):
             raise ValueError('사용자 제공 자료의 필드가 올바르지 않습니다.')
+        _validate_optional(row)
         if type(row['version']) is not int or row['version'] != 1:
             raise ValueError('사용자 제공 자료 버전이 올바르지 않습니다.')
         if any(type(row[k]) is not str for k in FIELDS - {'version'}):
