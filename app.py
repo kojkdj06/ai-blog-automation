@@ -32,7 +32,8 @@ from writer import generate_draft, validate_generation_text
 from openai_writer import prepare_draft_request, send_draft_request, OpenAIWriterError
 import openai_work
 import gemini_operating as gemini
-from ai_mode import legacy_openai_enabled
+from ai_mode import gemini_free_enabled, legacy_openai_enabled
+import publication
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
 from tavily_provider import TavilyError, approval_binding, search_payload
 from search_budget import BudgetError
@@ -61,6 +62,7 @@ from recovery_context import (Contexts, activate, candidates_checked, can_save,
 data_dir = Path(__file__).resolve().parent / "data"
 AI_GENERATION_SESSION_KEYS = (
     'ai_generation_source_ids', 'ai_generation_selection_revision', 'ai_generation_review_needed',
+    'ai_generation_auto_offered', 'ai_generation_auto_prepared',
 )
 AI_GENERATION_MODE = 'OpenAI (실제 API)' if legacy_openai_enabled() else gemini.GENERATION_MODE
 GENERATION_CHANGED = '전송할 내용이 바뀌었습니다. 현재 요청을 다시 준비하고 외부 전송에 동의하세요.'
@@ -474,9 +476,13 @@ def render_generation_request():
         st.info('직전 AI 요청의 미검증 초안을 반영했습니다. 인용 ID를 원문과 대조하고 다시 검토하세요. '
                 '추가 생성에는 새 요청과 동의가 필요합니다.')
 
-    action_button(st.button, 'AI 원고 생성 요청 준비', key='ai_generation_prepare', on_click=prepare_generation_request)
+    if not gemini_free_enabled():
+        action_button(st.button, 'AI 원고 생성 요청 준비', key='ai_generation_prepare', on_click=prepare_generation_request)
+    elif prepared is None:
+        action_button(st.button, 'AI 원고 생성 요청 다시 준비', key='ai_generation_prepare', on_click=prepare_generation_request)
     if prepared is None:
-        st.caption('요청을 준비한 뒤 실제 전송 내용을 확인하세요.')
+        st.caption('요청을 준비한 뒤 실제 전송 내용을 확인하세요.' if not gemini_free_enabled() else
+                   '자료를 선택하면 전송 내용이 자동으로 준비됩니다. 준비되지 않았다면 위 버튼을 누르세요.')
     else:
         with st.expander('실제 AI 원고 생성 요청 (인증 정보 제외)', expanded=False):
             st.caption('요청 SHA-256 ' + prepared[1][0])
@@ -1809,11 +1815,43 @@ def work_stamp():
     return hashlib.sha256(json.dumps(values, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def auto_select_generation_sources():
+    """Gemini free run only: preselect newly registered rows that already satisfy the send conditions.
+
+    Each row is offered once, so a row the user deselects stays deselected. Nothing is sent."""
+    state = st.session_state
+    if (not gemini_free_enabled() or state.get('generation_mode') != AI_GENERATION_MODE
+            or transition_pending(state)):
+        return
+    offered = list(state.get('ai_generation_auto_offered', []))
+    fresh = [row for row in state.get('manual_sources', []) if row['source_id'] not in offered]
+    if not fresh:
+        return
+    state['ai_generation_auto_offered'] = offered + [row['source_id'] for row in fresh]
+    if selected_generation_sources():
+        return
+    state['ai_generation_source_ids'] = gemini.default_generation_sources(fresh, root=data_dir.parent)
+
+
+def auto_prepare_generation_request(selection_revision):
+    """Gemini free run only: prepare (locally) the preview once per selection. Consent and the single
+    send click stay manual; there is no automatic retry or send."""
+    state = st.session_state
+    if (not gemini_free_enabled() or transition_pending(state) or not selected_generation_sources()
+            or state.get('ai_generation_prepared') is not None
+            or state.get('ai_generation_attempt', {}).get('phase') in ('running', 'uncertain')
+            or state.get('ai_generation_auto_prepared') == selection_revision):
+        return
+    state['ai_generation_auto_prepared'] = selection_revision
+    prepare_generation_request()
+
+
 def refresh_generation():
     state = st.session_state
     attempt = state.get('ai_generation_attempt', {})
     if attempt.get('phase') == 'running':
         state['ai_generation_attempt'] = dict(attempt, phase='uncertain')
+    auto_select_generation_sources()
     current_ids = [row['source_id'] for row in selected_generation_sources()]
     if current_ids != state.get('ai_generation_source_ids', []):
         state['ai_generation_source_ids'] = current_ids
@@ -1833,6 +1871,7 @@ def refresh_generation():
         except ValueError:
             clear_generation_request()
             state['ai_generation_error'] = GENERATION_CHANGED
+    auto_prepare_generation_request(selection_revision)
 
 
 def refresh_work_readiness():
@@ -1857,6 +1896,46 @@ def refresh_workspace():
     quality = refresh_quality(state, root)
     refresh_blogger(state, final)
     return semantic, final, quality
+
+
+def make_publication_copy(final):
+    state = st.session_state
+    try:
+        state['publication_copy'] = dict(
+            version=draft_version(), final=final[0].revision,
+            result=publication.build(state.get('draft_title', ''), state.get('draft', ''),
+                                     state.get('manual_sources', []), publication.today()))
+        state.pop('publication_error', None)
+    except ValueError as error:
+        state.pop('publication_copy', None)
+        state['publication_error'] = str(error)
+
+
+def render_publication_copy(final):
+    """게시용 사본(번호 인용 + 출처 목록). 원본 원고·근거 기록은 바꾸지 않고 외부 전송도 없다."""
+    state = st.session_state
+    st.subheader('게시용 원고 만들기')
+    approved = bool(final) and final[4] == 'approved'
+    if not approved:
+        st.caption('최종 검수가 완료된 원고에서만 만들 수 있습니다.')
+    action_button(st.button, '게시용 원고 만들기', key='publication_make', disabled=not approved,
+                  on_click=make_publication_copy, args=(final,))
+    if state.get('publication_error'):
+        st.error(state['publication_error'])
+    saved = state.get('publication_copy')
+    if not approved or not saved or saved['version'] != draft_version() or saved['final'] != final[0].revision:
+        if saved:
+            st.caption('원고가 바뀌어 이전 게시용 사본을 숨겼습니다. 다시 만드세요.')
+        return
+    result = saved['result']
+    if not result.sources:
+        st.warning('원고에 [자료 ID: …] 인용이 없어 출처 목록이 비어 있습니다.')
+    st.caption('작성 기준일 ' + result.base_date + ' · 원본 원고와 근거 기록은 바뀌지 않았습니다. 코드 상자 오른쪽 위 복사 버튼을 누르세요.')
+    st.text('제목 · ' + result.title)
+    st.caption('일반 텍스트')
+    st.code(result.text, language=None)
+    st.caption('Blogger 붙여넣기용 HTML (작성 화면의 HTML 보기에서 붙여넣기)')
+    st.code(result.html, language='html')
 
 
 def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
@@ -1931,6 +2010,8 @@ if not recover_interrupted_patch(st.session_state):
 
 state = st.session_state
 state.setdefault('draft', '')
+if gemini_free_enabled():
+    state.setdefault('generation_mode', AI_GENERATION_MODE)
 state.setdefault('topic_committed', state.get('topic', ''))
 state.setdefault('topic_epoch', str(uuid.uuid4()))
 semantic, final, quality = refresh_workspace()
@@ -1971,6 +2052,7 @@ if visible('quality') and not review_block:
 if visible('final') and not review_block:
     render_final_review(state, semantic[0], semantic[2], prepared_view=final,
                         root=data_dir.parent, quality_summary=summarize_quality(quality))
+    render_publication_copy(final)
 if visible('blogger') and not review_block:
     blogger_status, blogger_next = render_blogger(state, data_dir.parent)
 elif overview is not None:

@@ -98,20 +98,8 @@ class PreparedDraft:
     request_bytes: bytes = field(repr=False)
 
 
-def prepare_draft(blog_id, title, body, sources=()):
-    """Project explicitly selected {title, url} links; never fetch links or edit input.
-
-    Title/body are plain text, including AI Markdown/HTML. Only generated p/br/a
-    markup is used; user HTML is escaped, not interpreted. No images/resources.
-    """
-    try:
-        endpoint = draft_endpoint(blog_id)
-    except ValueError:
-        raise BloggerDraftError('블로그 ID 형식이 올바르지 않습니다.') from None
-    _text(title, MAX_TITLE_CHARS)
-    _text(body, MAX_BODY_CHARS)
-    if type(sources) not in (list, tuple) or len(sources) > MAX_SOURCES:
-        raise BloggerDraftError('선택 출처 목록이 올바르지 않거나 한도를 초과했습니다.')
+def source_links(sources):
+    """Validate explicit {title, url} rows into SourceLink values (shared with publication copies)."""
     links = []
     for row in sources:
         if type(row) is SourceLink:
@@ -134,12 +122,38 @@ def prepare_draft(blog_id, title, body, sources=()):
         if not valid:
             raise BloggerDraftError('출처 링크는 인증 정보 없는 HTTP(S) URL이어야 합니다.')
         links.append(SourceLink(label, url))
+    return links
+
+
+def body_html(text):
+    """Escape plain text into one paragraph; line breaks become <br> (user markup is never interpreted)."""
     # Preserve visible line boundaries; the revision still binds original CR/LF bytes.
-    html = '<p>' + escape(body).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>') + '</p>'
+    return '<p>' + escape(text).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>') + '</p>'
+
+
+def link_html(link):
+    return ('<a href="' + escape(link.url, quote=True) + '" rel="noopener noreferrer">'
+            + escape(link.title) + '</a>')
+
+
+def prepare_draft(blog_id, title, body, sources=()):
+    """Project explicitly selected {title, url} links; never fetch links or edit input.
+
+    Title/body are plain text, including AI Markdown/HTML. Only generated p/br/a
+    markup is used; user HTML is escaped, not interpreted. No images/resources.
+    """
+    try:
+        endpoint = draft_endpoint(blog_id)
+    except ValueError:
+        raise BloggerDraftError('블로그 ID 형식이 올바르지 않습니다.') from None
+    _text(title, MAX_TITLE_CHARS)
+    _text(body, MAX_BODY_CHARS)
+    if type(sources) not in (list, tuple) or len(sources) > MAX_SOURCES:
+        raise BloggerDraftError('선택 출처 목록이 올바르지 않거나 한도를 초과했습니다.')
+    links = source_links(sources)
+    html = body_html(body)
     if links:
-        html += '<p>출처</p><ul>' + ''.join(
-            '<li><a href="' + escape(link.url, quote=True) + '" rel="noopener noreferrer">'
-            + escape(link.title) + '</a></li>' for link in links) + '</ul>'
+        html += '<p>출처</p><ul>' + ''.join('<li>' + link_html(link) + '</li>' for link in links) + '</ul>'
     # The resource title is escaped too: user-supplied markup must remain text.
     wire = _json({'title': escape(title), 'content': html})
     if len(wire) > MAX_REQUEST_BYTES:

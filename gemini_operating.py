@@ -108,6 +108,26 @@ def _verify_public(root, sources):
                                                                 'reason_code': 'PUBLIC_PROVENANCE'})
 
 
+MAX_DEFAULT_SOURCES = 8
+
+
+def default_generation_sources(rows, *, root, limit=MAX_DEFAULT_SOURCES):
+    """Registered rows that already satisfy the send conditions (public HTTPS, unchanged provenance, no
+    sensitive markers). Local checks only; nothing is sent. Used for the default selection, never for consent."""
+    chosen = []
+    for row in rows:
+        if len(chosen) >= limit:
+            break
+        try:
+            _verify_public(root, [row])
+        except GeminiError:
+            continue
+        if SENSITIVE.search(' '.join(str(row.get(key) or '') for key in ('title', 'publisher', 'text'))):
+            continue
+        chosen.append(row['source_id'])
+    return chosen
+
+
 def _sensitive(text, *, stage='request_safety'):
     if SENSITIVE.search(text) or any(
         len(secret) >= 12 and secret in text for secret in

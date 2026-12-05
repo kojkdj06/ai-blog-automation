@@ -460,14 +460,17 @@ class FreeGeminiTests(unittest.TestCase):
         app = prepared_app(app_source(self.root), topic='가상 주제')
         app.session_state['manual_sources'] = [self.source]
         app.run()
-        app.selectbox(key='generation_mode').select(gemini.GENERATION_MODE).run()
-        app.multiselect(key='ai_generation_source_ids').select(self.source['source_id']).run()
+        # 무료 실행(GEMINI_FREE_ENABLE=1): 방식·자료가 기본 선택되고 요청이 자동 준비된다.
+        self.assertEqual(app.session_state['generation_mode'], gemini.GENERATION_MODE)
+        self.assertEqual(app.session_state['ai_generation_source_ids'], [self.source['source_id']])
+        self.assertIsNotNone(app.session_state['ai_generation_prepared'])
 
         def button(label):
             return next(item for item in app.button if item.label == label)
 
         def consent():
-            button('AI 원고 생성 요청 준비').click().run()
+            if any(item.label == 'AI 원고 생성 요청 다시 준비' for item in app.button):
+                button('AI 원고 생성 요청 다시 준비').click().run()
             next(x for x in app.checkbox if (x.key or '').startswith('ai_generation_consent_')).check().run()
 
         consent()
