@@ -1,28 +1,97 @@
 ﻿# Gemini 무료 모드 대화형 실행기.
-# 사람이 AI Studio에서 무료 등급을 확인했음을 답하고, 키를 숨김 입력으로 받는다.
-# 키는 이 창(프로세스) 메모리에만 두고 파일·로그·명령 기록에 남기지 않는다.
+# 사람이 AI Studio에서 무료 등급을 확인했음을 답하고, 키는 현재 Windows 사용자 전용(DPAPI)으로 저장해 재사용한다.
+# 저장 위치는 저장소·data 폴더 밖의 %LOCALAPPDATA%이며 평문으로는 저장하지 않는다.
+# 키는 화면·로그·파일명에 출력하지 않고, 실행 중에는 이 프로세스의 환경변수에만 두며 종료 시 제거한다.
 $ErrorActionPreference = 'Stop'
 $names = 'GEMINI_API_KEY', 'GEMINI_FREE_KEY_SHA256', 'GEMINI_FREE_CONFIRMED_AT', 'GEMINI_FREE_LIMITS', 'GEMINI_FREE_ENABLE'
+$minKeyLength = 20
+if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    Write-Host '%LOCALAPPDATA%를 찾을 수 없어 키 저장 위치를 정할 수 없습니다.'
+    exit 1
+}
+$storeDir = Join-Path $env:LOCALAPPDATA 'AIBlogAutomation\gemini-free-v1'
+$storeFile = Join-Path $storeDir 'gemini-key.dpapi'
+
+function Read-NewKey {
+    $secure = Read-Host 'Gemini API 키 (마우스 오른쪽 클릭으로 붙여넣기, 화면에 표시되지 않음)' -AsSecureString
+    if ($null -eq $secure -or $secure.Length -lt $minKeyLength) {
+        $length = if ($null -eq $secure) { 0 } else { $secure.Length }
+        Write-Host ('입력된 키가 ' + $length + '자입니다. 붙여넣기가 안 된 것 같습니다. 창을 닫고 다시 실행하세요.')
+        exit 1
+    }
+    return $secure
+}
+
+function Save-StoredKey($secure) {
+    $temporary = $storeFile + '.tmp'
+    try {
+        New-Item -ItemType Directory -Path $storeDir -Force | Out-Null
+        # ConvertFrom-SecureString 기본 방식 = DPAPI(현재 Windows 사용자·이 PC 전용).
+        Set-Content -LiteralPath $temporary -Value (ConvertFrom-SecureString -SecureString $secure) -Encoding ASCII
+        Move-Item -LiteralPath $temporary -Destination $storeFile -Force
+        Write-Host '키를 현재 Windows 사용자 전용(DPAPI)으로 저장했습니다. 저장소·data 폴더에는 저장하지 않습니다.'
+    } catch {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+        Write-Host '키를 저장하지 못했습니다. 이번 실행에서만 사용하고 다음 실행 때 다시 입력해야 합니다.'
+    }
+}
+
+function Read-StoredKey {
+    # 실패(다른 계정·다른 PC·손상)하면 $null. 오류 내용은 출력하지 않는다.
+    try {
+        $text = (Get-Content -LiteralPath $storeFile -Raw -Encoding ASCII).Trim()
+        $secure = ConvertTo-SecureString -String $text
+        if ($secure.Length -lt $minKeyLength) { return $null }
+        return $secure
+    } catch {
+        return $null
+    }
+}
+
 Write-Host '=== AI 블로그 (Gemini 무료 모드) ==='
 Write-Host '실행 전 Google AI Studio(https://aistudio.google.com/usage)에서 직접 확인하세요.'
 Write-Host '  1) 사용할 키의 프로젝트가 "무료 등급"으로 표시되는지'
 Write-Host '  2) 오늘 남은 무료 한도가 앱 상한(분당 2건, 하루 10건) 이상인지'
+
+$secure = $null
+if (Test-Path -LiteralPath $storeFile -PathType Leaf) {
+    Write-Host '저장된 Gemini 키가 있습니다.'
+    $choice = Read-Host 'Enter=계속 / r=키 다시 입력 / d=저장된 키 삭제'
+    if ($choice -in @('d', 'D')) {
+        Remove-Item -LiteralPath $storeFile -Force
+        Write-Host '저장된 키를 삭제했습니다. 다시 실행하면 키를 새로 입력합니다.'
+        exit 0
+    } elseif ($choice -in @('r', 'R')) {
+        $secure = Read-NewKey
+        Save-StoredKey $secure
+    } elseif ([string]::IsNullOrEmpty($choice)) {
+        $secure = Read-StoredKey
+        if ($null -eq $secure) {
+            Write-Host '저장된 키를 복호화하지 못했습니다(다른 Windows 계정이거나 파일이 손상됨). 자동으로 다시 시도하지 않습니다.'
+            Write-Host '다시 실행해 r을 선택하고 키를 새로 입력하거나, d로 저장된 키를 삭제하세요.'
+            exit 1
+        }
+    } else {
+        Write-Host 'Enter, r, d 중 하나만 입력할 수 있습니다. 다시 실행하세요.'
+        exit 1
+    }
+} else {
+    $secure = Read-NewKey
+    Save-StoredKey $secure
+}
+
 $answer = Read-Host '두 가지를 오늘 직접 확인했습니까? (y/n)'
 if ($answer -notin @('y', 'Y')) {
     Write-Host '확인 후 다시 실행하세요. Gemini 없이 쓰려면 오프라인 실행 파일을 사용하세요.'
     exit 1
 }
-$secure = Read-Host 'Gemini API 키 (마우스 오른쪽 클릭으로 붙여넣기, 화면에 표시되지 않음)' -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
     $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
 } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 }
-if ($key.Length -lt 20) {
-    Write-Host ('입력된 키가 ' + $key.Length + '자입니다. 붙여넣기가 안 된 것 같습니다. 창을 닫고 다시 실행하세요.')
-    exit 1
-}
+$secure.Dispose()
 try {
     $sha = [Security.Cryptography.SHA256]::Create()
     $env:GEMINI_FREE_KEY_SHA256 = -join ($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($key)) | ForEach-Object { $_.ToString('x2') })
