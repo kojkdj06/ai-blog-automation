@@ -25,8 +25,11 @@ def build(review, *, title='', draft='', topic='', sources=()):
         return None
     sentences = review['sentences']
     attention = []
-    with_evidence = mismatches = 0
+    with_evidence = mismatches = headings = 0
     for number, sentence in enumerate(sentences, 1):
+        if sentence['text'].lstrip().startswith('## '):
+            headings += 1  # a subheading line is structure, not a claim
+            continue
         reasons = []
         if sentence['candidates']:
             with_evidence += 1
@@ -53,6 +56,7 @@ def build(review, *, title='', draft='', topic='', sources=()):
     missing = missing_schedule_dates(topic, draft, list(sources))
     if missing:
         warnings.append(f'일정 관련 원문의 날짜 {len(missing)}개가 원고에 없습니다')
-    return dict(sentences=len(sentences), with_evidence=with_evidence,
-                without_evidence=len(sentences) - with_evidence, mismatches=mismatches,
+    count = len(sentences) - headings
+    return dict(sentences=count, with_evidence=with_evidence,
+                without_evidence=count - with_evidence, mismatches=mismatches,
                 quality_warnings=warnings, attention=attention)

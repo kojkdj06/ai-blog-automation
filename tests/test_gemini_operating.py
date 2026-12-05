@@ -328,14 +328,14 @@ class FreeGeminiTests(unittest.TestCase):
 
     def test_reported_usage_above_reservation_freezes_day(self):
         body = self.body()
-        with patch('gemini_operating.post_gemini', return_value=response(self.value, output_count=2100)) as post:
+        with patch('gemini_operating.post_gemini', return_value=response(self.value, output_count=gemini.LIMITS['generation'] + 100)) as post:
             with self.assertRaisesRegex(gemini.GeminiError, '예약을 초과'):
                 gemini.send_generation(body, self.approval(body))
             new = self.body('가상 추가 주제')
             with self.assertRaisesRegex(gemini.GeminiError, '사용량 제한이 기록'):
                 gemini.send_generation(new, self.approval(new))
         self.assertEqual(post.call_count, 1)
-        self.assertEqual(self.rows(), [('generation', 'over_limit', 80, 2100, 7)])
+        self.assertEqual(self.rows(), [('generation', 'over_limit', 80, gemini.LIMITS['generation'] + 100, 7)])
 
     def test_monthly_cap_counts_pending_prior_days(self):
         with patch.dict(os.environ, {'GEMINI_FREE_LIMITS': json.dumps(dict(usage.APP_LIMITS, requests_month=1))}):

@@ -24,7 +24,7 @@ from writer import MAX_EXCERPT_CHARS, build_generation_input
 GENERATION_MODE = 'Gemini 무료 API'
 REVIEW_MODE = 'Gemini 무료 외부 전송'
 PUBLIC_CONSENT = '전송 내용 전체가 공개 자료이며 개인정보·비공개 정보가 없고 외부 전송 권한을 확인했습니다.'
-LIMITS = {'generation': 2000, 'review': 4000}
+LIMITS = {'generation': 4096, 'review': 4000}
 MAX_INPUT = 16000
 _EMAIL = r'\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b'
 _PHONE = (r'(?<![A-Za-z0-9_-])(?:\+82[- ]?)?(?:0?1[016789]|0[2-6]\d?)[ .-]\d{3,4}[ .-]\d{4}(?![\d-])')
@@ -37,9 +37,17 @@ _WORDS = r'개인정보|비공개|내부\s*(?:자료|문서|업무|전용)|대�
 # shaped digits, keys and local paths always block; privacy words block everywhere except public source bodies.
 CONTACT = re.compile(f'(?i){_EMAIL}|{_PHONE}')
 PUBLIC_BLOCK = re.compile('(?i)' + _HARD)
+RESPONSE_BLOCK = re.compile(f'(?i){_EMAIL}|{_PHONE}|{_HARD}')  # generated text: contacts and secrets, not privacy words
 SENSITIVE = re.compile(f'(?i){_EMAIL}|{_PHONE}|{_HARD}|{_WORDS}')
 CONTACT_MASK = '[연락처 생략]'
 _UUID = re.compile(r'\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b')
+GENERATION_GUIDE = (
+    '독자는 블로그를 읽는 일반 시민입니다. 쉬운 한국어 정보 글로, 본문은 1,500~2,500자로 충분히 자세하게 쓰세요. '
+    '구성은 도입(왜 중요한지) → 자료별 사례를 소제목으로 나눠 구체적으로(무엇을, 누가, 언제, 수치) → 공통점과 시사점 → 마무리입니다. '
+    '소제목은 "## "로 시작하는 한 줄로 쓰세요. '
+    '제공된 구절에 있는 사실만 쓰고, 사실을 담은 문장마다 [자료 ID: <source_id>]를 표기하세요. '
+    '공통점·시사점 같은 연결 문장은 인용 없이 써도 되지만 새로운 사실이나 수치는 만들지 마세요. '
+    '제공된 구절이 짧으면 분량을 채우려고 사실을 덧붙이지 말고 구절 범위 안에서만 쓰세요. ')
 _SOURCE_MARKER = re.compile(r'\[자료 ID: ([^\]\r\n]+)\]')
 DIAGNOSTIC_MESSAGES = {
     'DNS_RESOLUTION': 'Gemini 호스트 이름을 조회하지 못했습니다. 예약은 유지됩니다.',
@@ -141,14 +149,36 @@ def _public_blocked(text):
     return bool(PUBLIC_BLOCK.search(_UUID.sub('', CONTACT.sub('', text))))
 
 
-def _sensitive(text, *, stage='request_safety', public=False):
+def _sensitive(text, *, stage='request_safety', public=False, contacts=False):
     scanned = _UUID.sub('', text)  # source ids are identifiers, never content
-    if (PUBLIC_BLOCK if public else SENSITIVE).search(scanned) or any(
+    pattern = (RESPONSE_BLOCK if contacts else PUBLIC_BLOCK) if public else SENSITIVE
+    if pattern.search(scanned) or any(
         len(secret) >= 12 and secret in text for secret in
         (os.environ.get(name, '') for name in ('GEMINI_API_KEY', 'OPENAI_API_KEY', 'TAVILY_API_KEY'))
     ):
         raise GeminiDiagnosticError('SOURCE_VALIDATION', details={'stage': stage,
                                                                 'reason_code': 'SENSITIVE_CONTENT'})
+
+
+def _response_scan(text):
+    """The response text plus its decoded string values (an escaped newline in JSON would hide word boundaries)."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return text
+    found = []
+
+    def walk(node):
+        if type(node) is str:
+            found.append(node)
+        elif type(node) is dict:
+            for item in node.values():
+                walk(item)
+        elif type(node) is list:
+            for item in node:
+                walk(item)
+    walk(value)
+    return text + '\n' + '\n'.join(found)
 
 
 def _mask_contacts(data):
@@ -195,7 +225,7 @@ def prepare_generation(topic, references, sources, *, root):
     schema = dict(type='object', additionalProperties=False, required=['draft', 'source_ids'],
                   properties=dict(draft=dict(type='string'), source_ids=dict(
                       type='array', minItems=1, maxItems=len(allowed), items=dict(type='string', enum=allowed))))
-    instructions = (DRAFT_RULES + 'JSON 객체 하나만 반환하세요. 코드 펜스와 추가 필드는 사용하지 마세요. '
+    instructions = (DRAFT_RULES + GENERATION_GUIDE + 'JSON 객체 하나만 반환하세요. 코드 펜스와 추가 필드는 사용하지 마세요. '
                     'draft는 인용 표기만으로 이루어지지 않는 비어 있지 않은 한국어 초안 문자열입니다. '
                     '초안에 근거를 인용할 때 [자료 ID: <source_id>]로 표기하고 실제 ID를 그대로 넣으세요. '
                     'source_ids는 이 표기에 사용된 ID만 중복 없이 포함하는 비어 있지 않은 문자열 배열입니다.')
@@ -330,7 +360,7 @@ def _dispatch(kind, body, consent, *, dispatch_guard, parse):
         raise failure('USAGE_LIMIT', 'provider_usage', 'over_limit', usage=usage)
     try:
         text = response_text(response)
-        _sensitive(text, stage='response_safety', public=kind == 'generation')
+        _sensitive(_response_scan(text), stage='response_safety', public=kind == 'generation', contacts=True)
         if usage[0] == 0 or usage[1] == 0:
             raise GeminiDiagnosticError('USAGE_MISSING', details={'stage': 'provider_usage'} if kind == 'review' else {})
         result = parse(text)

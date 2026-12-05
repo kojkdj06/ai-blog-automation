@@ -125,10 +125,38 @@ def source_links(sources):
     return links
 
 
+_HEADING = re.compile(r'## +(\S.*)')
+
+
 def body_html(text):
-    """Escape plain text into one paragraph; line breaks become <br> (user markup is never interpreted)."""
+    """Escape plain text into paragraphs; line breaks become <br> (user markup is never interpreted).
+
+    A line that starts with "## " becomes an <h2> (escaped text); without such lines the output is one <p>.
+    """
     # Preserve visible line boundaries; the revision still binds original CR/LF bytes.
-    return '<p>' + escape(text).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>') + '</p>'
+    lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    if not any(_HEADING.fullmatch(line) for line in lines):
+        return '<p>' + escape(text).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>') + '</p>'
+    parts, block = [], []
+
+    def flush():
+        while block and not block[0].strip():
+            block.pop(0)
+        while block and not block[-1].strip():
+            block.pop()
+        if block:
+            parts.append('<p>' + '<br>'.join(escape(line) for line in block) + '</p>')
+        block.clear()
+
+    for line in lines:
+        heading = _HEADING.fullmatch(line)
+        if heading:
+            flush()
+            parts.append('<h2>' + escape(heading.group(1).strip()) + '</h2>')
+        else:
+            block.append(line)
+    flush()
+    return ''.join(parts)
 
 
 def link_html(link):
@@ -139,7 +167,7 @@ def link_html(link):
 def prepare_draft(blog_id, title, body, sources=()):
     """Project explicitly selected {title, url} links; never fetch links or edit input.
 
-    Title/body are plain text, including AI Markdown/HTML. Only generated p/br/a
+    Title/body are plain text, including AI Markdown/HTML. Only generated p/br/h2/a
     markup is used; user HTML is escaped, not interpreted. No images/resources.
     """
     try:
