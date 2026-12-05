@@ -26,14 +26,20 @@ REVIEW_MODE = 'Gemini 무료 외부 전송'
 PUBLIC_CONSENT = '전송 내용 전체가 공개 자료이며 개인정보·비공개 정보가 없고 외부 전송 권한을 확인했습니다.'
 LIMITS = {'generation': 2000, 'review': 4000}
 MAX_INPUT = 16000
-SENSITIVE = re.compile(
-    r'(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b\d{6}\s*[-–]?\s*[1-8]\d{6}\b'
-    r'|(?<!\d)(?:\+82[- ]?)?(?:0?1[016789]|0[2-6]\d?)[ .-]\d{3,4}[ .-]\d{4}(?!\d)'
-    r'|AIza[A-Za-z0-9_-]{20,}|\bsk-[A-Za-z0-9_-]{16,}|-----BEGIN .*PRIVATE KEY-----'
-    r'|\b(?:bearer|api[_ -]?key|password|access[_ -]?token)\s*[:= ]\s*[A-Za-z0-9_-]{8,}'
-    r'|개인정보|비공개|내부\s*(?:자료|문서|업무|전용)|대외비|기밀|주민등록번호|계좌번호'
-    r'|[A-Za-z]:[\\/]|file://'
-)
+_EMAIL = r'\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b'
+_PHONE = (r'(?<![A-Za-z0-9_-])(?:\+82[- ]?)?(?:0?1[016789]|0[2-6]\d?)[ .-]\d{3,4}[ .-]\d{4}(?![\d-])')
+_HARD = (r'\b\d{6}\s*[-–]?\s*[1-8]\d{6}\b'
+         r'|AIza[A-Za-z0-9_-]{20,}|\bsk-[A-Za-z0-9_-]{16,}|-----BEGIN .*PRIVATE KEY-----'
+         r'|\b(?:bearer|api[_ -]?key|password|access[_ -]?token)\s*[:= ]\s*[A-Za-z0-9_-]{8,}'
+         r'|(?<![A-Za-z])[A-Za-z]:[\\/]|file://')
+_WORDS = r'개인정보|비공개|내부\s*(?:자료|문서|업무|전용)|대외비|기밀|주민등록번호|계좌번호'
+# Contact details (email, phone) are masked in public source text before sending; secrets, resident-number
+# shaped digits, keys and local paths always block; privacy words block everywhere except public source bodies.
+CONTACT = re.compile(f'(?i){_EMAIL}|{_PHONE}')
+PUBLIC_BLOCK = re.compile('(?i)' + _HARD)
+SENSITIVE = re.compile(f'(?i){_EMAIL}|{_PHONE}|{_HARD}|{_WORDS}')
+CONTACT_MASK = '[연락처 생략]'
+_UUID = re.compile(r'\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b')
 _SOURCE_MARKER = re.compile(r'\[자료 ID: ([^\]\r\n]+)\]')
 DIAGNOSTIC_MESSAGES = {
     'DNS_RESOLUTION': 'Gemini 호스트 이름을 조회하지 못했습니다. 예약은 유지됩니다.',
@@ -123,14 +129,21 @@ def default_generation_sources(rows, *, root, limit=MAX_DEFAULT_SOURCES):
             _verify_public(root, [row])
         except GeminiError:
             continue
-        if SENSITIVE.search(' '.join(str(row.get(key) or '') for key in ('title', 'publisher', 'text'))):
+        if _public_blocked(' '.join(str(value) for value in (row['title'], row.get('publisher') or '',
+                                                            row.get('clean_text') or row['text']))):
             continue
         chosen.append(row['source_id'])
     return chosen
 
 
-def _sensitive(text, *, stage='request_safety'):
-    if SENSITIVE.search(text) or any(
+def _public_blocked(text):
+    """Hard block for public source text. Contacts are masked later; privacy words are allowed here."""
+    return bool(PUBLIC_BLOCK.search(_UUID.sub('', CONTACT.sub('', text))))
+
+
+def _sensitive(text, *, stage='request_safety', public=False):
+    scanned = _UUID.sub('', text)  # source ids are identifiers, never content
+    if (PUBLIC_BLOCK if public else SENSITIVE).search(scanned) or any(
         len(secret) >= 12 and secret in text for secret in
         (os.environ.get(name, '') for name in ('GEMINI_API_KEY', 'OPENAI_API_KEY', 'TAVILY_API_KEY'))
     ):
@@ -138,9 +151,24 @@ def _sensitive(text, *, stage='request_safety'):
                                                                 'reason_code': 'SENSITIVE_CONTENT'})
 
 
+def _mask_contacts(data):
+    """Copy of the generation input with email/phone numbers hidden in public source excerpts only."""
+    masked = dict(data)
+    masked['evidence_excerpts'] = [
+        {key: CONTACT.sub(CONTACT_MASK, value) if type(value) is str and key in (
+            'title', 'excerpt', 'context_before', 'context_after') else value for key, value in row.items()}
+        for row in data['evidence_excerpts']]
+    return masked
+
+
 def _generation_body(instructions, data, schema):
+    data = _mask_contacts(data)
+    _sensitive(encoded(dict(data, evidence_excerpts=[])).decode('utf-8'))  # topic and notes: strict
+    # Public HTTPS source text (verified before this point): hard block only.
+    # Scan the raw strings, not their JSON form (an escaped "\n" would hide a word boundary).
+    _sensitive('\n'.join(value for row in data['evidence_excerpts'] for value in row.values() if type(value) is str),
+               public=True)
     text = encoded(data).decode('utf-8')
-    _sensitive(text)
     body = build_body(instructions, [text], LIMITS['generation'], schema, array_bounds=True)
     _input_reservation(body)
     return body
@@ -302,7 +330,7 @@ def _dispatch(kind, body, consent, *, dispatch_guard, parse):
         raise failure('USAGE_LIMIT', 'provider_usage', 'over_limit', usage=usage)
     try:
         text = response_text(response)
-        _sensitive(text, stage='response_safety')
+        _sensitive(text, stage='response_safety', public=kind == 'generation')
         if usage[0] == 0 or usage[1] == 0:
             raise GeminiDiagnosticError('USAGE_MISSING', details={'stage': 'provider_usage'} if kind == 'review' else {})
         result = parse(text)

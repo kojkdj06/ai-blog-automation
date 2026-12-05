@@ -203,7 +203,7 @@ class GeminiDefaultsTests(SimplifyAppBase):
         rows = [row(f'공개 자료 {n}', url=f'https://www.example.org/{n}') for n in range(10)]
         http_row = row('http 자료', url='http://www.example.org/plain')
         changed_row = row('원문 변경 자료', url='https://www.example.org/changed')
-        sensitive_row = row('민감 자료', text='이 자료에는 개인정보가 있습니다. ' + DRAFT)
+        sensitive_row = row('민감 자료', text='이 자료에는 주민번호 900101-1234567 가 있습니다. ' + DRAFT)
         self.changed.add(changed_row['url'])
         app = self.start([http_row, changed_row, sensitive_row, *rows])
         selected = app.session_state['ai_generation_source_ids']

@@ -137,35 +137,75 @@ def _norm(value):
     return ' '.join(value.split()).casefold()
 
 
-def _title_parts(title):
-    parts = [title] + [p for p in re.split(r'\s+[|\-–:·]\s+', title) if p]
-    return [_norm(p) for p in dict.fromkeys(parts) if len(_norm(p)) >= 4]
+_SITE_SUFFIX = re.compile(r'\s+(?:-|–|—|<)\s+|\s+\|\s*')
+MIN_TITLE = 8      # shortest title left after cutting a site suffix
+MIN_HEADING = 4    # shortest title worth searching for in the body
+
+
+def site_title(title):
+    """Title without the trailing site/section part (" - 보도자료", " | 사이트", " < 분류"). Kept whole when the
+    remainder would be too short to be a title."""
+    title = ' '.join(str(title or '').split())
+    head = _SITE_SUFFIX.split(title, maxsplit=1)[0].strip()
+    return head if len(head) >= MIN_TITLE else title
+
+
+# Paragraphs that start the page footer: after the article body, copyright/comment/related-article blocks.
+_TAIL = re.compile(
+    r'^(?:목록보기|관련\s*주제\s*자료|이전\s*다음\s*기사|이전다음기사|이전\s*글|다음\s*글|관련\s*기사|추천하기\s*\d*|스크랩\s*열기'
+    r'|[“"]?이\s*자료는\s.{0,50}전재|이\s*자료는\s*텍스트에\s*한하여|<\s*자료출처\s*=|본\s*저작물은\s.{0,10}공공누리'
+    r'|저작권\s*정책|공공누리\s*(?:유형|담당자)|댓글은\s*자유롭게|댓글\s*운영|게시물\s*운영원칙|정책브리핑\s*게시물'
+    r'|(?:copyright|ⓒ|©)\b|무단\s*(?:전재|복제)|(?:뉴스레터\s*구독|기사\s*공유|sns\s*공유)\s*$)', re.I)
+_HEAD_NOISE = re.compile(
+    r'^(?:뉴스레터\s*구독|말하기\s*속도|본문\s*듣기.*|글자\s*크기\s*설정|첨부\s*파일|.{0,300}바로\s*보기|최신\s*자료|스크랩\s*열기|x|네이버\s*(?:블로그|blog)|메일\s*전송|소스\s*복사)$', re.I)
+
+
+def _heading_index(paragraphs, key):
+    """First paragraph that is the title line itself (not a sentence that merely mentions it), early in the text."""
+    if len(key) < MIN_HEADING:
+        return None
+    total = sum(len(p) + 2 for p in paragraphs)
+    offset = 0
+    for index, paragraph in enumerate(paragraphs):
+        if offset > 0.8 * total:
+            break
+        norm = _norm(paragraph)
+        if norm.startswith(key) and len(norm) <= len(key) + 40:
+            return index
+        offset += len(paragraph) + 2
+    return None
 
 
 def clean_text(title, text):
-    """Drop leading menu/share/"Loading..." noise using simple rules; '' means "no trimmed copy".
+    """Drop menu/share/"Loading..." noise before the article and footer blocks after it; '' means "no trimmed copy".
 
     Rules (paragraphs are separated by blank lines; only whole paragraphs are removed, so the result is
-    always made of original lines): (1) if a title string appears in a leading paragraph, start there;
-    (2) otherwise drop leading noise or very short paragraphs up to the first real paragraph; (3) then drop
-    standalone noise words among the first paragraphs. A result that would remove most of the text is refused.
+    always made of original lines): (1) start at the title line (title without its site suffix); without
+    a title line, drop leading noise or very short paragraphs; (2) drop standalone noise words among the first
+    paragraphs; (3) cut at the first footer marker (copyright, related articles, comment policy) once some body
+    has been kept. A result that would leave almost nothing is refused.
     """
     paragraphs = text.split('\n\n')
     start = 0
-    parts = _title_parts(title or '')
-    for index, paragraph in enumerate(paragraphs[:40]):
-        if any(part in _norm(paragraph) for part in parts):
-            start = index
-            break
+    key = _norm(site_title(title))
+    found = _heading_index(paragraphs, key) if key else None
+    if found is not None:
+        start = found
     else:
         while (start < min(len(paragraphs), 30) and len(paragraphs[start].strip()) < 30
                and (_NOISE.match(paragraphs[start].strip()) or len(paragraphs[start].strip()) <= 12)):
             start += 1
     kept = paragraphs[start:]
-    head = [p for p in kept[:15] if not _NOISE.match(p.strip())]
+    head = [p for p in kept[:15] if not (_NOISE.match(p.strip()) or (found is not None and _HEAD_NOISE.match(p.strip())))]
     kept = head + kept[15:]
+    size = 0
+    for index, paragraph in enumerate(kept):
+        if size >= 100 and _TAIL.match(paragraph.strip()):
+            kept = kept[:index]
+            break
+        size += len(paragraph)
     result = '\n\n'.join(kept).strip()
-    if not result or result == text.strip() or len(result) < 0.3 * len(text):
+    if not result or result == text.strip() or len(result) < min(200, 0.3 * len(text)):
         return ''
     return result
 
@@ -196,7 +236,7 @@ def collect_batch(urls, root, *, existing=(), collect=None):
             with open(preview.storage_path, "rb") as stored:
                 raw = stored.read()
             meta = read_meta(raw, extract_html(raw).encoding)
-            title = ' '.join((preview.title or '').split())[:MAX_TITLE]
+            title = site_title(preview.title)[:MAX_TITLE]
             publisher = publisher_for(meta, preview.final_url)
             published_at, basis = published_for(meta, preview.text)
             trimmed = clean_text(title, preview.text)
