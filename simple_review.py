@@ -9,7 +9,8 @@
 """
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
-from final_review import (EVIDENCE_ITEMS, ITEMS, STATE as REVIEW_STATE, apply_action, synchronize)
+from final_review import (EVIDENCE_ITEMS, ITEMS, STATE as REVIEW_STATE, apply_action, comparison_coverage,
+                          synchronize)
 from final_review_display import compare_claim, privacy_findings
 from review_comparison import comparison_topics, selected_pairs
 from review_scope import commentary_candidates, sentence_scope
@@ -54,10 +55,26 @@ ISSUE_ITEMS = ('source', 'numbers', 'dates', 'scope')
 
 
 def row_findings(text, issues):
-    """앱이 이 문장에서 감지한 의심 사항(수치 불일치, AI 비교 의견 등). 판정 전 사람에게 보여 줄 문구."""
-    return tuple(sorted({ITEMS[item] + ' · ' + finding.message
-                         for item in ISSUE_ITEMS for finding in (issues or {}).get(item, ())
-                         if finding.claim == text and finding.message}))
+    """앱이 이 문장에서 감지한 의심 사항(수치 불일치, AI 비교 의견 등). 판정 전 사람에게 보여 줄 문구.
+
+    같은 의심 사항이 여러 항목에 걸리면 한 번만 세고 관련 항목을 함께 적는다."""
+    grouped = {}
+    for item in ISSUE_ITEMS:
+        for finding in (issues or {}).get(item, ()):
+            if finding.claim == text and finding.message:
+                grouped.setdefault(finding.message, []).append(ITEMS[item])
+    return tuple(sorted(message + ' (관련 항목: ' + ', '.join(dict.fromkeys(items)) + ')'
+                        for message, items in grouped.items()))
+
+
+def current_issues(state, local=None, meaning=None):
+    """지금 상태로 다시 계산한 앱 의심 사항. 화면이 쓴 AI 검토 결과(local, meaning)가 지금과 다르면 None.
+
+    판정·완료 때 화면이 넘겨준 목록을 믿지 않고 여기서 다시 계산한다(고급 화면 apply_quick_check와 같은 규칙)."""
+    if state.get('semantic_review') != local or state.get('semantic_result') != meaning:
+        return None
+    pairs, count = selected_pairs(state)
+    return comparison_coverage(state, pairs, count, local, meaning)[3]
 
 
 def failed_items(session):
@@ -139,10 +156,11 @@ def set_source(state, epoch, source_id, checked):
     return True
 
 
-def set_row(state, epoch, sentence_id, option_id, outcome, issues):
-    """판정과 함께 그때 화면에 보인 앱 의심 사항을 기록한다. 의심 사항이 바뀌면 판정은 무효가 된다."""
+def set_row(state, epoch, sentence_id, option_id, outcome, local=None, meaning=None):
+    """판정과 함께 지금의 앱 의심 사항을 기록한다. 의심 사항이 바뀌면 판정은 무효가 된다."""
     session = _session(state, epoch)
-    if session is None or outcome not in (MATCH, FIX, None):
+    issues = current_issues(state, local, meaning)
+    if session is None or issues is None or outcome not in (MATCH, FIX, None):
         return False
     row = next((r for r in fact_rows(state, issues) or () if r['sentence']['sentence_id'] == sentence_id), None)
     if row is None or option_id not in {o[0] for o in row['options']}:
@@ -265,13 +283,16 @@ def _basis(header, lines):
     return text
 
 
-def commit(state, epoch, issues):
+def commit(state, epoch, local=None, meaning=None):
     """사람이 누른 판정을 기존 최종 검수 기록으로 옮긴다. 성공하면 (True, 결과), 아니면 (False, 사유).
 
-    issues는 화면에 보여 준 앱 의심 사항(final_review.refresh_view의 coverage[3])이다."""
+    local, meaning은 화면이 쓴 AI 검토 결과다. 앱 의심 사항은 여기서 다시 계산해 판정 때 본 것과 비교한다."""
     session = _session(state, epoch)
     if session is None:
         return False, '원고나 자료가 바뀌었습니다. 화면의 판정을 다시 확인하세요.'
+    issues = current_issues(state, local, meaning)
+    if issues is None:
+        return False, 'AI 검토 결과가 바뀌었습니다. 화면의 경고를 다시 확인하세요.'
     todo, fixes, judged = progress(state, session, issues)
     if todo:
         return False, '남은 확인 · ' + ', '.join(todo)
@@ -327,8 +348,8 @@ def commit(state, epoch, issues):
     return True, 'recorded'
 
 
-def render(state, prepared_view, *, root=None):
-    """간편 화면. prepared_view는 final_review.refresh_view 결과."""
+def render(state, prepared_view, local=None, meaning=None, *, root=None):
+    """간편 화면. prepared_view는 final_review.refresh_view(state, local, meaning) 결과."""
     import streamlit as st
     from final_review import REASONS
     from review_comparison import render_pair
@@ -432,10 +453,10 @@ def render(state, prepared_view, *, root=None):
                 cols = st.columns([2, 2, 6])
                 cols[0].button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
                                type='primary' if verdict and verdict[1] == MATCH else 'secondary',
-                               on_click=guard(set_row, state, epoch, sid, chosen, MATCH, issues))
+                               on_click=guard(set_row, state, epoch, sid, chosen, MATCH, local, meaning))
                 cols[1].button('수정 필요', key=widget_key(state, f'simple_fix_{epoch}_{sid}'),
                                type='primary' if verdict and verdict[1] == FIX else 'secondary',
-                               on_click=guard(set_row, state, epoch, sid, chosen, FIX, issues))
+                               on_click=guard(set_row, state, epoch, sid, chosen, FIX, local, meaning))
                 if verdict:
                     cols[2].caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요'))
         if sources:
@@ -483,7 +504,7 @@ def render(state, prepared_view, *, root=None):
         label = '수정 필요로 기록(반려)' if rejecting else '최종 검수 완료'
 
         def finish():
-            ok, result = commit(state, epoch, issues)
+            ok, result = commit(state, epoch, local, meaning)
             if not ok:
                 state['simple_review_message'] = result
 

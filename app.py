@@ -2321,7 +2321,7 @@ if visible('quality') and not review_block:
     render_content_quality(state, data_dir.parent, prepared_view=quality)
 if visible('final_simple') and not review_block:
     from simple_review import render as render_simple_review
-    render_simple_review(state, final, root=data_dir.parent)
+    render_simple_review(state, final, semantic[0], semantic[2], root=data_dir.parent)
 if visible('final') and not review_block:
     render_final_review(state, semantic[0], semantic[2], prepared_view=final,
                         root=data_dir.parent, quality_summary=summarize_quality(quality))
