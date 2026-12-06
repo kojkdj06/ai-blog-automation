@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import socket
 from contextlib import nullcontext
 from pathlib import Path
@@ -26,6 +27,24 @@ def configured_ledger_path(period):
     path = path.resolve()
     os.environ['TAVILY_LEDGER_PATH'] = str(path)
     return path
+
+
+USER_AGENT = 'AIBlogAutomation/3.1'
+_TOKEN = re.compile(r'tvly-[A-Za-z0-9_\-]+|Bearer\s+\S+|[A-Za-z0-9_\-]{32,}')
+_BODY_CHARS = 200
+
+
+def error_body_excerpt(exc, key):
+    """First 200 characters of an HTTP error body for diagnosis, one line, with the key and token-like strings hidden."""
+    try:
+        raw = exc.read(4096)
+    except Exception:
+        return ''
+    text = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else str(raw or '')
+    if key:
+        text = text.replace(key, '[REDACTED]')
+    text = _TOKEN.sub('[REDACTED]', text)
+    return ' '.join(text.split())[:_BODY_CHARS]
 
 
 class TavilyError(ValueError):
@@ -60,7 +79,7 @@ def live_search(payload, key, timeout=10, *, allow_network=False):
     if type(payload) is not dict or payload != search_payload(payload.get('query')):
         raise TavilyError('invalid_query','승인된 Tavily Basic 검색 형식만 전송할 수 있습니다.')
     req=request.Request('https://api.tavily.com/search',data=json.dumps(payload).encode('utf-8'),
-                        headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},method='POST')
+                        headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','User-Agent':USER_AGENT},method='POST')
     # 인증 헤더가 다른 호스트로 전달되지 않게 redirect를 차단합니다.
     class NoRedirect(request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -164,9 +183,12 @@ class TavilyProvider:
             return rows
         except error.HTTPError as exc:
             code={401:'authentication',403:'authentication',429:'rate_limit',432:'budget',433:'budget'}.get(exc.code,'http_error')
-            raise TavilyError(code,{'authentication':'Tavily 인증 실패. 키와 권한을 확인하세요.',
-                                  'rate_limit':'Tavily HTTP 429: 호출 빈도 제한입니다. 자동 재시도하지 않습니다.',
-                                  'budget':'Tavily 크레딧 한도 오류입니다.'}.get(code,'Tavily HTTP 요청 실패. 예약량은 유지됩니다.')) from None
+            message = {401: 'Tavily 키가 거부되었습니다(401). 대시보드에서 키를 확인하세요.',
+                       403: 'Tavily 서버가 요청을 거부했습니다(403).'}.get(exc.code) or {
+                'rate_limit':'Tavily HTTP 429: 호출 빈도 제한입니다. 자동 재시도하지 않습니다.',
+                'budget':'Tavily 크레딧 한도 오류입니다.'}.get(code,'Tavily HTTP 요청 실패. 예약량은 유지됩니다.')
+            detail = error_body_excerpt(exc, key)
+            raise TavilyError(code, message + (' 응답: ' + detail if detail else '')) from None
         except (TimeoutError,socket.timeout):
             raise TavilyError('timeout','Tavily 요청 시간 초과. 사용 여부가 불명확하여 예약량을 유지합니다.') from None
         except error.URLError as exc:
