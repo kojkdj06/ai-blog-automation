@@ -234,12 +234,42 @@ class PublicationTests(unittest.TestCase):
         result = self.build()
         self.assertIn('<table', result.html)
         rows = publication.comparison_rows(FIXTURE['draft_body'])
-        self.assertEqual([(before, after) for _, before, after in rows], [('3~4시간', '1시간'), ('1~3시간', '30분')])
+        self.assertEqual([(before, after) for _, before, after in rows], [('3~4시간', '1시간 내외'), ('1~3시간', '30분 수준')])
         for _, before, after in rows:
             self.assertIn(before, FIXTURE['draft_body'])
             self.assertIn(after, FIXTURE['draft_body'])
         self.assertEqual(publication.comparison_rows('만족도가 50%에서 60%로 올랐습니다.'), [])
         self.assertNotIn('<table', publication.build('제목', '만족도가 50%에서 60%로 올랐습니다.', [], DAY).html)
+
+    def test_table_keeps_qualifiers_uses_noun_phrase_labels_and_follows_its_paragraph(self):
+        rows = publication.comparison_rows(FIXTURE['draft_body'])
+        self.assertEqual(rows, [('보고서 작성', '3~4시간', '1시간 내외'), ('자료조사', '1~3시간', '30분 수준')])
+        result = self.build()
+        table = re.search(r'<table.*?</table>', result.html).group(0)
+        for value in ('1시간 내외', '30분 수준', '보고서 작성', '자료조사'):
+            self.assertIn('>' + value + '<', table)
+        before = result.html[:result.html.index('<table')]
+        self.assertTrue(before.endswith('</p>'))
+        self.assertIn('30분 수준으로 단축되었습니다', before.rsplit('<p>', 1)[1])
+        after = result.html[result.html.index('</table>') + 8:]
+        self.assertTrue(after.startswith('<p>공공부문에서'))  # closing paragraphs come after the table
+        for word in ('이상', '이하', '가량', '정도'):
+            found = publication.comparison_rows(f'처리 시간이 10분에서 3분 {word}로 줄었고, 대기는 5일에서 2일로 줄었습니다.')
+            self.assertEqual(found[0][2], f'3분 {word}')
+
+    def test_pair_without_a_findable_item_name_is_left_out(self):
+        draft = '10분에서 3분으로 줄었습니다. 대기는 5일에서 2일로 줄었습니다. 신청은 8건에서 9건으로 늘었습니다.'
+        self.assertEqual([row[0] for row in publication.comparison_rows(draft)], ['대기', '신청'])
+        self.assertEqual(publication.comparison_rows('10분에서 3분으로 줄었습니다. 5일에서 2일로 줄었습니다.'), [])
+
+    def test_summary_prefers_numbers_and_takes_one_per_section_first(self):
+        result = self.build()
+        box = re.search(r'핵심 요약\n((?:- .*\n?)+)', result.text).group(1).strip().splitlines()
+        self.assertEqual(len(box), 3)
+        self.assertIn('국정ON', box[0])  # section 1 has no figures: its first cited sentence
+        self.assertIn('63%', box[1])     # section 2: a sentence with figures
+        self.assertTrue(re.search(r'\d', box[2]))
+        self.assertEqual(sum('[1]' in line for line in box), 1)
 
     def test_republisher_attribution_names_the_original_agency(self):
         result = self.build()

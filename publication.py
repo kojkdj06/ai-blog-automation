@@ -35,9 +35,11 @@ _HEAD_CHARS = 3000
 
 _SENTENCE = re.compile(r'\S.*?(?:[.!?](?:\s*\[자료 ID: [^\]\r\n]+\])*(?=\s|$)|$)', re.S)
 _UNIT = r'(?:%|퍼센트|억\s?원|만\s?원|천\s?원|원|명|건|개월|개|곳|배|시간|분|초|일|주|년|점|회|대|톤|㎡|km|kg)'
-_NUMBER = r'\d[\d,]*(?:\.\d+)?(?:\s?~\s?\d[\d,]*(?:\.\d+)?)?\s?' + _UNIT + r'?'
-_PAIR = re.compile(r'((?:[가-힣A-Za-z()·]+\s+){0,3})(' + _NUMBER + r')\s?에서\s+(' + _NUMBER + r')\s?(?:내외|정도|가량|수준)?\s?(?:으)?로')
-_TRAILING_PARTICLE = re.compile(r'(?:은|는|이|가|을|를|의|도|만)$')
+_QUALIFIER = r'(?:\s?(?:내외|수준|이상|이하|가량|정도|약))?'
+_NUMBER = (r'(?:약\s?)?\d[\d,]*(?:\.\d+)?(?:\s?~\s?\d[\d,]*(?:\.\d+)?)?\s?' + _UNIT + r'?' + _QUALIFIER)
+_PAIR = re.compile(r'(' + _NUMBER + r')\s?에서\s+(' + _NUMBER + r')\s?(?:으)?로')
+_LABEL_END = re.compile(r'(에서는|에는|에서|에|은|는|이|가)$')
+_LEAD_WORDS = {'또한', '그리고', '특히', '한편', '구체적으로', '이를', '통해'}
 
 
 class PublicationError(ValueError):
@@ -174,21 +176,20 @@ def _summary_sentences(structure, numbers):
         for text, ids in content:
             if 25 <= len(text) <= 140 and ids:
                 pool.append((section, text, tuple(ids)))
+    # Per section, sentences with numbers first (document order within each group). Round 1 takes one from
+    # every section; later rounds add more, again preferring sentences with numbers.
+    by_section = {}
     for entry in pool:
-        if entry[0] not in seen_sections and any(char.isdigit() for char in entry[1]):
-            chosen.append(entry)
-            seen_sections.add(entry[0])
-    for entry in pool:
-        if len(chosen) >= SUMMARY_LINES:
-            break
-        if entry not in chosen and entry[0] not in seen_sections:
-            chosen.append(entry)
-            seen_sections.add(entry[0])
-    for entry in pool:
-        if len(chosen) >= SUMMARY_LINES:
-            break
-        if entry not in chosen:
-            chosen.append(entry)
+        by_section.setdefault(entry[0], []).append(entry)
+    queues = {key: sorted(items, key=lambda item: not any(char.isdigit() for char in item[1]))
+              for key, items in by_section.items()}
+    for key in sorted(queues):
+        if queues[key] and len(chosen) < SUMMARY_LINES:
+            chosen.append(queues[key].pop(0))
+    while len(chosen) < SUMMARY_LINES and any(queues.values()):
+        best = min((key for key in queues if queues[key]),
+                   key=lambda key: (not any(char.isdigit() for char in queues[key][0][1]), key))
+        chosen.append(queues[best].pop(0))
     if len(chosen) < SUMMARY_LINES:
         return []
     chosen = chosen[:SUMMARY_LINES]
@@ -199,14 +200,35 @@ def _summary_sentences(structure, numbers):
 
 def comparison_rows(text):
     """[(label, before, after)] for "A에서 B로" number pairs in `text`; at least two or nothing."""
+    rows = _pairs(text)
+    return rows if len(rows) >= 2 else []
+
+
+def _pairs(text):
+    """Rows whose item name (the noun phrase before the first value) can be found; values stay as written."""
+    text = ' '.join(MARKER.sub('', text).split())
     rows = []
-    for match in _PAIR.finditer(MARKER.sub('', text)):
-        words = [_TRAILING_PARTICLE.sub('', word) for word in match.group(1).split() if word not in ('평균', '약', '대략')]
-        label = ' '.join(words[-2:])
-        row = (label or '수치', match.group(2).strip(), match.group(3).strip())
+    for match in _PAIR.finditer(text):
+        before = text[:match.start()]
+        clause = re.split(r'[,.!?]\s*', before)[-1]
+        label = ''
+        words = []
+        for word in clause.split():
+            if not words and word in _LEAD_WORDS:
+                continue
+            ending = _LABEL_END.search(word)
+            if ending:
+                stem = word[:ending.start()]
+                words.append(stem) if stem else None
+                label = ' '.join(words)
+                break
+            words.append(word)
+        if not label or len(label) > 20 or re.search(r'\d', label):
+            continue
+        row = (label, match.group(1).strip(), match.group(2).strip())
         if row not in rows:
             rows.append(row)
-    return rows if len(rows) >= 2 else []
+    return rows
 
 
 def _table_html(rows):
@@ -249,17 +271,24 @@ def build(title, draft, sources, base_date=None):
             sentence_text = ' '.join(text for text, _ in group)
             marks = _mark(ids, numbers)
             parts.append(('p', sentence_text + (' ' + marks if marks else '')))
+            # A table follows the paragraph that holds its figures (only when the draft has two or more pairs).
+            if len(comparison_rows(draft)) >= 2:
+                rows = _pairs(sentence_text)
+                if rows:
+                    parts.append(('t', rows))
     notice = notice_for(title, draft, sources)
     summary = _summary_sentences(structure, numbers)
-    rows = comparison_rows(draft)
     day = f'{base.year}년 {base.month}월 {base.day}일'
 
     text_parts = []
     if summary:
         text_parts.append('핵심 요약\n' + '\n'.join('- ' + line for line in summary))
-    text_parts += [('## ' + content if kind == 'h' else content) for kind, content in parts]
-    if rows:
-        text_parts.append('수치 비교\n' + '\n'.join(f'- {label}: {before} → {after}' for label, before, after in rows))
+    for kind, content in parts:
+        if kind == 't':
+            text_parts.append('수치 비교\n' + '\n'.join(f'- {label}: {before} → {after}'
+                                                    for label, before, after in content))
+        else:
+            text_parts.append('## ' + content if kind == 'h' else content)
     text = '\n\n'.join(text_parts) + '\n\n작성 기준일: ' + day + '\n' + notice
     lines = [f'[{number}] ' + _label(registered[source_id]) + (
         ' · ' + registered[source_id]['url'] if registered[source_id].get('url') else '')
@@ -273,9 +302,10 @@ def build(title, draft, sources, base_date=None):
                  '<p style="margin:0 0 6px 0;"><b>핵심 요약</b></p><ul style="margin:0;padding-left:20px;">'
                  + ''.join(f'<li>{escape(line)}</li>' for line in summary) + '</ul></div>')
     for kind, content in parts:
-        html += ('<h2>' + escape(content) + '</h2>') if kind == 'h' else ('<p>' + escape(content) + '</p>')
-    if rows:
-        html += '<p><b>수치 비교</b></p>' + _table_html(rows)
+        if kind == 't':
+            html += _table_html(content)
+        else:
+            html += ('<h2>' + escape(content) + '</h2>') if kind == 'h' else ('<p>' + escape(content) + '</p>')
     html += '<p>작성 기준일: ' + day + '<br>' + escape(notice) + '</p>'
     if ordered:
         items = []
