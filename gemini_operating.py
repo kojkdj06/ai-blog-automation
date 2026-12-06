@@ -232,6 +232,7 @@ def prepare_generation(topic, references, sources, *, root):
     instructions = (DRAFT_RULES + GENERATION_GUIDE + 'JSON 객체 하나만 반환하세요. 코드 펜스와 추가 필드는 사용하지 마세요. '
                     'draft는 인용 표기만으로 이루어지지 않는 비어 있지 않은 한국어 초안 문자열입니다. '
                     '초안에 근거를 인용할 때 [자료 ID: <source_id>]로 표기하고 실제 ID를 그대로 넣으세요. '
+                    '표기 하나에는 ID 하나만 넣고, 여러 자료가 근거이면 [자료 ID: A][자료 ID: B]처럼 따로 쓰세요. '
                     'source_ids는 이 표기에 사용된 ID만 중복 없이 포함하는 비어 있지 않은 문자열 배열입니다.')
     def build(cap):
         return _generation_body(instructions, build_generation_input(topic, '', sources, max_chars=cap), schema)
@@ -416,7 +417,11 @@ def _parse_draft(text, allowed):
         raise GeminiResponseIssue('SOURCE_IDS_INVALID', 'source_ids', count=len(ids), allowed_count=len(allowed))
     cited = set(_SOURCE_MARKER.findall(draft))
     if cited != set(ids):
-        raise GeminiResponseIssue('SOURCE_IDS_INVALID', 'source_ids', count=len(ids), cited_count=len(cited))
+        # Counts only (no ids or text): which side disagrees, and whether a marker held several ids.
+        raise GeminiResponseIssue('SOURCE_IDS_INVALID', 'source_ids', count=len(ids), cited_count=len(cited),
+                                  cited_not_listed=len(cited - set(ids)), listed_not_cited=len(set(ids) - cited),
+                                  cited_unknown=len(cited - allowed),
+                                  multi_id_markers=sum(1 for marker in cited if ',' in marker))
     if not _SOURCE_MARKER.sub('', draft).strip():
         raise GeminiResponseIssue('DRAFT_FORMAT_INVALID', 'draft', string_length=len(draft))
     return draft.strip()

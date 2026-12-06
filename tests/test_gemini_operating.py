@@ -240,6 +240,7 @@ class FreeGeminiTests(unittest.TestCase):
                                           items=dict(type='string', enum=[sid])))
         rules = request['systemInstruction']['parts'][0]['text']
         self.assertIn('JSON 객체 하나만', rules)
+        self.assertIn('표기 하나에는 ID 하나만', rules)
         self.assertNotIn('출력은 미검증 초안 본문만 작성하세요.', rules)
         short_valid = '개관 안내입니다. [자료 ID: ' + sid + ']'
         payload = json.loads(response(dict(draft=short_valid, source_ids=[sid])))
@@ -274,8 +275,12 @@ class FreeGeminiTests(unittest.TestCase):
             ('JSON_PARSE_FAILED', {'field':'result','string_length':9}, encoded(incomplete)),
             ('SOURCE_IDS_INVALID', {'field':'source_ids','count':0,'allowed_count':1},
              response(dict(draft=self.draft, source_ids=[]))),
-            ('SOURCE_IDS_INVALID', {'field':'source_ids','count':1,'cited_count':0},
+            ('SOURCE_IDS_INVALID', {'field':'source_ids','count':1,'cited_count':0,'cited_not_listed':0,
+                                    'listed_not_cited':1,'cited_unknown':0,'multi_id_markers':0},
              response(dict(draft='인용이 없는 원고', source_ids=[sid]))),
+            ('SOURCE_IDS_INVALID', {'field':'source_ids','count':1,'cited_count':1,'cited_not_listed':1,
+                                    'listed_not_cited':1,'cited_unknown':1,'multi_id_markers':1},
+             response(dict(draft='두 자료 근거 [자료 ID: '+sid+', '+sid+']', source_ids=[sid]))),
         )
         for code, details, raw in cases:
             with self.subTest(code=code, details=details):

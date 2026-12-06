@@ -490,6 +490,9 @@ def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=No
                 return
             if isinstance(error, (OpenAIWriterError, openai_work.BudgetError, gemini.GeminiError)):
                 state['ai_generation_error'] = str(error)
+                if isinstance(error, gemini.GeminiDiagnosticError) and error.details:
+                    # Fixed codes and counts only (no ids, text or keys), so the next failure can be diagnosed.
+                    state['ai_generation_error'] += ' · 진단: ' + json.dumps(error.details, ensure_ascii=False)
             else:
                 state['ai_generation_error'] = 'AI 요청 또는 원고 반영 결과를 확인하지 못했습니다.'
 

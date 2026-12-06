@@ -428,6 +428,20 @@ class OneClickAndAutoCheckTests(SimplifyAppBase):
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state['draft'], self.draft)
 
+    def test_citation_mismatch_shows_diagnostic_counts_without_ids(self):
+        sid = self.source['source_id']
+        value = dict(draft='두 자료 근거 [자료 ID: ' + sid + ', ' + sid + ']', source_ids=[sid])
+        app = self.start([self.source])
+        with patch('gemini_operating.post_gemini', return_value=response(value)) as post:
+            self.button(app, '동의하고 원고 생성').click().run()
+        post.assert_called_once()
+        shown = ' '.join(e.value for e in app.error)
+        self.assertIn('SOURCE_IDS_INVALID', shown)
+        self.assertIn('진단: ', shown)
+        self.assertIn('"multi_id_markers": 1', shown)
+        self.assertNotIn(sid, shown)
+        self.assertFalse(app.exception)
+
     def test_auto_checks_run_locally_in_order_after_a_successful_generation(self):
         import content_quality
         import evidence_candidates
