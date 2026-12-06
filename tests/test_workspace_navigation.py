@@ -34,7 +34,7 @@ class WorkspaceNavigationTests(unittest.TestCase):
     def test_all_screens_mount_only_their_actions_without_external_effects(self):
         markers = dict(zip(PAGES, ('새 작업 저장', 'Mock 검색 실행', '예시 원고 생성',
                                    '원고 재검증', '로컬 품질 점검 시작',
-                                   '항목 검토 기록', 'OAuth 설정 불러오기'), strict=False))
+                                   '최종 검수 완료', '항목 검토 기록', 'OAuth 설정 불러오기'), strict=False))
         with (
             patch('openai_writer._post') as generate,
             patch('openai_review.post_response') as review,

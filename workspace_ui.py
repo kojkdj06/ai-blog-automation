@@ -9,7 +9,8 @@ PAGES = {
     'draft': '원고 작성',
     'facts': '사실 검토',
     'quality': '품질 평가',
-    'final': '최종 검수',
+    'final_simple': '최종 검수(간편)',
+    'final': '최종 검수(고급)',
     'blogger': 'Blogger 비공개 초안 저장',
     'settings': '환경 설정',
 }

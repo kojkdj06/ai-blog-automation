@@ -1,0 +1,437 @@
+"""간편 최종 검수: 기존 최종 검수 기록(final_review)을 그대로 쓰는 한 화면 판정 흐름.
+
+- 화면의 줄별 판정(출처 확인, 문장 일치/수정 필요, 상충, 개인정보, 원고)은 현재 검수 세션(epoch)에만
+  묶인 임시 값이다. 원고·자료·근거 선택·문장 분류가 바뀌면 세션 epoch가 바뀌어 모두 무효가 된다.
+- "최종 검수 완료"를 눌러야 기존 형식으로 기록한다. 모두 일치면 근거 문구가 붙은 독립 검토(manual)와
+  확인(confirmed), 하나라도 수정 필요·상충이면 오류(issue) 기록이 되어 반려된다.
+- 자동 통과 없음: 모든 판정은 사람이 누른 값이다. 근거 후보 선택(evidence_candidates)은 바꾸지 않는다.
+- 외부 호출 없음.
+"""
+from claim_review import check_source_link
+from evidence_candidates import CURRENT_METHOD, spans
+from final_review import (EVIDENCE_ITEMS, ITEMS, STATE as REVIEW_STATE, apply_action, synchronize)
+from final_review_display import compare_claim, privacy_findings
+from review_comparison import comparison_topics, selected_pairs
+from review_scope import commentary_candidates, sentence_scope
+
+STATE = 'simple_review'
+MAX_BASIS = 500
+MATCH, FIX = 'match', 'fix'
+NO_CONFLICT, CONFLICT = 'none', 'conflict'
+FULL_PREFIX = 'full:'  # 선택지: 등록 원문 전체에서 사람이 직접 확인
+
+
+def _book(state):
+    """현재 원고·자료와 맞는 근거 후보 묶음. 낡았거나 이전 방식이면 None."""
+    book = state.get('evidence_candidates')
+    _, count = selected_pairs(state)
+    if not book or count is None or book.get('method') != CURRENT_METHOD:
+        return None
+    return book
+
+
+def _options(sentence, selected, sources):
+    """문장 한 줄에서 비교할 수 있는 원문 구절. (option_id, 표시명, 발췌, 종류, source_id)."""
+    registered = list(sources.values())
+    rows = []
+    linked = [c for c in sentence['candidates']
+              if c.get('classification', {}).get('status', 'related') == 'related'
+              and check_source_link(c, registered)['status'] == 'linked']
+    linked.sort(key=lambda c: c['candidate_id'] != selected)
+    for number, candidate in enumerate(linked, 1):
+        label = '앱이 고른 근거' if candidate['candidate_id'] == selected else f'후보 {number}'
+        rows.append((candidate['candidate_id'], label, candidate['excerpt'], 'candidate', candidate['source_id']))
+    review = [c for c in sentence.get('review_candidates', ()) if c['source_id'] in sources]
+    for number, candidate in enumerate(review, 1):
+        rows.append((candidate['candidate_id'], f'동일성 확인 필요 구절 {number}', candidate['excerpt'], 'review',
+                     candidate['source_id']))
+    for sid in sources:
+        rows.append((FULL_PREFIX + sid, '원문 전체에서 직접 확인', '', 'full', sid))
+    return rows
+
+
+def fact_rows(state):
+    """검증 범위(사실·판단 불확실) 문장. 해설 확인 후보는 따로 묶으므로 제외한다. 근거 묶음이 낡았으면 None."""
+    book = _book(state)
+    if book is None:
+        return None
+    sources = {row['source_id']: row for row in state.get('manual_sources', [])}
+    eligible = {start for start, _ in commentary_candidates(state, spans(state.get('draft', '')))}
+    rows = []
+    for number, sentence in enumerate(book['sentences'], 1):
+        kind, _ = sentence_scope(state, sentence['start'], sentence['text'])
+        if kind in ('transition', 'commentary') or sentence['start'] in eligible:
+            continue
+        selected = book['selections'].get(sentence['sentence_id'], '')
+        rows.append(dict(number=number, sentence=sentence, selected=selected,
+                         options=_options(sentence, selected, sources),
+                         topics=comparison_topics(sentence['text']) & {'numbers', 'dates', 'scope'}))
+    return rows
+
+
+def default_option(row):
+    return row['options'][0][0] if row['options'] else ''
+
+
+def option_warning(row, option_id):
+    """앱이 감지한 차이(참고용). 판정은 사람이 한다."""
+    option = next((o for o in row['options'] if o[0] == option_id), None)
+    if option is None or option[3] == 'full':
+        return ''
+    kind, detail = compare_claim(row['sentence']['text'], option[2])
+    if kind == 'different_values':
+        return '앱이 값 차이를 감지했습니다 · ' + ' / '.join(f'{name} (원고 {left}, 원문 {right})'
+                                                    for name, left, right in detail)
+    if option[3] == 'review':
+        return '같은 사업·제도인지 앱이 확정하지 못한 구절입니다. 원문 맥락을 직접 확인하세요.'
+    return ''
+
+
+def explained_count(state):
+    book = _book(state)
+    if book is None:
+        return 0
+    return sum(sentence_scope(state, s['start'], s['text'])[0] in ('transition', 'commentary')
+               for s in book['sentences'])
+
+
+def _current(state, session):
+    data = state.get(STATE)
+    if not isinstance(data, dict) or data.get('epoch') != session.epoch:
+        data = dict(epoch=session.epoch, sources={}, rows={}, conflicts='', checks={})
+        state[STATE] = data
+    return data
+
+
+def _session(state, epoch):
+    session = synchronize(state)
+    if session is None or session.epoch != epoch:
+        return None
+    return session
+
+
+def set_source(state, epoch, source_id, checked):
+    session = _session(state, epoch)
+    sources = {row['source_id'] for row in state.get('manual_sources', [])}
+    if session is None or source_id not in sources or type(checked) is not bool:
+        return False
+    data = _current(state, session)
+    data['sources'] = {**data['sources'], source_id: checked}
+    return True
+
+
+def set_row(state, epoch, sentence_id, option_id, outcome):
+    session = _session(state, epoch)
+    if session is None or outcome not in (MATCH, FIX, None):
+        return False
+    row = next((r for r in fact_rows(state) or () if r['sentence']['sentence_id'] == sentence_id), None)
+    if row is None or option_id not in {o[0] for o in row['options']}:
+        return False
+    data = _current(state, session)
+    rows = dict(data['rows'])
+    if outcome is None:
+        rows.pop(sentence_id, None)
+    else:
+        rows[sentence_id] = (option_id, outcome)
+    data['rows'] = rows
+    return True
+
+
+def clear_row(state, epoch, sentence_id):
+    """비교 구절을 바꾸면 그 줄의 판정을 지운다(다른 구절로 한 판정이 남지 않게)."""
+    session = _session(state, epoch)
+    if session is None:
+        return False
+    data = _current(state, session)
+    data['rows'] = {key: value for key, value in data['rows'].items() if key != sentence_id}
+    return True
+
+
+def set_conflicts(state, epoch, outcome):
+    session = _session(state, epoch)
+    if session is None or outcome not in (NO_CONFLICT, CONFLICT, ''):
+        return False
+    _current(state, session)['conflicts'] = outcome
+    return True
+
+
+def set_check(state, epoch, item, checked):
+    session = _session(state, epoch)
+    if session is None or item not in ('privacy', 'draft') or type(checked) is not bool:
+        return False
+    data = _current(state, session)
+    data['checks'] = {**data['checks'], item: checked}
+    return True
+
+
+def progress(state, session):
+    """(남은 일 목록, 수정 필요 문장 행, 판정 값). 남은 일이 없어야 완료 버튼이 켜진다."""
+    data = _current(state, session)
+    rows = fact_rows(state)
+    todo = []
+    if not state.get('draft', '').strip():
+        todo.append('원고가 비어 있습니다.')
+    sources = state.get('manual_sources', [])
+    if not sources:
+        todo.append('등록 원문이 없습니다.')
+    if rows is None:
+        todo.append('사실 검토(고급)에서 근거 후보 탐색을 먼저 실행하세요.')
+        rows = []
+    unchecked = [s for s in sources if data['sources'].get(s['source_id']) is not True]
+    if unchecked:
+        todo.append(f'① 출처 확인 {len(unchecked)}건')
+    eligible = commentary_candidates(state, spans(state.get('draft', ''))) if _book(state) else []
+    if eligible:
+        todo.append(f'② 해설 문장 확인 {len(eligible)}건')
+    judged = {}
+    for row in rows:
+        sid = row['sentence']['sentence_id']
+        verdict = data['rows'].get(sid)
+        if verdict and verdict[0] in {o[0] for o in row['options']}:
+            judged[sid] = verdict
+    missing = len(rows) - len(judged)
+    if missing:
+        todo.append(f'② 문장 대조 {missing}건')
+    if not data['conflicts']:
+        todo.append('② 자료 간 상충 확인')
+    for item in ('privacy', 'draft'):
+        if data['checks'].get(item) is not True:
+            todo.append('③ ' + ITEMS[item] + ' 확인')
+    blocked = [ITEMS[item] for item, review in session.reviews.items() if review.outcome == 'issue']
+    if blocked:
+        todo.append('기존 오류 기록 철회 필요(고급 화면 상세 확인) · ' + ', '.join(blocked))
+    fixes = [row for row in rows if judged.get(row['sentence']['sentence_id'], ('', ''))[1] == FIX]
+    return todo, fixes, judged
+
+
+def _clip(text, size):
+    text = ' '.join(text.split())
+    return text if len(text) <= size else text[:size - 1] + '…'
+
+
+def _source_name(state, source_id):
+    source = next((s for s in state.get('manual_sources', []) if s['source_id'] == source_id), None)
+    return _clip(source['title'], 24) if source else '자료'
+
+
+def _line(state, row, verdict):
+    option = next(o for o in row['options'] if o[0] == verdict[0])
+    where = (_source_name(state, option[4]) + (' 원문 전체' if option[3] == 'full' else
+                                               ' ‘' + _clip(option[2], 30) + '’'))
+    return f'문장 {row["number"]}: ' + ('일치' if verdict[1] == MATCH else '수정 필요') + ' — ' + where
+
+
+def _basis(header, lines):
+    text = header
+    for line in lines:
+        if len(text) + 1 + len(line) > MAX_BASIS:
+            return text[:MAX_BASIS - 2] + ' …'
+        text += '\n' + line
+    return text
+
+
+def commit(state, epoch):
+    """사람이 누른 판정을 기존 최종 검수 기록으로 옮긴다. 성공하면 (True, 결과), 아니면 (False, 사유)."""
+    session = _session(state, epoch)
+    if session is None:
+        return False, '원고나 자료가 바뀌었습니다. 화면의 판정을 다시 확인하세요.'
+    todo, fixes, judged = progress(state, session)
+    if todo:
+        return False, '남은 확인 · ' + ', '.join(todo)
+    data = _current(state, session)
+    rows = {row['sentence']['sentence_id']: row for row in fact_rows(state)}
+    sources = state.get('manual_sources', [])
+
+    if fixes or data['conflicts'] == CONFLICT:
+        records = {}
+        if fixes:
+            lines = [_line(state, row, judged[row['sentence']['sentence_id']]) + ' · ' + _clip(row['sentence']['text'], 40)
+                     for row in fixes]
+            basis = _basis(f'간편 검수 · 수정 필요 문장 {len(fixes)}건', lines)
+            for item in {'source'} | set().union(*(row['topics'] for row in fixes)):
+                records[item] = basis
+        if data['conflicts'] == CONFLICT:
+            records['conflicts'] = '간편 검수 · 사람이 자료 간 상충이 있다고 판정했습니다.'
+        for item, basis in records.items():
+            apply_action(state, epoch, item, 'issue', basis)
+        state.pop(STATE, None)
+        return True, 'rejected'
+
+    def lines_for(item):
+        return [_line(state, row, judged[sid]) for sid, row in rows.items()
+                if item == 'source' or item in row['topics']]
+
+    count = len(rows)
+    records = {
+        'source': _basis(f'간편 검수 · 출처 {len(sources)}건 자료명·기관·발행일·링크 확인, 사실 문장 {count}건 사람 대조 일치',
+                         lines_for('source')),
+        'conflicts': f'간편 검수 · 자료 간 상충 없음으로 사람이 판정(사실 문장 {count}건 대조 후). '
+                     '앱이 비교하지 못한 자료 쌍은 미평가로 확인했습니다.',
+    }
+    for item in ('numbers', 'dates', 'scope'):
+        lines = lines_for(item)
+        records[item] = (_basis(f'간편 검수 · {ITEMS[item]} 관련 문장 {len(lines)}건 사람 대조 일치', lines) if lines else
+                         f'간편 검수 · {ITEMS[item]} 관련 문장 없음 확인(사실 문장 {count}건 모두 사람 대조 일치)')
+    assert set(records) == set(EVIDENCE_ITEMS)
+    for item, basis in records.items():
+        if not apply_action(state, epoch, item, 'manual', basis):
+            return False, ITEMS[item] + ' 기록에 실패했습니다. 고급 화면에서 상태를 확인하세요.'
+    for item in ('privacy', 'draft'):
+        if not apply_action(state, epoch, item, 'confirmed'):
+            return False, ITEMS[item] + ' 기록에 실패했습니다. 고급 화면에서 상태를 확인하세요.'
+    state.pop(STATE, None)
+    return True, 'recorded'
+
+
+def render(state, prepared_view, *, root=None):
+    """간편 화면. prepared_view는 final_review.refresh_view 결과."""
+    import streamlit as st
+    from final_review import REASONS
+    from review_comparison import render_pair
+    from workspace_ui import VISIT, action_button, guarded, widget_key
+
+    st.subheader('최종 검수(간편)')
+    if prepared_view is None:
+        st.warning('복구 확인이 끝나지 않아 검수할 수 없습니다.')
+        return
+    session, _, _, _, status, _ = prepared_view
+    epoch = session.epoch
+    data = _current(state, session)
+    status_label = {'approved': '검수 완료', 'hold': '보류', 'rejected': '반려'}[status]
+    st.write('최종 검수 상태: ' + status_label)
+    st.caption('모든 판정은 직접 누른 값만 기록됩니다. 원고·자료·근거 선택이 바뀌면 판정이 초기화됩니다. '
+               '세부 기록은 "최종 검수(고급)" 화면에서 볼 수 있습니다.')
+    if status == 'rejected':
+        reasons = [ITEMS[item] + ' · ' + review.basis for item, review in session.reviews.items()
+                   if review.outcome == 'issue']
+        st.error('수정이 필요하다고 기록했습니다. 원고를 고친 뒤 다시 검수하세요.\n' + '\n'.join(reasons))
+    if state.get('simple_review_message'):
+        st.warning(state.pop('simple_review_message'))
+
+    def guard(callback, *args):
+        return guarded(state, state.get(VISIT), callback, args)
+
+    sources = state.get('manual_sources', [])
+    with st.container(border=True):
+        st.markdown('### ① 출처 확인')
+        st.caption('자료마다 자료명·기관·발행일을 원문 링크에서 확인한 뒤 체크하세요.')
+        for number, source in enumerate(sources, 1):
+            sid = source['source_id']
+            cols = st.columns([6, 2, 2])
+            cols[0].markdown(f"**{number}. {source['title']}**  \n"
+                             f"{source.get('publisher') or '기관 미입력'} · {source.get('published_at') or '발행일 미입력'}")
+            if source.get('url'):
+                cols[1].link_button('원문 링크', source['url'])
+            else:
+                cols[1].caption('링크 없음')
+            key = widget_key(state, f'simple_source_{epoch}_{sid}')
+            cols[2].checkbox('확인', value=data['sources'].get(sid) is True, key=key,
+                             on_change=guard(lambda sid=sid, key=key: set_source(state, epoch, sid, state.get(key))))
+        if not sources:
+            st.warning(REASONS['missing_source'])
+
+    rows = fact_rows(state)
+    with st.container(border=True):
+        st.markdown('### ② 문장별 대조')
+        eligible = commentary_candidates(state, spans(state.get('draft', ''))) if rows is not None else []
+        explained = explained_count(state)
+        if eligible:
+            st.markdown(f'**해설·의견 문장 {len(eligible)}개** · 숫자·인용·고유명이 없어 해설로 볼 수 있는 문장입니다.')
+            for _, text in eligible:
+                st.text('· ' + text)
+            st.caption('사실을 주장하는 문장이 섞여 있으면 누르지 말고 원고를 고치세요. 누르면 아래 판정이 초기화됩니다.')
+            from review_scope import confirm_commentary
+            action_button(st.button, '해설로 확인', key='simple_commentary_' + epoch,
+                          on_click=confirm_commentary, args=(state, [start for start, _ in eligible]))
+        if explained:
+            st.caption(f'해설·안내로 확인된 문장 {explained}개는 대조에서 제외했습니다.')
+        if rows is None:
+            st.info('사실 검토(고급) 화면에서 "근거 후보 탐색"을 먼저 실행하세요.')
+            rows = []
+        for row in rows:
+            sid = row['sentence']['sentence_id']
+            verdict = data['rows'].get(sid)
+            with st.container(border=True):
+                st.markdown(f'**문장 {row["number"]}**')
+                labels = {o[0]: f'{o[1]} · {_source_name(state, o[4])}' for o in row['options']}
+                choice_key = widget_key(state, f'simple_option_{epoch}_{sid}')
+                current = verdict[0] if verdict and verdict[0] in labels else state.get(choice_key, default_option(row))
+                if current not in labels:
+                    current = default_option(row)
+                ids = list(labels)
+                if not ids:
+                    st.text(row['sentence']['text'])
+                    st.warning('비교할 등록 원문이 없습니다. 자료 수집에서 원문을 등록하세요.')
+                    continue
+                chosen = st.selectbox('비교할 원문 구절', ids, index=ids.index(current), format_func=labels.get,
+                                      key=choice_key, on_change=guard(clear_row, state, epoch, sid))
+                option = next(o for o in row['options'] if o[0] == chosen)
+                if option[3] == 'full':
+                    render_pair(row['sentence']['text'], '(아래 "원문 전체에서 찾아보기"에서 해당 부분을 찾아 확인하세요.)')
+                else:
+                    render_pair(row['sentence']['text'], option[2])
+                warning = option_warning(row, chosen)
+                if warning:
+                    st.warning(warning)
+                cols = st.columns([2, 2, 6])
+                cols[0].button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
+                               type='primary' if verdict and verdict[1] == MATCH else 'secondary',
+                               on_click=guard(set_row, state, epoch, sid, chosen, MATCH))
+                cols[1].button('수정 필요', key=widget_key(state, f'simple_fix_{epoch}_{sid}'),
+                               type='primary' if verdict and verdict[1] == FIX else 'secondary',
+                               on_click=guard(set_row, state, epoch, sid, chosen, FIX))
+                if verdict:
+                    cols[2].caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요'))
+        if sources:
+            with st.expander('원문 전체에서 찾아보기'):
+                names = {s['source_id']: f"{n}. {s['title']}" for n, s in enumerate(sources, 1)}
+                shown = st.selectbox('등록 원문', list(names), format_func=names.get,
+                                     key=widget_key(state, f'simple_full_source_{epoch}'))
+                st.text(next(s['text'] for s in sources if s['source_id'] == shown))
+        st.markdown('**자료 간 상충**')
+        _, _, _, issues, _ = prepared_view[3]
+        findings = list(dict.fromkeys(f.message for f in issues['conflicts']))
+        if findings:
+            for message in findings:
+                st.warning(message)
+        else:
+            st.caption('앱이 감지한 자료 간 차이는 없습니다. 같은 주제를 서로 비교할 수 없는 자료는 미평가입니다.')
+        cols = st.columns([3, 3, 4])
+        cols[0].button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),
+                       type='primary' if data['conflicts'] == NO_CONFLICT else 'secondary',
+                       on_click=guard(set_conflicts, state, epoch, NO_CONFLICT))
+        cols[1].button('상충 있음', key=widget_key(state, f'simple_conflict_{epoch}'),
+                       type='primary' if data['conflicts'] == CONFLICT else 'secondary',
+                       on_click=guard(set_conflicts, state, epoch, CONFLICT))
+
+    with st.container(border=True):
+        st.markdown('### ③ 마무리')
+        title, draft = state.get('draft_title', ''), state.get('draft', '')
+        found = privacy_findings(title, draft)
+        if found:
+            st.warning(f'개인정보 의심 구절 {len(found)}건')
+            for where, start, label, text in found[:20]:
+                st.text(f'{where} {start + 1}자부터 · {label} · {text}')
+        else:
+            st.caption('연락처·주민번호 등 검사한 형식에서는 의심 구절이 없습니다. 이름·주소 등은 직접 확인하세요.')
+        with st.expander('최종 원고 전체 보기'):
+            st.text('제목 · ' + (title or '제목 없음'))
+            st.text(draft)
+        for item, label in (('privacy', '개인정보가 없음을 확인했습니다.'), ('draft', '제목과 본문 전체를 읽었습니다.')):
+            key = widget_key(state, f'simple_check_{epoch}_{item}')
+            st.checkbox(label, value=data['checks'].get(item) is True, key=key,
+                        on_change=guard(lambda item=item, key=key: set_check(state, epoch, item, state.get(key))))
+        todo, fixes, _ = progress(state, session)
+        if todo:
+            st.caption('남은 확인 · ' + ', '.join(todo))
+        rejecting = bool(fixes) or data['conflicts'] == CONFLICT
+        label = '수정 필요로 기록(반려)' if rejecting else '최종 검수 완료'
+
+        def finish():
+            ok, result = commit(state, epoch)
+            if not ok:
+                state['simple_review_message'] = result
+
+        action_button(st.button, label, key='simple_finish_' + epoch, type='primary',
+                      disabled=bool(todo) or status == 'approved', on_click=finish)
+    return status_label

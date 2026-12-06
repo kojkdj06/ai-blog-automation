@@ -2245,7 +2245,7 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
         elif quality_status in ('미시작', '다시 점검 필요', '진행 중'):
             page, message = 'quality', '품질 평가에서 남은 항목을 확인하세요.'
         elif final_status == '보류':
-            page, message = 'final', '최종 검수의 보류 사유를 확인하세요.'
+            page, message = 'final_simple', '최종 검수(간편)에서 남은 확인을 마치세요.'
         else:
             page, message = 'blogger', blogger_next
         st.caption('다음 권장 행동 · ' + message)
@@ -2313,15 +2313,19 @@ if visible('draft'):
     if draft_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
 review_block = TOPIC_BLOCKED if transition_pending(state) else DRAFT_BLOCKED if draft_pending(state) else ''
-if review_block and any(visible(page) for page in ('facts', 'quality', 'final', 'blogger')):
+if review_block and any(visible(page) for page in ('facts', 'quality', 'final_simple', 'final', 'blogger')):
     st.warning(review_block)
 if visible('facts') and not review_block:
     render_facts(semantic)
 if visible('quality') and not review_block:
     render_content_quality(state, data_dir.parent, prepared_view=quality)
+if visible('final_simple') and not review_block:
+    from simple_review import render as render_simple_review
+    render_simple_review(state, final, root=data_dir.parent)
 if visible('final') and not review_block:
     render_final_review(state, semantic[0], semantic[2], prepared_view=final,
                         root=data_dir.parent, quality_summary=summarize_quality(quality))
+if (visible('final_simple') or visible('final')) and not review_block:
     render_publication_copy(final)
 if visible('blogger') and not review_block:
     blogger_status, blogger_next = render_blogger(state, data_dir.parent)
