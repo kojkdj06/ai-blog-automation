@@ -133,8 +133,12 @@ def published_for(meta, text):
     return '', ''
 
 
+_QUOTES = str.maketrans('‘’‚‛“”„‟', "''''" + '""""')
+
+
 def _norm(value):
-    return ' '.join(value.split()).casefold()
+    # Compare curly and straight quotes alike: a page title may use ‘’ while the body heading uses '.
+    return ' '.join(value.translate(_QUOTES).split()).casefold()
 
 
 _SITE_SUFFIX = re.compile(r'\s+(?:-|–|—|<)\s+|\s+\|\s*')

@@ -121,6 +121,19 @@ class MetadataTests(unittest.TestCase):
         long_head = '\n\n'.join(['머리말 ' * 40] * 5 + ['안내 제목', '끝'])
         self.assertEqual(web_batch.clean_text('안내 제목', long_head), '')
 
+    def test_clean_text_finds_title_line_when_quote_styles_differ(self):
+        # 실제 사례: 페이지 제목은 굽은 따옴표, 본문 제목 줄은 곧은 따옴표. 메뉴만 남고 본문이 잘리면 안 된다.
+        menu = ['행정분야 누리집 - 서울특별시'] + ['메뉴 항목 %d' % i for i in range(40)]
+        text = '\n\n'.join(menu + ["'서울형 AI 윤리' 제정… AI 행정에 신뢰 기준 세웠다", '인쇄', '스크랩 열기',
+                                   BODY.strip(), '추천하기0', '본 저작물은 "공공누리" 제4유형'])
+        cleaned = web_batch.clean_text('‘서울형 AI 윤리’ 제정… AI 행정에 신뢰 기준 세웠다', text)
+        self.assertTrue(cleaned.startswith("'서울형 AI 윤리' 제정"))
+        self.assertIn(BODY.strip(), cleaned)
+        self.assertNotIn('메뉴 항목', cleaned)
+        self.assertNotIn('공공누리', cleaned)
+        original = set(text.split('\n'))
+        self.assertTrue(all(line in original for line in cleaned.split('\n')))
+
     def test_clean_text_result_only_contains_original_lines(self):
         text = '\n\n'.join(['Loading...', '청년도약계좌 안내', BODY.strip(), '목록'])
         cleaned = web_batch.clean_text('청년도약계좌 안내', text)
