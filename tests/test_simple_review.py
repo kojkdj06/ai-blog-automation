@@ -28,13 +28,19 @@ def finish_everything(state, outcome=sr.MATCH, fix_number=None):
     epoch = start(state)
     for source in state['manual_sources']:
         assert sr.set_source(state, epoch, source['source_id'], True)
-    for row in sr.fact_rows(state):
+    issues = issues_of(state)
+    for row in sr.fact_rows(state, issues):
         verdict = sr.FIX if row['number'] == fix_number else outcome
-        assert sr.set_row(state, epoch, row['sentence']['sentence_id'], sr.default_option(row), verdict)
+        assert sr.set_row(state, epoch, row['sentence']['sentence_id'], sr.default_option(row), verdict, issues)
     assert sr.set_conflicts(state, epoch, sr.NO_CONFLICT)
     for item in ('privacy', 'draft'):
         assert sr.set_check(state, epoch, item, True)
     return epoch
+
+
+def issues_of(state):
+    """화면이 쓰는 것과 같은 앱 의심 사항(final_review.refresh_view의 coverage[3])."""
+    return fr.refresh_view(state)[3][3]
 
 
 def status(state):
@@ -58,7 +64,7 @@ class SimpleReviewLogicTests(unittest.TestCase):
     def test_nothing_passes_without_clicks(self):
         state = make_state()
         epoch = start(state)
-        ok, message = sr.commit(state, epoch)
+        ok, message = sr.commit(state, epoch, issues_of(state))
         self.assertFalse(ok)
         self.assertIn('① 출처 확인', message)
         self.assertIn('② 문장 대조', message)
@@ -69,7 +75,7 @@ class SimpleReviewLogicTests(unittest.TestCase):
         state = make_state()
         selections = deepcopy(state['evidence_candidates']['selections'])
         epoch = finish_everything(state)
-        self.assertEqual(sr.commit(state, epoch), (True, 'recorded'))
+        self.assertEqual(sr.commit(state, epoch, issues_of(state)), (True, 'recorded'))
         reviews = fr.synchronize(state).reviews
         for item in fr.EVIDENCE_ITEMS:
             self.assertEqual(reviews[item].outcome, 'manual')
@@ -85,8 +91,8 @@ class SimpleReviewLogicTests(unittest.TestCase):
         state = make_state()
         epoch = finish_everything(state, fix_number=None)
         target = sr.fact_rows(state)[0]
-        sr.set_row(state, epoch, target['sentence']['sentence_id'], sr.default_option(target), sr.FIX)
-        self.assertEqual(sr.commit(state, epoch), (True, 'rejected'))
+        sr.set_row(state, epoch, target['sentence']['sentence_id'], sr.default_option(target), sr.FIX, issues_of(state))
+        self.assertEqual(sr.commit(state, epoch, issues_of(state)), (True, 'rejected'))
         reviews = fr.synchronize(state).reviews
         self.assertEqual(reviews['source'].outcome, 'issue')
         self.assertIn(f'문장 {target["number"]}: 수정 필요', reviews['source'].basis)
@@ -96,14 +102,14 @@ class SimpleReviewLogicTests(unittest.TestCase):
         state = make_state()
         epoch = finish_everything(state)
         sr.set_conflicts(state, epoch, sr.CONFLICT)
-        self.assertEqual(sr.commit(state, epoch), (True, 'rejected'))
+        self.assertEqual(sr.commit(state, epoch, issues_of(state)), (True, 'rejected'))
         self.assertEqual(fr.synchronize(state).reviews['conflicts'].outcome, 'issue')
 
     def test_draft_change_invalidates_clicks(self):
         state = make_state()
         epoch = finish_everything(state)
         state['draft'] = state['draft'] + '\n추가 문장입니다.'
-        ok, _ = sr.commit(state, epoch)
+        ok, _ = sr.commit(state, epoch, issues_of(state))
         self.assertFalse(ok)
         new_epoch = start(state)
         self.assertNotEqual(new_epoch, epoch)
@@ -115,17 +121,17 @@ class SimpleReviewLogicTests(unittest.TestCase):
         first, second = sr.fact_rows(state)[:2]
         foreign = next(o[0] for o in second['options'] if o[3] != 'full')
         if foreign not in {o[0] for o in first['options']}:
-            self.assertFalse(sr.set_row(state, epoch, first['sentence']['sentence_id'], foreign, sr.MATCH))
-        self.assertFalse(sr.set_row(state, epoch, first['sentence']['sentence_id'], 'full:nope', sr.MATCH))
+            self.assertFalse(sr.set_row(state, epoch, first['sentence']['sentence_id'], foreign, sr.MATCH, issues_of(state)))
+        self.assertFalse(sr.set_row(state, epoch, first['sentence']['sentence_id'], 'full:nope', sr.MATCH, issues_of(state)))
         self.assertFalse(sr.set_row(state, epoch, first['sentence']['sentence_id'],
-                                    sr.default_option(first), 'approved'))
+                                    sr.default_option(first), 'approved', issues_of(state)))
 
     def test_changing_option_clears_verdict(self):
         state = make_state()
         epoch = start(state)
         row = sr.fact_rows(state)[0]
         sid = row['sentence']['sentence_id']
-        sr.set_row(state, epoch, sid, sr.default_option(row), sr.MATCH)
+        sr.set_row(state, epoch, sid, sr.default_option(row), sr.MATCH, issues_of(state))
         sr.clear_row(state, epoch, sid)
         self.assertNotIn(sid, state[sr.STATE]['rows'])
 
@@ -133,7 +139,7 @@ class SimpleReviewLogicTests(unittest.TestCase):
         state = make_state()
         epoch = finish_everything(state)
         self.assertTrue(fr.apply_action(state, epoch, 'numbers', 'issue', '고급 화면에서 기록한 오류'))
-        ok, message = sr.commit(state, epoch)
+        ok, message = sr.commit(state, epoch, issues_of(state))
         self.assertFalse(ok)
         self.assertIn('기존 오류 기록 철회 필요', message)
 
@@ -152,11 +158,61 @@ class SimpleReviewLogicTests(unittest.TestCase):
                 if option[3] == 'review':
                     self.assertNotIn(option[0], book['selections'].values())
 
+    def test_ai_failure_blocks_until_independent_manual_record(self):
+        state = make_state()
+        epoch = start(state)
+        self.assertTrue(fr.apply_action(state, epoch, 'numbers', 'failed'))
+        epoch = finish_everything(state)
+        ok, message = sr.commit(state, epoch, issues_of(state))
+        self.assertFalse(ok)
+        self.assertIn('AI 검토 실패 항목 직접 검토 필요', message)
+        self.assertEqual(status(state), 'hold')
+        # 고급 화면에서 사람이 쓴 독립 검토 기록이 있으면 완료할 수 있고, 그 기록은 덮어쓰지 않는다.
+        self.assertTrue(fr.apply_action(state, epoch, 'numbers', 'manual', '고급 화면 직접 대조 기록'))
+        self.assertEqual(sr.commit(state, epoch, issues_of(state)), (True, 'recorded'))
+        self.assertEqual(fr.synchronize(state).reviews['numbers'].basis, '고급 화면 직접 대조 기록')
+        self.assertEqual(status(state), 'approved')
+
+    def _flag_numbers(self, state):
+        """앱이 고른 근거에 수치 불일치 의심을 넣는다(numeric_review). 근거 선택은 바꾸지 않는다."""
+        book = state['evidence_candidates']
+        sentence = next(s for s in book['sentences'] if book['selections'].get(s['sentence_id']))
+        candidate = next(c for c in sentence['candidates']
+                         if c['candidate_id'] == book['selections'][sentence['sentence_id']])
+        candidate['numeric_review'] = {'differences': [{'kind': 'amount', 'claim': ['30만 원'],
+                                                        'source': ['50만 원']}]}
+        return sentence['sentence_id']
+
+    def test_app_findings_shown_per_row_and_recorded_with_verdict(self):
+        state = make_state()
+        start(state)
+        sid = self._flag_numbers(state)
+        row = next(r for r in sr.fact_rows(state, issues_of(state)) if r['sentence']['sentence_id'] == sid)
+        self.assertTrue(any('금액·수치' in text and '50만 원' in text for text in row['findings']))
+        epoch = finish_everything(state)
+        self.assertEqual(sr.commit(state, epoch, issues_of(state)), (True, 'recorded'))
+        reviews = fr.synchronize(state).reviews
+        self.assertIn('앱 경고가 있던 문장 1건 포함', reviews['source'].basis)
+        self.assertIn(f'문장 {row["number"]}: 일치 (앱 경고 1건 확인 후 판정)', reviews['source'].basis)
+
+    def test_verdict_before_new_app_finding_is_invalidated(self):
+        state = make_state()
+        epoch = finish_everything(state)  # 의심 사항이 없을 때 판정
+        sid = self._flag_numbers(state)  # 이후 앱이 의심 사항을 새로 감지
+        ok, message = sr.commit(state, epoch, issues_of(state))
+        self.assertFalse(ok)
+        self.assertIn('② 문장 대조 1건', message)
+        self.assertEqual(status(state), 'hold')
+        row = next(r for r in sr.fact_rows(state, issues_of(state)) if r['sentence']['sentence_id'] == sid)
+        self.assertTrue(sr.set_row(state, epoch, sid, sr.default_option(row), sr.MATCH, issues_of(state)))
+        self.assertEqual(sr.commit(state, epoch, issues_of(state)), (True, 'recorded'))
+
 
 class SimpleReviewPageTests(unittest.TestCase):
     def test_page_renders_and_finish_is_disabled_until_judged(self):
         with TemporaryDirectory() as root, patch('openai_review.post_response') as post:
-            app = AppTest.from_string(app_source(Path(root), routed=True))
+            # 기본 3초는 전체 앱 첫 실행(모듈 로드)에 빠듯해 부하에 따라 시간 초과가 났다(수정 전 코드도 3회 중 2회).
+            app = AppTest.from_string(app_source(Path(root), routed=True), default_timeout=30)
             for key, value in make_state().items():
                 app.session_state[key] = value
             app.run()
