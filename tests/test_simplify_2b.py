@@ -145,9 +145,30 @@ class SafetyCheckTests(unittest.TestCase):
             self.blocked(word)  # notes, topic and anything else stay strict
             gemini._sensitive(word, public=True)
         with self.assertRaises(gemini.GeminiError):
-            gemini.prepare_generation('개인정보 보호 안내', '', self.rows, root=self.root)
-        with self.assertRaises(gemini.GeminiError):
             gemini.prepare_generation('가상 주제', '참고 메모입니다', self.rows, root=self.root)
+        for word in ('개인정보', '비공개', '내부 문서', '대외비', '기밀'):
+            with self.assertRaises(gemini.GeminiError, msg=word):
+                gemini.prepare_generation('가상 주제', word, self.rows, root=self.root)  # notes: never sent
+
+    def test_topic_may_contain_privacy_words_without_a_network_call(self):
+        topic = '공공기관 생성형 AI 활용 시 지켜야 할 보안·개인정보 수칙'
+        with patch('gemini_operating.post_gemini') as post, patch('socket.create_connection') as net:
+            body = gemini.prepare_generation(topic, '', self.rows, root=self.root)
+        post.assert_not_called()
+        net.assert_not_called()
+        self.assertIn('개인정보', body.decode('utf-8') if isinstance(body, bytes) else str(body))
+        for word in ('비공개 자료 관리', '내부 문서 보안', '대외비 취급', '기밀 유지', '주민등록번호 보호', '계좌번호 관리'):
+            gemini.prepare_generation('공공기관 ' + word + ' 안내', '', self.rows, root=self.root)
+
+    def test_topic_still_blocks_contacts_resident_numbers_keys_and_local_paths(self):
+        for secret in ('문의 031-555-0101', '담당 someone@example.org', '주민번호 900101-1234567 보호',
+                       'AIza' + 'A' * 30, 'sk-' + 'a' * 20, 'api_key: abcdefgh1234', 'password = hunter22222',
+                       'bearer abcdefgh1234', r'C:\Users\x\a.txt', 'file:///etc/x'):
+            with self.assertRaises(gemini.GeminiError, msg=secret):
+                gemini.prepare_generation('개인정보 수칙 ' + secret, '', self.rows, root=self.root)
+        with patch.dict('os.environ', {'GEMINI_API_KEY': 'secret-value-123456'}):
+            with self.assertRaises(gemini.GeminiError):
+                gemini.prepare_generation('개인정보 secret-value-123456', '', self.rows, root=self.root)
 
     def test_contacts_still_block_outside_source_text(self):
         self.blocked('문의 031-555-0101')

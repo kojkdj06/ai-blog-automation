@@ -114,9 +114,10 @@ class FreeGeminiTests(unittest.TestCase):
         tavily.assert_not_called()
 
     def test_sensitive_unknown_and_long_inputs_are_blocked(self):
-        for topic in ('연락처 010-1234-5678', '담당자 person@example.org', '시청 내부 문서', KEY):
+        for topic in ('연락처 010-1234-5678', '담당자 person@example.org', KEY):
             with self.subTest(topic=topic), self.assertRaises(gemini.GeminiError):
                 self.body(topic)
+        self.body('시청 내부 문서 보안 수칙')  # privacy words alone are fine in a topic; contacts and keys are not
         with self.assertRaises(gemini.GeminiError):
             gemini.prepare_generation('주제', '업무 메모', [self.source], root=self.root)
         rows = [make_source('가상 공개 원문', '기관', url='https://www.example.org/a',

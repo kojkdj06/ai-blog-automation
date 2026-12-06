@@ -194,7 +194,10 @@ def _mask_contacts(data):
 
 def _generation_body(instructions, data, schema):
     data = _mask_contacts(data)
-    _sensitive(encoded(dict(data, evidence_excerpts=[])).decode('utf-8'))  # topic and notes: strict
+    # The topic is a short title the user typed: privacy words such as "개인정보" are legitimate there, so only
+    # contacts, resident-number shapes, keys/tokens and local paths block it. Notes and other fields stay strict.
+    _sensitive(data['topic'], public=True, contacts=True)
+    _sensitive(encoded(dict(data, topic='', evidence_excerpts=[])).decode('utf-8'))
     # Public HTTPS source text (verified before this point): hard block only.
     # Scan the raw strings, not their JSON form (an escaped "\n" would hide a word boundary).
     _sensitive('\n'.join(value for row in data['evidence_excerpts'] for value in row.values() if type(value) is str),
