@@ -59,6 +59,13 @@ def selected_pairs(state):
     return pairs, len(book['sentences'])
 
 
+def auto_pairs(state):
+    """(sentence_id, candidate_id) pairs the app linked automatically and a person has not changed."""
+    book = state.get('evidence_candidates') or {}
+    return {(sid, cid) for sid, cid in (book.get('auto_links') or {}).items()
+            if book.get('selections', {}).get(sid) == cid}
+
+
 def comparison_topics(text):
     """Classify text for display independently of candidate selection and approval."""
     kinds = numeric_values(text).keys()

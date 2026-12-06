@@ -3,13 +3,15 @@ from dataclasses import dataclass, field
 import re
 from uuid import uuid4
 
+from case_evidence import is_heading_line
 from evidence_candidates import context_revision, spans
 from recovery_restore import restore_incomplete
 from review_comparison import comparison_topics
 from review_scope_records import HISTORY, MAX_RECORDS, MAX_SENTENCE, MAX_REASON
 
 STATE = 'review_scope_session'
-LABELS = {'claim': '검증할 사실 주장', 'transition': '안내·전환', 'uncertain': '판단 불확실'}
+LABELS = {'claim': '검증할 사실 주장', 'transition': '안내·전환', 'uncertain': '판단 불확실',
+          'commentary': '해설·의견(사실 주장 아님)'}
 TRANSITION = re.compile(
     r'(?:(?:아래|다음)\s*(?:내용|항목)을\s*(?:차례대로\s*)?살펴봅니다|'
     r'참여를 생각하는 독자를 위한 안내입니다|(?:신청 )?일정을 미리 챙겨 두세요|'
@@ -49,6 +51,8 @@ def synchronize_scope(state):
 
 
 def classify(sentence):
+    if is_heading_line(sentence):
+        return 'transition', '소제목 줄은 사실 주장이 아닌 글의 구조입니다.'
     if TRANSITION.fullmatch(sentence.strip()):
         return 'transition', '전체 문장이 안내·전환으로 한정되며 독립적인 사실 주장이 없습니다.'
     if comparison_topics(sentence) or re.search(r'\d|지급|제공|지원받|모집|선정|신청\s*방법', sentence):
@@ -61,6 +65,34 @@ def scope_binding(state):
     return current.epoch if current and current.modified else None
 
 
+COMMENTARY_REASON = '사람이 인용·수치·고유명 없는 해설·의견 문장으로 확인했습니다.'
+
+
+def can_confirm_commentary(text):
+    """Only a sentence without any citation marker, digit, quoted name or detectable fact topic."""
+    text = text.strip()
+    return bool(text) and not re.search(r'\d|\[자료 ID|[「『“"\'#]', text) and not comparison_topics(text)
+
+
+def commentary_candidates(state, sentences):
+    """(start, text) of sentences that are in scope, unlinked and eligible for a one-click commentary check."""
+    selected = set((state.get('evidence_candidates') or {}).get('selections', {}))
+    book = {row['start']: row for row in (state.get('evidence_candidates') or {}).get('sentences', ())}
+    return [(start, text) for start, _, text in sentences
+            if sentence_scope(state, start, text)[0] in ('claim', 'uncertain') and can_confirm_commentary(text)
+            and not (book.get(start) and book[start]['sentence_id'] in selected)]
+
+
+def confirm_commentary(state, starts):
+    """Record the person's explicit decision for the listed sentences. Returns how many were recorded."""
+    done = 0
+    for start in starts:
+        current = synchronize_scope(state)
+        if set_scope(state, current.epoch, start, 'commentary', COMMENTARY_REASON):
+            done += 1
+    return done
+
+
 def can_confirm_transition(text):
     return bool(TRANSITION.fullmatch(text.strip()) or USER_TRANSITION.fullmatch(text.strip()))
 
@@ -69,7 +101,9 @@ def sentence_scope(state, start, text):
     automatic, reason = classify(text)
     current = state.get(STATE)
     override = current.overrides.get(start) if current else None
-    if override and (override[0] != 'transition' or can_confirm_transition(text)):
+    if override and (override[0] == 'commentary' and can_confirm_commentary(text)
+                     or override[0] not in ('transition', 'commentary')
+                     or override[0] == 'transition' and can_confirm_transition(text)):
         return override
     return automatic, reason
 
@@ -78,13 +112,14 @@ def set_scope(state, epoch, start, outcome, reason=''):
     if restore_incomplete(state):
         return False
     current = synchronize_scope(state)
-    if (current.epoch != epoch or outcome not in (None, 'claim', 'uncertain', 'transition')
+    if (current.epoch != epoch or outcome not in (None, 'claim', 'uncertain', 'transition', 'commentary')
             or type(start) is not int or type(reason) is not str):
         return False
     sentence = next((text for position, _, text in spans(state.get('draft', '')) if position == start), None)
     reason = reason.strip()
     if (sentence is None or len(reason) > MAX_REASON
-            or (outcome == 'transition' and (not reason or not can_confirm_transition(sentence)))):
+            or (outcome == 'transition' and (not reason or not can_confirm_transition(sentence)))
+            or (outcome == 'commentary' and (not reason or not can_confirm_commentary(sentence)))):
         return False
     overrides = dict(current.overrides)
     if outcome is None:
@@ -130,7 +165,7 @@ def render_scope_choice(state, start, text):
     st.caption(f'{LABELS[kind]} · {reason}')
     with st.expander(f'문장 분류 확인 · {LABELS[kind]}'):
         # Exclusion requires its own explicit confirmation and reason.
-        options = (None, 'claim', 'uncertain')
+        options = (None, 'claim', 'uncertain') + (('commentary',) if current.overrides.get(start, ('',))[0] == 'commentary' else ())
         key = widget_key(state, f'scope_{current.epoch}_{start}')
         selected = current.overrides.get(start, (None, ''))[0]
         if selected == 'transition':

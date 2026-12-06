@@ -159,7 +159,7 @@ class NumericAppTests(unittest.TestCase):
     def test_percent_warning_render_roundtrip_and_edit_protection(self):
         self.assertTrue(any('백분율(%)' in w.value and '80' in w.value and '100' in w.value for w in self.app.warning))
         book = copy.deepcopy(self.app.session_state['evidence_candidates'])
-        self.assertEqual(book['method'], 'lexical_v7')
+        self.assertEqual(book['method'], 'lexical_v8')
         cid = book['sentences'][0]['candidates'][0]['candidate_id']
         next(w for w in self.app.selectbox if w.label == '근거 후보 선택 (사실 검증 아님)').select(cid).run()
         self.click('원고 재검증')

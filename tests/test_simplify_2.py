@@ -437,7 +437,7 @@ class OneClickAndAutoCheckTests(SimplifyAppBase):
             with patch('gemini_operating.post_gemini', return_value=response(self.value)) as post:
                 self.button(app, '동의하고 원고 생성').click().run()
         post.assert_called_once()  # 의미 검토(외부 호출)는 실행되지 않음
-        self.assertEqual(app.session_state['auto_check_order'], ['evidence_candidates', 'local_review', 'quality'])
+        self.assertEqual(app.session_state['auto_check_order'], ['evidence_candidates', 'auto_link', 'local_review', 'quality'])
         first = {label: order.index(label) for label in ('evidence', 'semantic_action', 'quality')}
         self.assertLess(first['evidence'], first['semantic_action'])
         self.assertLess(first['semantic_action'], first['quality'])
@@ -457,7 +457,7 @@ class OneClickAndAutoCheckTests(SimplifyAppBase):
         from evidence_candidates import spans
         count = len(list(spans(self.draft)))
         self.assertEqual(metrics['문장 수'], str(count))
-        self.assertEqual(int(metrics['근거 후보 있음']) + int(metrics['근거 후보 없음']), count)
+        self.assertEqual(int(metrics['근거 연결됨']) + int(metrics['근거 연결 안 됨']), count)
         self.assertGreaterEqual(int(metrics['수치·날짜 불일치 의심']), 1)
         texts = [t.value for t in app.text]
         flagged = [t for t in texts if '지원 금액은 99만원입니다.' in t]

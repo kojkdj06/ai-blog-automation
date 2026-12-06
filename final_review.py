@@ -11,7 +11,7 @@ from review_scope import STATE as SCOPE_STATE, sentence_scope, synchronize_scope
 from manual_sources import revision as source_revision
 from recovery_restore import restore_incomplete
 from workspace_ui import action_button, bind, guarded, widget_key, VISIT
-from review_comparison import (KINDS, card_evidence, comparison_topics, render_pair, selected_pairs)
+from review_comparison import (KINDS, auto_pairs, card_evidence, comparison_topics, render_pair, selected_pairs)
 from final_review_display import (PRIVACY_PATTERNS, basis_draft, compare_claim, comparison_rows,
                                   comparison_table, privacy_findings)
 from source_provenance import lookup_provenance
@@ -221,7 +221,7 @@ def pair_finding(message, sentence, candidate):
     return ComparisonFinding(message, sentence['text'], candidate['excerpt'], candidate['title'])
 
 
-def comparison_issues(pairs, local, meaning):
+def comparison_issues(pairs, local, meaning, auto=frozenset()):
     issues = {item: [] for item in EVIDENCE_ITEMS}
     selected = {(sentence['sentence_id'], candidate['candidate_id']): (sentence, candidate)
                 for sentence, candidate in pairs}
@@ -239,7 +239,10 @@ def comparison_issues(pairs, local, meaning):
             message = '비교값 불일치 · ' + ' / '.join(f'{name} (원고 {left}, 원문 {right})'
                                                        for name, left, right in detail)
         elif kind == 'needs_context':
-            message = '문장 전체에서 같은 조건인지 확인되지 않았습니다.'
+            # An automatic link already required a cited source, strong wording overlap and every number
+            # present; the wording difference alone is then not a reason to block the quick check.
+            message = ('' if (sentence['sentence_id'], candidate['candidate_id']) in auto
+                       else '문장 전체에서 같은 조건인지 확인되지 않았습니다.')
         else:
             message = ''
         if message:
@@ -276,16 +279,21 @@ def comparison_coverage(state, pairs, count, local, meaning):
     source_urls = {source['source_id']: source.get('url') for source in sources}
     shown = card_evidence(pairs, local, meaning, sources)
     needed = {item: [] for item in EVIDENCE_ITEMS}
+    auto = auto_pairs(state)
+    auto_sentences = {sid for sid, _ in auto}
     for row in book.get('sentences', ()) if count is not None else ():
         kind, _ = sentence_scope(state, row['start'], row['text'])
-        if kind == 'transition':
+        if kind in ('transition', 'commentary'):
             continue
         topics = comparison_topics(row['text'])
-        items = EVIDENCE_ITEMS if kind == 'uncertain' or not topics else topics | {'source', 'conflicts'}
+        if row['sentence_id'] in auto_sentences:
+            items = topics | {'source', 'conflicts'}  # linked with every number present: topic items only
+        else:
+            items = EVIDENCE_ITEMS if kind == 'uncertain' or not topics else topics | {'source', 'conflicts'}
         for item in items:
             needed[item].append(row)
 
-    issues = comparison_issues(pairs, local, meaning)
+    issues = comparison_issues(pairs, local, meaning, auto)
     for item in EVIDENCE_ITEMS - {'conflicts'}:
         required = {row['sentence_id'] for row in needed[item]}
         shown[item] = [pair for pair in shown[item] if pair[0]['sentence_id'] in required]
@@ -343,7 +351,12 @@ def quick_block(state, session, item, coverage):
         if issues[item]:
             return '의심 사항을 대조한 뒤 상세 확인에 기록하세요.'
         if not needed[item]:
-            return '이 항목의 검증 범위를 자동으로 확인할 수 없습니다. 직접 대조에 기록하세요.'
+            # Not applicable only when every sentence in scope was linked automatically (cited source, strong
+            # overlap, every number present) and none of them touches this item.
+            linked = {sid for sid, _ in auto_pairs(state)}
+            if not (item != 'conflicts' and needed['source']
+                    and all(row['sentence_id'] in linked for row in needed['source'])):
+                return '이 항목의 검증 범위를 자동으로 확인할 수 없습니다. 직접 대조에 기록하세요.'
         if missing[item]:
             return ('서로 다른 자료로 비교하지 못한 문장이 있습니다. 자료를 보완하거나 미평가 범위를 직접 검토하세요.'
                     if item == 'conflicts' else
@@ -408,7 +421,8 @@ STAGES = {
 
 def _limitation(state, session, coverage):
     evidence, needed, missing, issues, _ = coverage
-    return (len(state.get('manual_sources', [])) == 1 and bool(needed['conflicts'])
+    # One source, or several sources of which none could be compared with another on any sentence.
+    return ((len(state.get('manual_sources', [])) == 1 or not coverage[4]) and bool(needed['conflicts'])
             and bool(missing['conflicts']) and not evidence['conflicts'] and not issues['conflicts']
             and 'conflicts' not in session.pending_items and 'conflicts' not in session.reviews)
 
@@ -641,15 +655,19 @@ def _render_evidence(state, session, coverage, sources, local, meaning):
         else:
             render_findings(item, issues[item])
     render_findings('conflicts', issues['conflicts'])
+    limited = _limitation(state, session, coverage)
     if len(sources) == 1:
         st.info('등록 원문 1건 · 자료 간 상충 여부는 미평가입니다. 원고와 이 원문의 대조는 위 표에서 확인하세요.')
-        if _limitation(state, session, coverage):
-            if state.get(ACK) == session.epoch:
-                st.caption('단일 자료의 확인 한계를 읽었습니다. 상충 정보는 미평가입니다.')
-            else:
-                action_button(st.button, '상충 정보 미평가 사유 확인', key=ACK + '_' + session.epoch,
-                              on_click=acknowledge_limitation, args=(state, session.epoch, local, meaning))
-    elif missing['conflicts']:
+    elif limited:
+        st.info(f'등록 원문 {len(sources)}건이지만 같은 주제를 서로 비교할 수 있는 근거가 없어 자료 간 상충 여부는 미평가입니다. '
+                '원고와 각 원문의 대조는 위 표에서 확인하세요.')
+    if limited:
+        if state.get(ACK) == session.epoch:
+            st.caption('자료 간 확인 한계를 읽었습니다. 상충 정보는 미평가입니다.')
+        else:
+            action_button(st.button, '상충 정보 미평가 사유 확인', key=ACK + '_' + session.epoch,
+                          on_click=acknowledge_limitation, args=(state, session.epoch, local, meaning))
+    elif len(sources) > 1 and missing['conflicts']:
         st.caption('일부 주장에 독립된 비교 자료가 부족해 상충 여부 미평가가 남아 있습니다.')
     if matching:
         with st.expander('출처 간 상충 정보 확인'):
@@ -660,10 +678,13 @@ def _render_evidence(state, session, coverage, sources, local, meaning):
     if evidence['source']:
         assessments = {(row['sentence_id'], row['candidate_id']): row['outcome']
                        for row in meaning['ai_result']['assessments']} if meaning else {}
+        automatic = auto_pairs(state)
         with st.expander('관련 원고 및 원문 발췌'):
             for sentence, candidate in evidence['source']:
                 render_pair(sentence['text'], candidate['excerpt'])
                 st.caption('등록 자료 · ' + sources[candidate['source_id']]['title'])
+                if (sentence['sentence_id'], candidate['candidate_id']) in automatic:
+                    st.caption('자동 연결 · 인용한 자료의 구절과 표현이 크게 겹치고 수치가 모두 있습니다. 사실 검증은 아닙니다.')
                 outcome = assessments.get((sentence['sentence_id'], candidate['candidate_id']))
                 if outcome:
                     st.caption('AI 비교 의견 · ' + AI_LABELS[outcome])
@@ -672,7 +693,7 @@ def _render_evidence(state, session, coverage, sources, local, meaning):
             review = session.reviews.get(item)
             if (quick_block(state, session, item, coverage)
                     and not (review and review.outcome in ('manual', 'issue'))
-                    and not (item == 'conflicts' and len(sources) == 1 and not issues['conflicts'])):
+                    and not (item == 'conflicts' and (len(sources) == 1 or not matching) and not issues['conflicts'])):
                 if item == 'conflicts':
                     basis = '\n'.join(row['원문'] for category in categories for row in rows[category]
                                       if row['항목'] == '출처 간 상충 의심')[:500]
@@ -730,6 +751,9 @@ def render(state, local=None, meaning=None, *, prepared_view=None, root=None, qu
             if stage == 'source':
                 evidence, needed, missing, issues, _ = coverage
                 render_source_summary(state, root, sources, evidence['source'], len(needed['source']))
+                if auto_pairs(state):
+                    st.caption(f'자동 연결 {len(auto_pairs(state))}문장 · 인용한 자료의 구절과 표현이 크게 겹치고 수치가 모두 있는 '
+                               '문장을 앱이 연결했습니다. 아래 발췌에서 직접 확인하세요. 사실 검증은 아닙니다.')
                 render_unlinked('source', missing['source'])
                 if issues['source']:
                     st.warning('출처·원문 · 핵심 사실 검수에 표시된 원고 문장과 등록 원문의 차이를 먼저 확인하세요.')
@@ -744,8 +768,9 @@ def render(state, local=None, meaning=None, *, prepared_view=None, root=None, qu
                 _render_content(state, quality_summary)
             pending, blocked = progress[stage]
             if not pending:
-                st.caption('사람 확인 완료' + (' · 단일 자료 상충 여부 미평가' if stage == 'facts'
-                                               and _limitation(state, session, coverage) else ''))
+                st.caption('사람 확인 완료' + ((' · 단일 자료 상충 여부 미평가' if len(sources) == 1
+                                               else ' · 자료 간 상충 여부 미평가') if stage == 'facts'
+                                              and _limitation(state, session, coverage) else ''))
             elif blocked:
                 st.warning('확인 필요 · ' + ', '.join(ITEMS[item] for item in blocked))
             tokens = tuple(card_epoch(session, item) for item in items)

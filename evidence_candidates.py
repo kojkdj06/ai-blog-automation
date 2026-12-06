@@ -5,11 +5,12 @@ import re
 
 from manual_sources import revision, text_hash
 from candidate_analysis import relevance, assess_numbers, assess_numbers_legacy
+from case_evidence import CASE_REASON, IDENTITY_REASON, case_related
 from policy_identity import (candidate_gate, classify_candidate, classify_contextual_candidate,
                              programme_context)
 
-CURRENT_METHOD = 'lexical_v7'
-CONTEXTUAL_METHODS = ('lexical_v6', CURRENT_METHOD)
+CURRENT_METHOD = 'lexical_v8'  # v7 plus relevance for case/statistics articles (case_evidence)
+CONTEXTUAL_METHODS = ('lexical_v6', 'lexical_v7', CURRENT_METHOD)
 CLASSIFIED_METHODS = ('lexical_v4', 'lexical_v5', *CONTEXTUAL_METHODS)
 NUMERIC_METHODS = ('lexical_v5', *CONTEXTUAL_METHODS)
 
@@ -47,7 +48,7 @@ def build_candidates(draft, sources, title='', *, method='lexical_v3'):
     if method not in ('lexical_v1', 'lexical_v2', 'lexical_v3', *CLASSIFIED_METHODS):
         raise ValueError('지원하지 않는 근거 탐색 방식입니다.')
     context = context_revision(draft, sources, title)
-    allow_exclusion_variants = method == CURRENT_METHOD
+    allow_exclusion_variants = method in ('lexical_v7', CURRENT_METHOD)
     draft_profile = (programme_context(title, draft, allow_exclusion_variants=allow_exclusion_variants)
                      if method in CONTEXTUAL_METHODS else None)
     passages = []
@@ -91,6 +92,13 @@ def build_candidates(draft, sources, title='', *, method='lexical_v3'):
                     text, excerpt, title, source['title'], draft_profile, profile,
                     allow_exclusion_variants=allow_exclusion_variants) if draft_profile is not None
                     else classify_candidate(text, excerpt, title, source['title']))
+                classification = candidate['classification']
+                if (method == CURRENT_METHOD and classification['status'] == 'review_only'
+                        and classification['reason'] == IDENTITY_REASON
+                        and classification['identity']['status'] in ('unnamed', 'uncertain')
+                        and case_related(text, excerpt)):
+                    candidate['classification'] = dict(classification, status='related', reason=CASE_REASON,
+                                                       basis='case_overlap')
                 bucket = candidate['classification']['status']
                 if bucket != 'related':
                     (review_candidates if bucket == 'review_only' else excluded_candidates).append(candidate)
@@ -113,7 +121,7 @@ def build_candidates(draft, sources, title='', *, method='lexical_v3'):
 
 
 def validate_book(book, draft, sources, title=''):
-    if type(book) is not dict or set(book) != {'version', 'method', 'context_revision', 'sentences', 'selections'}:
+    if type(book) is not dict or set(book) - {'auto_links'} != {'version', 'method', 'context_revision', 'sentences', 'selections'}:
         raise ValueError('근거 후보 구조가 올바르지 않습니다.')
     if type(book['version']) is not int or type(book['selections']) is not dict:
         raise ValueError('근거 후보 버전 또는 선택 구조가 올바르지 않습니다.')
@@ -127,6 +135,9 @@ def validate_book(book, draft, sources, title=''):
     for sentence_id, candidate_id in book['selections'].items():
         if type(candidate_id) is not str or candidate_id not in choices.get(sentence_id, set()):
             raise ValueError('선택한 근거 후보가 현재 문장에 없습니다.')
+    links = book.get('auto_links', {})
+    if type(links) is not dict or any(book['selections'].get(key) != value for key, value in links.items()):
+        raise ValueError('자동 연결 기록이 현재 근거 선택과 일치하지 않습니다.')
     return book
 
 
@@ -139,4 +150,7 @@ def select_candidate(book, sentence_id, candidate_id):
         result['selections'][sentence_id] = candidate_id
     else:
         result['selections'].pop(sentence_id, None)
+    result.get('auto_links', {}).pop(sentence_id, None)  # a person's choice replaces the automatic link
+    if not result.get('auto_links', True):
+        result.pop('auto_links')
     return result

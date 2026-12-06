@@ -5,7 +5,7 @@ HISTORY = 'review_scope_history'
 MAX_RECORDS = 200
 MAX_SENTENCE = 500
 MAX_REASON = 300
-OUTCOMES = ('automatic', 'claim', 'uncertain', 'transition')
+OUTCOMES = ('automatic', 'claim', 'uncertain', 'transition', 'commentary')
 
 
 def validate_scope_history(records):

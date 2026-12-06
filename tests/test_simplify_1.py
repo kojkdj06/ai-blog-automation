@@ -14,7 +14,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from app_test_support import app_source, prepared_app
-from blogger_draft import body_html
 import gemini_operating as gemini
 import gemini_usage as usage
 import publication
@@ -59,7 +58,7 @@ class PublicationBuildTests(unittest.TestCase):
     def test_numbers_follow_first_appearance_and_repeat_ids_share_a_number(self):
         draft = self.draft(self.b['source_id'], self.a['source_id'], self.b['source_id'])
         result = publication.build('제목', draft, self.rows, DAY)
-        self.assertIn('[1] 그리고 [2] 그리고 [1]', result.text)
+        self.assertIn('본문입니다. 그리고 그리고 [1][2]', result.text)  # once at the paragraph end, no duplicates
         self.assertEqual(result.sources, ((1, self.b['source_id']), (2, self.a['source_id'])))
         self.assertNotIn('자료 ID', result.text + result.html)
         lines = result.text.split('출처\n')[1].splitlines()
@@ -71,7 +70,8 @@ class PublicationBuildTests(unittest.TestCase):
         self.assertEqual(result.base_date, '2026-12-05')
         for text in (result.text, result.html):
             self.assertIn('작성 기준일: 2026년 12월 5일', text)
-            self.assertIn('신청·이용 전 공식 자료를 확인하세요.', text)
+            self.assertIn('자세한 내용은 아래 공식 자료를 확인하세요.', text)  # not a support post
+            self.assertNotIn('신청·이용 전', text)
 
     def test_default_base_date_is_today_in_seoul(self):
         with patch('publication.today', return_value=date(2030, 1, 2)):
@@ -85,9 +85,7 @@ class PublicationBuildTests(unittest.TestCase):
         self.assertNotIn('<script>', result.html)
         self.assertNotIn('<b>', result.html)
         self.assertNotIn('<i>', result.html)
-        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;<br>둘째 줄 [1]', result.html)
-        shared = body_html(draft.replace('[자료 ID: ' + hostile['source_id'] + ']', '[1]'))
-        self.assertTrue(result.html.startswith(shared))
+        self.assertIn('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p><p>둘째 줄 [1]</p>', result.html)
         self.assertIn('rel="noopener noreferrer"', result.html)
         self.assertNotIn('href="https://www.example.org/a?q="x"', result.html)
         self.assertIn('<li>[1] <a href="', result.html)

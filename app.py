@@ -35,6 +35,7 @@ import gemini_operating as gemini
 from ai_mode import gemini_free_enabled, legacy_openai_enabled
 import publication
 import web_batch
+from case_evidence import auto_link
 from check_summary import build as build_check_summary
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
 from tavily_provider import TavilyError, approval_binding, search_payload
@@ -45,8 +46,8 @@ from work_topic import (REVIEW, MATERIALS, TOPIC_BLOCKED, DRAFT_BLOCKED, transit
 from validator import evaluate_sources, validate, needs_revalidation
 from manual_sources import make_source, revision as manual_revision
 from evidence_candidates import (CLASSIFIED_METHODS, CURRENT_METHOD, build_candidates, context_revision, select_candidate, spans)
-from review_scope import (STATE as SCOPE_STATE, render_scope_choice, render_scope_panel, scope_binding,
-                          sentence_scope, synchronize_scope)
+from review_scope import (STATE as SCOPE_STATE, commentary_candidates, confirm_commentary, render_scope_choice,
+                          render_scope_panel, scope_binding, sentence_scope, synchronize_scope)
 from review_scope_records import HISTORY as SCOPE_HISTORY
 from candidate_analysis import assess_numbers, LABELS
 from draft_revisions import edit_sentence, sentence_review
@@ -397,6 +398,9 @@ def run_local_checks():
     try:
         find_candidates()
         state['auto_check_order'].append('evidence_candidates')
+        # Link only sentences that cite a source whose passage matches closely with every number present.
+        state['evidence_candidates'] = auto_link(state['evidence_candidates'])
+        state['auto_check_order'].append('auto_link')
         semantic_session.synchronize(state)  # a new draft re-binds the review owner before the local review
         semantic_session.action(state, data_dir.parent, 'local')
         if state.get('semantic_review') is None:
@@ -1677,21 +1681,42 @@ def render_sources():
                       on_click=delete_manual, args=(row['source_id'],))
 
 
+@guard_restore_callback
+def confirm_commentary_sentences(starts):
+    state = st.session_state
+    if confirm_commentary(state, starts):
+        state['approval'] = False
+        state['approved_version'] = ''
+        state['checked'] = None
+
+
 def render_check_summary(review):
     state = st.session_state
     if state.get('auto_check_error'):
         st.warning(state['auto_check_error'])
+    book = state.get('evidence_candidates')
+    if book and book.get('method') != CURRENT_METHOD:
+        book = None
+    sentence_list = list(spans(state.get('draft', '')))
+    commentary = {start for start, _, text in sentence_list
+                  if sentence_scope(state, start, text)[0] == 'commentary'}
     summary = build_check_summary(review, title=state.get('draft_title', ''), draft=state.get('draft', ''),
-                                  topic=state.get('topic', ''), sources=state.get('manual_sources', []))
+                                  topic=state.get('topic', ''), sources=state.get('manual_sources', []),
+                                  book=book, commentary=commentary)
     if summary is None:
         return
     with st.container(border=True):
         st.subheader('자동 점검 요약 (로컬 점검 · 사실 검증 아님)')
         columns = st.columns(4)
         columns[0].metric('문장 수', summary['sentences'])
-        columns[1].metric('근거 후보 있음', summary['with_evidence'])
-        columns[2].metric('근거 후보 없음', summary['without_evidence'])
+        columns[1].metric('근거 연결됨' if book else '근거 후보 있음', summary['with_evidence'])
+        columns[2].metric('근거 연결 안 됨' if book else '근거 후보 없음', summary['without_evidence'])
         columns[3].metric('수치·날짜 불일치 의심', summary['mismatches'])
+        if book and summary['auto_linked']:
+            st.caption(f"자동 연결 {summary['auto_linked']}문장 · 인용한 자료의 구절과 표현이 크게 겹치고 수치가 모두 있는 문장입니다. "
+                       '최종 검수 화면에서 원문과 나란히 볼 수 있습니다.')
+        if summary['commentary']:
+            st.caption(f"사람이 해설·의견 문장으로 확인한 문장 {summary['commentary']}개")
         for warning in summary['quality_warnings']:
             st.warning('품질 경고 · ' + warning)
         if not summary['quality_warnings']:
@@ -1702,6 +1727,15 @@ def render_check_summary(review):
                 st.text(f"{row['number']}. {row['text']}  → " + ' / '.join(row['reasons']))
         else:
             st.caption('자동 점검에서 따로 표시한 문장이 없습니다. 최종 검수는 그대로 필요합니다.')
+        eligible = commentary_candidates(state, sentence_list) if book else []
+        if eligible:
+            st.markdown('**인용·수치 없는 해설 문장**')
+            for start, text in eligible:
+                st.text(text if len(text) <= 120 else text[:120] + '…')
+            action_button(st.button, f'위 {len(eligible)}문장을 사실 주장 없는 해설·의견으로 확인',
+                          key='confirm_commentary_' + book['context_revision'],
+                          on_click=confirm_commentary_sentences, args=([start for start, _ in eligible],))
+            st.caption('직접 읽고 사실 주장이 없는 경우에만 누르세요. 확인한 문장은 최종 검수의 근거 연결 대상에서 빠집니다.')
         st.caption('근거 후보는 원문과 글자가 겹치는 구절일 뿐입니다. 원문 대조와 최종 검수 3단계는 사람이 합니다.')
 
 
@@ -1824,7 +1858,7 @@ def render_facts(semantic):
                 for sid, number in source_numbers.items():
                     render_source(registered_sources[sid], number)
         def priority(row):
-            if sentence_scope(st.session_state, row['start'], row['text'])[0] == 'transition':
+            if sentence_scope(st.session_state, row['start'], row['text'])[0] in ('transition', 'commentary'):
                 return 4
             return sentence_priority(row, candidates['selections'])[0]
         for number, sentence in sorted(enumerate(candidates['sentences'], 1), key=lambda entry: priority(entry[1])):
@@ -1852,8 +1886,8 @@ def render_facts(semantic):
                                         if field == 'review_candidates' else '사유: ' + item['classification']['reason'])
                             st.caption('검토용 안내이며 선택·승인·검증 근거로 자동 반영되지 않습니다.')
                 if not sentence['candidates']:
-                    if kind == 'transition':
-                        st.caption('안내·전환으로 분류되어 근거 연결은 선택 사항입니다.')
+                    if kind in ('transition', 'commentary'):
+                        st.caption('안내·전환 또는 사람이 확인한 해설 문장이라 근거 연결은 선택 사항입니다.')
                         render_sentence_revision(sentence, candidates)
                         continue
                     st.info('근거 후보 없음')
@@ -1864,6 +1898,9 @@ def render_facts(semantic):
                     continue
                 for index, candidate in enumerate(sentence['candidates'], 1):
                     st.caption(f'후보 {index} · 자료 {source_numbers[candidate["source_id"]]} · 사실 검증 전')
+                    if (candidates.get('auto_links', {}).get(sentence['sentence_id']) == candidate['candidate_id']
+                            and candidates['selections'].get(sentence['sentence_id']) == candidate['candidate_id']):
+                        st.caption('자동 연결 · 인용한 자료의 구절과 표현이 크게 겹치고 수치가 모두 있습니다. 사실 검증은 아닙니다.')
                     render_pair(sentence['text'], candidate['excerpt'])
                     if candidates['method'] not in ('lexical_v3', *CLASSIFIED_METHODS):
                         check = candidate_gate(sentence['text'], candidate['excerpt'],
