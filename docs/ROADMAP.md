@@ -5,8 +5,8 @@
 
 ## 현재 기준
 - main = cf2025d (운영 전환 전, 유지). 태그 v3.0.4(13a68b5), v3.1.0-rc.3(21ae940).
-- release/v3.1.0-rc.3 = 5b3a37e (simplify-2c까지 반영, 12/06). v310은 release 브랜치로 전환.
-- feature/simplify-2c = 5b3a37e (release와 동일).
+- release/v3.1.0-rc.3 = 4ab1442 (clean-text-quotes까지 반영, 12/06, --ff-only). v310은 release 브랜치로 전환.
+- feature/clean-text-quotes = 4ab1442 (release와 동일). 전체 회귀 1008개 OK(skipped 5). push 안 함.
 - 폴더: E:\AI-Blog-Operation-v310 = 개발·운영 후보(이 저장소). E:\AI-Blog-Operation-v304 = 기존 운영본(수정 금지).
   백업: E:\AI-Blog-Backup-v304, D:\AI-Blog-Backup-v304-copy. E:\AI-Blog-Acceptance-v304\github-sync\repo 는 오래된 클론(212852f, 사용 안 함).
 
