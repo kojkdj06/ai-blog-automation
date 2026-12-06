@@ -3,7 +3,10 @@ param(
     # Pass GEMINI_FREE_* and GEMINI_API_KEY from the user's environment and allow
     # public HTTPS (port 443, public IPs only) for Gemini and web collection.
     # Offline mode (no switch) keeps all external networking off.
-    [switch]$GeminiFree
+    [switch]$GeminiFree,
+    # Keep the TAVILY_* variables the prompt script set (key, free-plan check, ledger under %LOCALAPPDATA%) and
+    # open api.tavily.com as the one extra API host. Only valid together with -GeminiFree.
+    [switch]$Tavily
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +16,8 @@ $app = Join-Path $root 'app.py'
 $seoul = [TimeZoneInfo]::FindSystemTimeZoneById('Korea Standard Time')
 $period = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $seoul).ToString('yyyy-MM')
 $ledger = Join-Path $root ('data\private\tavily_budget_' + $period + '.sqlite3')
+if ($Tavily -and -not $GeminiFree) { throw 'The -Tavily switch needs -GeminiFree.' }
+if ($Tavily) { $ledger = $env:TAVILY_LEDGER_PATH }
 $port = 8501
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -24,10 +29,10 @@ foreach ($required in $python, $app) {
         throw ('A required local file is missing: ' + $required)
     }
 }
-if (!(Test-Path -LiteralPath (Split-Path -Parent $ledger) -PathType Container)) {
+if (-not $Tavily -and !(Test-Path -LiteralPath (Split-Path -Parent $ledger) -PathType Container)) {
     throw ('The local data folder is missing: ' + (Split-Path -Parent $ledger))
 }
-if (!(Test-Path -LiteralPath $ledger -PathType Leaf)) {
+if (-not $Tavily -and !(Test-Path -LiteralPath $ledger -PathType Leaf)) {
     # The app opens the ledger read/write only and never creates it, so Tavily stays blocked.
     Write-Warning ('No Tavily ledger for ' + $period + '. Tavily search stays blocked until it is initialized.')
 }
@@ -54,7 +59,9 @@ try {
     $remove = @(Get-ChildItem Env: | Where-Object {
         ($_.Name -match '^(TAVILY_|OPENAI_|GOOGLE_|GEMINI_|BLOGGER_|PYTHON|AIBLOG_)' -or
          $_.Name -eq 'GOOGLE_APPLICATION_CREDENTIALS') -and
-        -not ($GeminiFree -and ($_.Name -match '^GEMINI_FREE_' -or $_.Name -eq 'GEMINI_API_KEY'))
+        -not ($GeminiFree -and ($_.Name -match '^GEMINI_FREE_' -or $_.Name -eq 'GEMINI_API_KEY')) -and
+        -not ($Tavily -and $_.Name -in @('TAVILY_API_KEY', 'TAVILY_FREE_KEY_SHA256', 'TAVILY_FREE_CONFIRMED_PERIOD',
+                                         'TAVILY_ENABLE_NETWORK', 'TAVILY_LEDGER_PATH'))
     } | Select-Object -ExpandProperty Name)
     $set = @{
         TAVILY_ENABLE_NETWORK = '0'
@@ -62,13 +69,14 @@ try {
         STREAMLIT_BROWSER_GATHER_USAGE_STATS = 'false'
         PIP_DISABLE_PIP_VERSION_CHECK = '1'
     }
+    if ($Tavily) { $set.Remove('TAVILY_ENABLE_NETWORK'); $set.Remove('TAVILY_LEDGER_PATH') }
     foreach ($name in (@($remove) + @($set.Keys) | Sort-Object -Unique)) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, $set[$name], 'Process')
     }
     # PowerShell 5.1 drops empty native arguments, so '-' means "offline: no external host".
     # public-https: only public IPs on port 443; rules live in network_guard.py.
-    $networkMode = if ($GeminiFree) { 'public-https' } else { '-' }
+    $networkMode = if ($Tavily) { 'public-https-tavily' } elseif ($GeminiFree) { 'public-https' } else { '-' }
     Set-Location -LiteralPath $root
     $bootstrap = @'
 import importlib
@@ -76,7 +84,8 @@ import sys
 
 # argv: app path, mode ("public-https" or "-" for offline). -I removed the project root from sys.path.
 sys.path.insert(0, sys.argv[3])
-importlib.import_module("network_guard").install(public_https=(sys.argv[2] == "public-https"))
+importlib.import_module("network_guard").install(public_https=sys.argv[2].startswith("public-https"),
+                                                  tavily=(sys.argv[2] == "public-https-tavily"))
 
 from streamlit.web.cli import main
 sys.argv = ["streamlit", "run", sys.argv[1], "--server.address=127.0.0.1",

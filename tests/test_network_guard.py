@@ -14,6 +14,8 @@ FAKE_DNS = {
     'mixed.example.com': [PUBLIC, PRIVATE], 'loop.example.com': [LOOP],
     'link.example.com': [LINK], 'reserved.example.com': [RESERVED],
     'localhost.localdomain': [LOOP], 'api.openai.com': [PUBLIC], 'generativelanguage.googleapis.com': [PUBLIC],
+    'api.tavily.com': [PUBLIC], 'blogger.googleapis.com': [PUBLIC], 'oauth2.googleapis.com': [PUBLIC],
+    'accounts.google.com': [PUBLIC], 'www.googleapis.com': [PUBLIC],
 }
 
 
@@ -108,6 +110,38 @@ class PublicHttpsMode(GuardCase):
                 self.sock.sendto(b'x', address)
 
 
+class TavilyMode(GuardCase):
+    """api.tavily.com is the one extra host; everything else stays as in public HTTPS mode."""
+
+    def setUp(self):
+        super().setUp()
+        network_guard.install(public_https=True, tavily=True)
+        self.sock = socket.socket.__new__(socket.socket)
+
+    def test_only_api_tavily_com_is_added(self):
+        self.assertTrue(self.allowed('api.tavily.com'))
+        self.assertTrue(self.allowed('public.example.com'))
+        for host in sorted(BLOCKED_API_HOSTS - {'api.tavily.com'}):
+            self.assertFalse(self.allowed(host), host)  # Blogger, OAuth and OpenAI hosts stay closed
+
+    def test_tavily_host_still_needs_port_443_and_a_public_address(self):
+        self.assertFalse(self.allowed('api.tavily.com', 80))
+        self.assertFalse(self.connectable((PRIVATE, 443)))
+        FAKE_DNS['api.tavily.com'] = [PRIVATE]
+        try:
+            self.assertFalse(self.allowed('api.tavily.com'))
+        finally:
+            FAKE_DNS['api.tavily.com'] = [PUBLIC]
+
+    def test_collection_policy_still_refuses_the_tavily_host(self):
+        with self.assertRaises(FetchPolicyError):
+            validate_url('https://api.tavily.com/search')
+
+    def test_public_mode_without_the_flag_keeps_tavily_closed(self):
+        network_guard.install(public_https=True)
+        self.assertFalse(self.allowed('api.tavily.com'))
+
+
 class OfflineMode(GuardCase):
     def setUp(self):
         super().setUp(); self.install(False)
@@ -127,7 +161,8 @@ class LauncherWiring(unittest.TestCase):
     def test_launcher_uses_shared_guard_and_mode(self):
         script = (ROOT / 'scripts' / 'Start-AIBlog.ps1').read_text(encoding='utf-8')
         self.assertIn('network_guard', script)
-        self.assertIn("$networkMode = if ($GeminiFree) { 'public-https' } else { '-' }", script)
+        self.assertIn("$networkMode = if ($Tavily) { 'public-https-tavily' } elseif ($GeminiFree) { 'public-https' } else { '-' }", script)
+        self.assertIn('tavily=(sys.argv[2] == "public-https-tavily")', script)
         self.assertNotIn('ALLOWED_HOSTS', script)
         self.assertNotIn('generativelanguage', script)
         self.assertIn('& $python -I -B - $app $networkMode $root', script)

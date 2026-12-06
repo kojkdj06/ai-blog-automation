@@ -1,5 +1,8 @@
 """런처 소켓 방어. 오프라인: 루프백만. 공개 HTTPS 모드: 공개 IP의 443 포트만.
 
+Tavily 모드(tavily=True)는 공개 HTTPS 모드에 api.tavily.com 하나만 추가로 허용한다. 다른 API 호스트(OpenAI·Blogger·OAuth)는
+계속 차단하며, 수집 정책(fetch_policy)은 api.tavily.com을 수집 대상으로 허용하지 않는다.
+
 수집 정책(fetch_policy)의 IP·호스트 검사를 재사용하며 별도 규칙을 만들지 않습니다.
 """
 import ipaddress
@@ -27,7 +30,10 @@ def _public_ip(host):
     return True
 
 
-def install(public_https=False):
+TAVILY_HOST = 'api.tavily.com'
+
+
+def install(public_https=False, tavily=False):
     """소켓 모듈에 방어를 설치합니다. public_https가 False면 외부 연결은 전혀 없습니다."""
     real_getaddrinfo = socket.getaddrinfo
 
@@ -58,12 +64,15 @@ def install(public_https=False):
             raise OSError(DENIED)
         name = host.decode('ascii', 'replace') if isinstance(host, bytes) else host
         name = str(name).rstrip('.').lower()
-        if name in BLOCKED_API_HOSTS:
-            raise OSError(DENIED)
-        try:
-            validate_url('https://' + name)
-        except FetchPolicyError:
-            raise OSError(DENIED) from None
+        if tavily and name == TAVILY_HOST:
+            pass  # the one API host opened for 자료 찾기; the IP check below still applies
+        else:
+            if name in BLOCKED_API_HOSTS:
+                raise OSError(DENIED)
+            try:
+                validate_url('https://' + name)
+            except FetchPolicyError:
+                raise OSError(DENIED) from None
         infos = real_getaddrinfo(host, port, *args, **kwargs)
         # 이름이 하나라도 사설·루프백·링크로컬·예약 IP로 해석되면 전부 거부(DNS 내부망 우회 방지)
         if not infos or not all(_public_ip(info[4][0]) for info in infos):

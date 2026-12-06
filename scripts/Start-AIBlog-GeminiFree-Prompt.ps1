@@ -85,6 +85,107 @@ if ($answer -notin @('y', 'Y')) {
     Write-Host '확인 후 다시 실행하세요. Gemini 없이 쓰려면 오프라인 실행 파일을 사용하세요.'
     exit 1
 }
+# --- Tavily "자료 찾기" (선택). 키가 없거나 확인하지 않으면 건너뛰고 Tavily 없이 그대로 실행한다. ---
+# 키는 Gemini 키와 같은 방식(DPAPI)으로 %LOCALAPPDATA%\AIBlogAutomation\tavily-free-v1 에만 저장한다.
+$tavilyDir = Join-Path $env:LOCALAPPDATA 'AIBlogAutomation\tavily-free-v1'
+$tavilyFile = Join-Path $tavilyDir 'tavily-key.dpapi'
+$tavilyConfirmFile = Join-Path $tavilyDir 'free-plan-confirmed.txt'
+$tavilyNames = 'TAVILY_API_KEY', 'TAVILY_FREE_KEY_SHA256', 'TAVILY_FREE_CONFIRMED_PERIOD', 'TAVILY_ENABLE_NETWORK', 'TAVILY_LEDGER_PATH'
+$tavilyMinLength = 20
+
+function Get-TavilyKey {
+    # 반환: 사용할 SecureString 또는 $null(건너뜀). 어떤 경우에도 실행은 계속된다.
+    if (Test-Path -LiteralPath $tavilyFile -PathType Leaf) {
+        Write-Host '저장된 Tavily 키가 있습니다.'
+        $tavilyChoice = Read-Host 'Tavily: Enter=저장된 키 사용 / r=키 다시 입력 / d=저장된 키 삭제(이번에는 Tavily 없이 실행)'
+        if ($tavilyChoice -in @('d', 'D')) {
+            Remove-Item -LiteralPath $tavilyFile -Force
+            Remove-Item -LiteralPath $tavilyConfirmFile -Force -ErrorAction SilentlyContinue
+            Write-Host '저장된 Tavily 키를 삭제했습니다. Tavily 없이 실행합니다.'
+            return $null
+        }
+        if ([string]::IsNullOrEmpty($tavilyChoice)) {
+            try {
+                $stored = ConvertTo-SecureString -String ((Get-Content -LiteralPath $tavilyFile -Raw -Encoding ASCII).Trim())
+            } catch {
+                $stored = $null
+            }
+            if ($null -eq $stored -or $stored.Length -lt $tavilyMinLength) {
+                Write-Host '저장된 Tavily 키를 복호화하지 못했습니다. Tavily 없이 실행합니다(r로 다시 입력할 수 있습니다).'
+                return $null
+            }
+            return $stored
+        }
+        if ($tavilyChoice -notin @('r', 'R')) {
+            Write-Host 'Enter, r, d 중 하나만 입력할 수 있습니다. Tavily 없이 실행합니다.'
+            return $null
+        }
+    }
+    $entered = Read-Host 'Tavily API 키 (자료 찾기용, 화면에 표시되지 않음. 쓰지 않으려면 Enter만 누르세요)' -AsSecureString
+    if ($null -eq $entered -or $entered.Length -eq 0) {
+        Write-Host 'Tavily 키를 입력하지 않았습니다. 자료 찾기 없이 실행합니다.'
+        return $null
+    }
+    if ($entered.Length -lt $tavilyMinLength) {
+        Write-Host ('입력된 Tavily 키가 ' + $entered.Length + '자입니다. 붙여넣기가 안 된 것 같습니다. Tavily 없이 실행합니다.')
+        return $null
+    }
+    try {
+        New-Item -ItemType Directory -Path $tavilyDir -Force | Out-Null
+        $temporary = $tavilyFile + '.tmp'
+        Set-Content -LiteralPath $temporary -Value (ConvertFrom-SecureString -SecureString $entered) -Encoding ASCII
+        Move-Item -LiteralPath $temporary -Destination $tavilyFile -Force
+        Write-Host 'Tavily 키를 현재 Windows 사용자 전용(DPAPI)으로 저장했습니다.'
+    } catch {
+        Remove-Item -LiteralPath ($tavilyFile + '.tmp') -Force -ErrorAction SilentlyContinue
+        Write-Host 'Tavily 키를 저장하지 못했습니다. 이번 실행에서만 사용합니다.'
+    }
+    return $entered
+}
+
+$useTavily = $false
+$tavilySecure = $null
+try { $tavilySecure = Get-TavilyKey } catch { $tavilySecure = $null }
+if ($null -ne $tavilySecure) {
+    $tavilyBstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($tavilySecure)
+    try {
+        $tavilyKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tavilyBstr)
+    } finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tavilyBstr)
+    }
+    $tavilySecure.Dispose()
+    $tavilySha = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($tavilyKey)) |
+                        ForEach-Object { $_.ToString('x2') })
+    $seoul = [TimeZoneInfo]::FindSystemTimeZoneById('Korea Standard Time')
+    $tavilyPeriod = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $seoul).ToString('yyyy-MM')
+    $confirmed = $false
+    if (Test-Path -LiteralPath $tavilyConfirmFile -PathType Leaf) {
+        $confirmed = ((Get-Content -LiteralPath $tavilyConfirmFile -Raw -Encoding ASCII).Trim() -eq ($tavilyPeriod + ' ' + $tavilySha))
+    }
+    if (-not $confirmed) {
+        $tavilyAnswer = Read-Host ('Tavily 무료 요금제(Researcher)이고 결제 수단이 없음을 확인했습니까? 매달 1회 확인합니다. (y/n)')
+        if ($tavilyAnswer -in @('y', 'Y')) {
+            try {
+                New-Item -ItemType Directory -Path $tavilyDir -Force | Out-Null
+                Set-Content -LiteralPath $tavilyConfirmFile -Value ($tavilyPeriod + ' ' + $tavilySha) -Encoding ASCII
+            } catch { }
+            $confirmed = $true
+        } else {
+            Write-Host '확인하지 않아 이번 실행에서는 자료 찾기를 끕니다.'
+        }
+    }
+    if ($confirmed) {
+        $env:TAVILY_API_KEY = $tavilyKey
+        $env:TAVILY_FREE_KEY_SHA256 = $tavilySha
+        $env:TAVILY_FREE_CONFIRMED_PERIOD = $tavilyPeriod
+        $env:TAVILY_ENABLE_NETWORK = '1'
+        $env:TAVILY_LEDGER_PATH = Join-Path $tavilyDir ('tavily_budget_' + $tavilyPeriod + '.sqlite3')
+        $useTavily = $true
+        Write-Host '자료 찾기를 켰습니다. 월 100회 검색 한도는 앱이 원장으로 관리합니다.'
+    }
+    $tavilyKey = $null
+}
+
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
     $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
@@ -103,7 +204,11 @@ try {
     Write-Host '확인 시각을 기록했습니다. 8시간 후 또는 미국 태평양 날짜가 바뀌는 시각(한국 시간 오후 5시, 서머타임 기간 오후 4시) 중 먼저 오는 때에 만료됩니다.'
     Write-Host '잠시 후 브라우저가 열립니다. 종료할 때는 이 창에서 Ctrl+C를 누르세요.'
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'timeout /t 8 /nobreak >nul & start http://127.0.0.1:8501' -WindowStyle Hidden
-    & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree
+    if ($useTavily) {
+        & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree -Tavily
+    } else {
+        & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree
+    }
 } finally {
-    foreach ($name in $names) { Remove-Item -Path ('Env:' + $name) -ErrorAction SilentlyContinue }
+    foreach ($name in ($names + $tavilyNames)) { Remove-Item -Path ('Env:' + $name) -ErrorAction SilentlyContinue }
 }

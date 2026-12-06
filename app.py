@@ -34,6 +34,7 @@ import openai_work
 import gemini_operating as gemini
 from ai_mode import gemini_free_enabled, legacy_openai_enabled
 import publication
+import tavily_free
 import web_batch
 from case_evidence import auto_link
 from check_summary import build as build_check_summary
@@ -783,6 +784,12 @@ def run_web_batch():
     except web_batch.WebBatchError as error:
         state['web_error'] = str(error)
         return
+    register_web_urls(urls)
+
+
+def register_web_urls(urls):
+    """Collect each URL once through web_batch and register the successes (shared by the URL box and 자료 찾기)."""
+    state = st.session_state
     owner = request_owner(state)
     rows = state.get('manual_sources', [])
     items, added = web_batch.collect_batch(urls, data_dir.parent, existing=rows)
@@ -908,8 +915,8 @@ def restore_selected_candidate():
                          'revision_error', 'revision_success', 'manual_error', 'manual_success',
                          'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
                          'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
-                         'web_error', 'web_notice') or key in AI_GENERATION_SESSION_KEYS or
-              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_'))]
+                         'web_error', 'web_notice', 'find_results', 'find_epoch', 'find_error', 'find_notice') or key in AI_GENERATION_SESSION_KEYS or
+              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_', 'find_pick_'))]
     remove.extend(key for key in (REVIEW, 'topic_pending', 'topic_notice') if key not in prepared)
     updates = dict(prepared, topic_committed=prepared['topic'], topic_epoch=new_id,
         recovery_contexts=contexts, recovery_loaded_manual=False,
@@ -1538,11 +1545,98 @@ def show_tavily_status():
     {'success': st.success, 'error': st.error, 'warning': st.warning, 'pending': st.info}[kind](message)
 
 
+@guard_restore_callback
+def find_sources():
+    """자료 찾기: 현재 주제로 Tavily 검색 정확히 1회(승인 발급 → 예약 → 호출 → 정산). 자동 재시도 없음."""
+    state = st.session_state
+    if transition_pending(state):
+        return
+    for key in ('find_results', 'find_error', 'find_notice'):
+        state.pop(key, None)
+    ok, reason = tavily_free.availability()
+    if not ok:
+        state['find_error'] = reason
+        return
+    owner = request_owner(state)
+    topic = state.get('topic', '')
+    try:
+        tavily_free.ensure_ledger(data_dir.parent)
+        provider = get_search_provider('tavily')
+        approval_id = str(uuid.uuid4())
+        provider.approve(topic, work_id=owner[0], approval_id=approval_id, work_version=owner[1])
+        rows = provider.search(topic, approval_id=approval_id, work_id=owner[0], work_version=owner[1])
+    except (ProviderUnavailableError, TavilyError, BudgetError) as error:
+        if owns_response(state, owner):
+            state['find_error'] = str(error)
+        return
+    if not owns_response(state, owner):
+        return
+    found = tavily_free.candidates(rows)
+    state['find_epoch'] = str(uuid.uuid4())
+    state['find_results'] = found
+    if not found:
+        state['find_notice'] = '수집할 수 있는 HTTPS 검색 결과가 없습니다. 주제를 바꾸거나 URL을 직접 입력하세요. 자동으로 다시 검색하지 않습니다.'
+
+
+def picked_find_urls(state):
+    epoch = state.get('find_epoch', '')
+    return [row['url'] for index, row in enumerate(state.get('find_results', []))
+            if state.get(f'find_pick_{epoch}_{index}', row['official'])]
+
+
+@guard_restore_callback
+def collect_found_sources():
+    """선택한 후보 URL만 기존 일괄 수집(web_batch)으로 수집한다. 검색 요약은 근거로 쓰지 않는다."""
+    state = st.session_state
+    if transition_pending(state):
+        return
+    for key in ('web_batch_results', 'web_error', 'web_notice', 'find_notice'):
+        state.pop(key, None)
+    urls = picked_find_urls(state)
+    if not urls:
+        state['find_notice'] = '수집할 자료를 하나 이상 선택하세요.'
+        return
+    state['web_batch_urls'] = chr(10).join(urls)
+    register_web_urls(urls)
+    state['find_notice'] = '선택한 자료의 수집을 마쳤습니다. 결과는 아래 "웹 HTML 원문 가져오기" 표에서 확인하세요.'
+
+
+def render_find_sources():
+    state = st.session_state
+    st.subheader('자료 찾기')
+    topic = state.get('topic', '')
+    used, limit = tavily_free.usage(data_dir.parent)
+    ok, reason = tavily_free.availability()
+    st.caption(f'이번 달 Tavily 검색 {used}/{limit}회 · 버튼 1회 = 검색 1회(basic 1크레딧) · 자동 재시도 없음')
+    action_button(st.button, '자료 찾기', key='find_sources_run', on_click=find_sources,
+                  disabled=not ok or not topic.strip())
+    if not ok:
+        st.info(reason)
+    elif not topic.strip():
+        st.caption('주제를 먼저 입력하세요.')
+    if state.get('find_error'):
+        st.warning(state['find_error'])
+    results = state.get('find_results', [])
+    if results:
+        epoch = state.get('find_epoch', '')
+        st.caption('공식 기관 도메인 결과를 먼저 보이고 기본으로 체크했습니다. 체크를 바꾼 뒤 수집하세요. '
+                   '검색 요약은 참고용이며 원고 근거가 아닙니다. 수집한 원문만 근거가 됩니다.')
+        for index, row in enumerate(results):
+            bind(st.checkbox, ('[공식] ' if row['official'] else '') + row['title'] + ' · ' + row['site'],
+                 key=f'find_pick_{epoch}_{index}', value=row['official'])
+            if row['summary']:
+                st.caption('검색 요약(근거 아님): ' + row['summary'])
+        action_button(st.button, '선택 자료 수집', key='find_collect_' + epoch, on_click=collect_found_sources)
+    if state.get('find_notice'):
+        st.info(state['find_notice'])
+
+
 def render_sources():
     st.header("2. 자료 검색 및 원문 수집")
     if transition_pending(st.session_state):
         st.warning(TOPIC_BLOCKED)
         return
+    render_find_sources()
     owner = request_owner(st.session_state)
     topic = st.session_state.get("topic", "")
     scenario = bind(st.selectbox, "Mock 검색 시나리오", SCENARIOS, key="search_scenario")
