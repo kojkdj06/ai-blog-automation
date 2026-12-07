@@ -18,7 +18,7 @@ from web_batch import PUBLISHERS
 
 MONTHLY_SEARCHES = 100
 LEDGER_TOTAL = MONTHLY_SEARCHES * 100 // 80  # the ledger allows 80% of the total
-MAX_CANDIDATES = 5
+MAX_CANDIDATES = 8
 STORE_FOLDER = 'tavily-free-v1'
 OFFICIAL_SUFFIXES = ('.go.kr', '.or.kr', '.re.kr')
 OFFICIAL_HOSTS = tuple(domain for domain in PUBLISHERS if domain != 'wikipedia.org') + ('kosis.kr',)
@@ -98,7 +98,7 @@ def is_official(url):
 
 
 def candidates(results):
-    """At most five HTTPS results, official institution domains first (search order kept inside each group)."""
+    """At most MAX_CANDIDATES HTTPS results, official institution domains first (search order kept inside each group)."""
     rows, seen = [], set()
     for result in results:
         url = getattr(result, 'url', None) or ''

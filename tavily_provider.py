@@ -53,8 +53,24 @@ class TavilyError(ValueError):
         super().__init__(message)
 
 
+# Official-source preference (12/06: all five results were blogs/promo pages). include_domains_mode 'prefer'
+# ranks these domains first but still returns other sites, so any public HTTPS page can still appear (방식 C).
+# Suffix entries (go.kr …) are listed with explicit hosts in case the provider does not match subdomains.
+PREFERRED_DOMAINS = ('go.kr', 'or.kr', 're.kr', 'gov.kr', 'korea.kr', 'kosis.kr', 'mois.go.kr', 'seoul.go.kr',
+                     'kdi.re.kr', 'moef.go.kr', 'mohw.go.kr', 'molit.go.kr', 'moel.go.kr', 'msit.go.kr', 'mss.go.kr',
+                     'fsc.go.kr', 'fss.or.kr', 'nts.go.kr', 'nps.or.kr', 'bok.or.kr', 'pipc.go.kr', 'law.go.kr')
+# Personal blog, cafe and social platforms are left out of search results only; a URL from them can still be
+# collected by typing it in (the collection policy is unchanged).
+EXCLUDED_DOMAINS = ('blog.naver.com', 'm.blog.naver.com', 'cafe.naver.com', 'post.naver.com', 'tistory.com',
+                    'brunch.co.kr', 'velog.io', 'medium.com', 'blogspot.com', 'wordpress.com', 'youtube.com',
+                    'instagram.com', 'facebook.com')
+MAX_RESULTS = 10  # basic depth is 1 credit per request whatever the result count (Tavily docs, 12/07)
+
+
 def search_payload(topic):
-    return dict(query=topic, search_depth='basic', auto_parameters=False, max_results=5,
+    return dict(query=topic, search_depth='basic', auto_parameters=False, max_results=MAX_RESULTS,
+                include_domains=list(PREFERRED_DOMAINS), include_domains_mode='prefer',
+                exclude_domains=list(EXCLUDED_DOMAINS),
                 include_answer=False, include_raw_content=False, include_images=False, include_usage=True)
 
 
