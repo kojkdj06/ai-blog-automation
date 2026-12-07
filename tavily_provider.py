@@ -128,6 +128,12 @@ class TavilyProvider:
             raise TavilyError('missing_key','환경변수 TAVILY_API_KEY가 없어 요청을 차단했습니다.')
         if not isinstance(topic,str) or not topic.strip():
             raise TavilyError('invalid_query','검색 주제를 입력해 주세요.')
+        from gemini_operating import check_topic  # same topic check as Gemini; local only, nothing is sent
+        from gemini_usage import GeminiError
+        try:
+            check_topic(topic)
+        except GeminiError:
+            raise TavilyError('sensitive_query','검색어에 연락처·주민번호 형식·키·로컬 경로가 있어 전송하지 않았습니다.') from None
         if self.ledger is None:
             raise BudgetError('무료 예산 원장이 설정되지 않아 호출을 차단했습니다.')
         if self.transport is None:
