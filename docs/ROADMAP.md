@@ -37,7 +37,7 @@
    - 간편 검수 문장 대조: "등록 원문 발췌(근거) → 원고(확인할 문장)" 순서·화살표(render_pair source_first, 다른 화면은 기존 순서 유지).
    - 자료 간 상충: 앱 의견마다 해당 원고 문장·원문 발췌를 함께 표시(이전엔 문구만 있어 "원문이 없다"로 보임), 쉬운 설명 문구. 비교 대상이 없을 때 설명 보강.
    - 게시용 원고 핵심 요약: '이번·이를·특히…'처럼 앞 문장에 기대는 문장은 같은 절의 홀로 서는 문장보다 뒤로(대안이 없으면 여전히 사용). 실제 두 번째 글로 확인: 3번째 줄이 "개인정보보호위원회는 …"으로 바뀜.
-   - tests/test_review_layout_and_summary.py 7개. 관련 테스트(simple_review 17·simplify_2d 27·evidence_candidates 18) OK. 집 PC Mock 전체 회귀 1095개 OK(skipped 5). 앱 화면 직접 확인은 미확인.
+   - tests/test_review_layout_and_summary.py 7개. 관련 테스트(simple_review 17·simplify_2d 27·evidence_candidates 18) OK. 집 PC Mock 전체 회귀 1095개 OK(skipped 5). 앱 화면: 문장 대조의 원문 → 원고 배치를 사용자가 확인(12/08). 상충 칸 새 표시는 화면 미확인.
    - 주의: feature/simple-final-review는 release의 9·10번(48e5a6c, f8529c1)보다 앞에서 갈라짐 → release 반영 시 병합 필요(사용자 승인 후).
 
 ## 다음 작업 (우선순위 순)
