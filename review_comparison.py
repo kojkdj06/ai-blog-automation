@@ -115,9 +115,21 @@ def card_evidence(pairs, local, meaning, sources):
     return grouped
 
 
-def render_pair(claim, excerpt, *, labels=('원고', '등록 원문 발췌')):
+def render_pair(claim, excerpt, *, labels=('원고', '등록 원문 발췌'), source_first=False):
     import streamlit as st
 
+    if source_first:
+        # 원문(근거) → 원고(확인할 문장) 순서. 사람이 원문을 먼저 읽고 원고와 맞는지 보게 한다.
+        left, middle, right = st.columns([10, 1, 10])
+        with left:
+            st.markdown('**' + labels[1] + '**')
+            st.markdown(highlighted(excerpt))
+        with middle:
+            st.markdown('**→**')
+        with right:
+            st.markdown('**' + labels[0] + '**')
+            st.markdown(highlighted(claim))
+        return
     left, right = st.columns(2)
     with left:
         st.markdown('**' + labels[0] + '**')

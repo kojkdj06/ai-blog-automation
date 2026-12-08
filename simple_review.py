@@ -20,6 +20,15 @@ MAX_BASIS = 500
 MATCH, FIX = 'match', 'fix'
 NO_CONFLICT, CONFLICT = 'none', 'conflict'
 FULL_PREFIX = 'full:'  # 선택지: 등록 원문 전체에서 사람이 직접 확인
+PAIR_LABELS = ('원고 (확인할 문장)', '등록 원문 발췌 (근거)')
+CONFLICT_GUIDE = ('자료 간 상충은 여러 자료가 같은 대상을 서로 다르게 말하는지 보는 칸입니다. 아래는 앱이 자동으로 '
+                  '판단하지 못해 사람에게 넘긴 내용입니다. "동일성을 확정할 수 없다"는 말은 틀렸다는 뜻이 아니라 '
+                  '이름·약칭이 달라 같은 대상인지 앱이 확정하지 못했다는 뜻입니다. 같은 사실을 서로 다르게 적은 곳이 '
+                  '없으면 "상충 없음"을 누르세요.')
+NO_CONFLICT_GUIDE = ('자료 간 상충은 여러 자료가 같은 대상을 서로 다르게 말하는지 보는 칸입니다. 앱이 자료 사이에서 '
+                     '비교할 같은 대상(같은 사업·항목의 금액·날짜 등)을 찾지 못해 보여 줄 원문이 없습니다. 자료마다 '
+                     '다른 내용을 다루면 보통 "상충 없음"입니다. 같은 사실을 서로 다르게 적은 곳을 직접 발견했을 때만 '
+                     '"상충 있음"을 누르세요.')
 
 
 def _book(state):
@@ -251,6 +260,17 @@ def progress(state, session, issues):
     return todo, fixes, judged
 
 
+def conflict_findings(issues):
+    """자료 간 상충 의견을 문구별로 묶는다: [(문구, [(원고 문장, 원문 발췌, 자료명), ...])]. 같은 짝은 한 번만."""
+    grouped = {}
+    for finding in issues.get('conflicts', ()):
+        pairs = grouped.setdefault(finding.message, [])
+        pair = (finding.claim, finding.excerpt, finding.source)
+        if finding.claim and finding.excerpt and pair not in pairs:
+            pairs.append(pair)
+    return list(grouped.items())
+
+
 def _clip(text, size):
     text = ' '.join(text.split())
     return text if len(text) <= size else text[:size - 1] + '…'
@@ -443,10 +463,9 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None):
                 chosen = st.selectbox('비교할 원문 구절', ids, index=ids.index(current), format_func=labels.get,
                                       key=choice_key, on_change=guard(clear_row, state, epoch, sid))
                 option = next(o for o in row['options'] if o[0] == chosen)
-                if option[3] == 'full':
-                    render_pair(row['sentence']['text'], '(아래 "원문 전체에서 찾아보기"에서 해당 부분을 찾아 확인하세요.)')
-                else:
-                    render_pair(row['sentence']['text'], option[2])
+                excerpt = ('(아래 "원문 전체에서 찾아보기"에서 해당 부분을 찾아 확인하세요.)'
+                           if option[3] == 'full' else option[2])
+                render_pair(row['sentence']['text'], excerpt, labels=PAIR_LABELS, source_first=True)
                 warning = option_warning(row, chosen)
                 if warning:
                     st.warning(warning)
@@ -466,12 +485,18 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None):
                                      key=widget_key(state, f'simple_full_source_{epoch}'))
                 st.text(next(s['text'] for s in sources if s['source_id'] == shown))
         st.markdown('**자료 간 상충**')
-        findings = list(dict.fromkeys(f.message for f in issues['conflicts']))
+        findings = conflict_findings(issues)
         if findings:
-            for message in findings:
+            st.caption(CONFLICT_GUIDE)
+            for message, pairs in findings:
                 st.warning(message)
+                for claim, excerpt, source in pairs:
+                    render_pair(claim, excerpt, labels=('원고', '원문 발췌 · ' + source if source else '원문 발췌'),
+                                source_first=True)
+                if not pairs:
+                    st.caption('앱이 함께 보여 줄 문장·원문 구절이 없는 의견입니다. 위 ② 문장별 대조에서 본 내용으로 판단하세요.')
         else:
-            st.caption('앱이 감지한 자료 간 차이는 없습니다. 같은 주제를 서로 비교할 수 없는 자료는 미평가입니다.')
+            st.caption(NO_CONFLICT_GUIDE)
         cols = st.columns([3, 3, 4])
         cols[0].button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),
                        type='primary' if data['conflicts'] == NO_CONFLICT else 'secondary',

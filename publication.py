@@ -165,6 +165,14 @@ def _mark(ids, numbers):
     return ''.join(marks)
 
 
+# 앞 문장을 받아야 뜻이 통하는 시작말: 요약에 홀로 서면 무엇을 말하는지 알 수 없다.
+_DANGLING = re.compile(r'^(?:이번|이를|이는|이에|이와|이러한|이런|이같은|이 같은|이로써|이로 인해|이 [가-힣]|그 [가-힣]|그러나|그리고|해당 |또한|특히|아울러|한편|다만)')
+
+
+def _dangling(text):
+    return bool(_DANGLING.match(text.strip()))
+
+
 def _summary_sentences(structure, numbers):
     """Up to three existing sentences (verbatim, with their own citation numbers), one per section first."""
     chosen, seen_sections, pool = [], set(), []
@@ -181,14 +189,17 @@ def _summary_sentences(structure, numbers):
     by_section = {}
     for entry in pool:
         by_section.setdefault(entry[0], []).append(entry)
-    queues = {key: sorted(items, key=lambda item: not any(char.isdigit() for char in item[1]))
+    # 앞 문장에 기대는 문장('이번 안내서에서는…')은 뒤로: 같은 절의 홀로 서는 문장을 먼저 고른다.
+    queues = {key: sorted(items, key=lambda item: (_dangling(item[1]),
+                                                   not any(char.isdigit() for char in item[1])))
               for key, items in by_section.items()}
     for key in sorted(queues):
         if queues[key] and len(chosen) < SUMMARY_LINES:
             chosen.append(queues[key].pop(0))
     while len(chosen) < SUMMARY_LINES and any(queues.values()):
         best = min((key for key in queues if queues[key]),
-                   key=lambda key: (not any(char.isdigit() for char in queues[key][0][1]), key))
+                   key=lambda key: (_dangling(queues[key][0][1]),
+                                    not any(char.isdigit() for char in queues[key][0][1]), key))
         chosen.append(queues[best].pop(0))
     if len(chosen) < SUMMARY_LINES:
         return []
