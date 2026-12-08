@@ -163,7 +163,8 @@ class FindSourcesAppTests(unittest.TestCase):
         self.click(app, '자료 찾기')
         self.send.assert_called_once()
         payload = self.send.call_args.args[0]
-        self.assertEqual((payload['query'], payload['search_depth'], payload['max_results']), (TOPIC, 'basic', 5))
+        self.assertEqual((payload['query'], payload['search_depth'], payload['max_results']), (TOPIC, 'basic', 10))
+        self.assertEqual(payload['include_domains_mode'], 'prefer')
         self.assertIn('1/100회', self.texts(app))
         boxes = [box for box in app.checkbox if box.key and 'find_pick_' in box.key]
         self.assertEqual(len(boxes), 5)

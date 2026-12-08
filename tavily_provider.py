@@ -53,8 +53,24 @@ class TavilyError(ValueError):
         super().__init__(message)
 
 
+# Official-source preference (12/06: all five results were blogs/promo pages). include_domains_mode 'prefer'
+# ranks these domains first but still returns other sites, so any public HTTPS page can still appear (방식 C).
+# Suffix entries (go.kr …) are listed with explicit hosts in case the provider does not match subdomains.
+PREFERRED_DOMAINS = ('go.kr', 'or.kr', 're.kr', 'gov.kr', 'korea.kr', 'kosis.kr', 'mois.go.kr', 'seoul.go.kr',
+                     'kdi.re.kr', 'moef.go.kr', 'mohw.go.kr', 'molit.go.kr', 'moel.go.kr', 'msit.go.kr', 'mss.go.kr',
+                     'fsc.go.kr', 'fss.or.kr', 'nts.go.kr', 'nps.or.kr', 'bok.or.kr', 'pipc.go.kr', 'law.go.kr')
+# Personal blog, cafe and social platforms are left out of search results only; a URL from them can still be
+# collected by typing it in (the collection policy is unchanged).
+EXCLUDED_DOMAINS = ('blog.naver.com', 'm.blog.naver.com', 'cafe.naver.com', 'post.naver.com', 'tistory.com',
+                    'brunch.co.kr', 'velog.io', 'medium.com', 'blogspot.com', 'wordpress.com', 'youtube.com',
+                    'instagram.com', 'facebook.com')
+MAX_RESULTS = 10  # basic depth is 1 credit per request whatever the result count (Tavily docs, 12/07)
+
+
 def search_payload(topic):
-    return dict(query=topic, search_depth='basic', auto_parameters=False, max_results=5,
+    return dict(query=topic, search_depth='basic', auto_parameters=False, max_results=MAX_RESULTS,
+                include_domains=list(PREFERRED_DOMAINS), include_domains_mode='prefer',
+                exclude_domains=list(EXCLUDED_DOMAINS),
                 include_answer=False, include_raw_content=False, include_images=False, include_usage=True)
 
 
@@ -128,6 +144,12 @@ class TavilyProvider:
             raise TavilyError('missing_key','환경변수 TAVILY_API_KEY가 없어 요청을 차단했습니다.')
         if not isinstance(topic,str) or not topic.strip():
             raise TavilyError('invalid_query','검색 주제를 입력해 주세요.')
+        from gemini_operating import check_topic  # same topic check as Gemini; local only, nothing is sent
+        from gemini_usage import GeminiError
+        try:
+            check_topic(topic)
+        except GeminiError:
+            raise TavilyError('sensitive_query','검색어에 연락처·주민번호 형식·키·로컬 경로가 있어 전송하지 않았습니다.') from None
         if self.ledger is None:
             raise BudgetError('무료 예산 원장이 설정되지 않아 호출을 차단했습니다.')
         if self.transport is None:

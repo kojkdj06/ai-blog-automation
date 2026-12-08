@@ -1,13 +1,14 @@
-# AI Blog Automation 로드맵 (2026-12-06 기준)
+# AI Blog Automation 로드맵 (2026-12-07 기준)
 
 목표: 사람인·잡코리아 등 이력서에 첨부할 포트폴리오 블로그(KOJ AI Portfolio, koj-aiportfolio.blogspot.com).
 사무·행정·경영지원 직무. 주제는 공공 정책에 한정하지 않음. 방문자 확보가 아니라 채용 담당자가 링크로 확인하는 용도.
 
 ## 현재 기준
 - main = cf2025d (운영 전환 전, 유지). 태그 v3.0.4(13a68b5), v3.1.0-rc.3(21ae940).
-- release/v3.1.0-rc.3 = 4ab1442 (clean-text-quotes까지 반영, 12/06, --ff-only). v310은 release 브랜치로 전환.
-- feature/clean-text-quotes = 4ab1442 (release와 동일). 전체 회귀 1008개 OK(skipped 5). push 안 함.
-- feature/simple-final-review = 간편 최종 검수 화면(12/06, release 미반영, push 안 함). 전체 회귀 1020개 OK(skipped 5).
+- release/v3.1.0-rc.3 = 완료 9·10번(48e5a6c, f8529c1, 12/07) 위에 간편 검수 브랜치(claude/project-thread-q40nj9, b0e81ce까지)를 병합 커밋으로 합친 뒤 --ff-only 반영 (12/08, 사용자 승인). v310은 release 브랜치로 전환.
+- 집 PC 클론 E:\CODEX\ai-blog-automation: 테스트는 `.venv\Scripts\python.exe -m unittest discover -s tests`(시스템 Python엔 의존성 없음). .venv에 requirements-blogger.txt 설치됨(12/07).
+- feature/simple-final-review = 간편 최종 검수 화면 + 문장 대조·상충 표시·핵심 요약 개선(b0e81ce). 위 병합으로 release에 포함.
+- feature/simplify-2c = 5b3a37e (release와 동일).
 - 폴더: E:\AI-Blog-Operation-v310 = 개발·운영 후보(이 저장소). E:\AI-Blog-Operation-v304 = 기존 운영본(수정 금지).
   백업: E:\AI-Blog-Backup-v304, D:\AI-Blog-Backup-v304-copy. E:\AI-Blog-Acceptance-v304\github-sync\repo 는 오래된 클론(212852f, 사용 안 함).
 
@@ -29,6 +30,17 @@
 6. 간소화 2-2 1abb049, 69cee36: Tavily "자료 찾기"(api.tavily.com만 추가 허용, 매달 무료 확인, 월 100회), 401/403 구분, User-Agent. 실제 검색 성공(12/06)
 7. 첫 실제 글 게시 (12/05): https://koj-aiportfolio.blogspot.com/2026/12/ai-ai.html (라벨 "AI 활용 사례")
 8. 주제 오탐 수정 5b3a37e (12/06, release 반영): 주제는 단어 목록(_WORDS)으로 막지 않고 연락처·주민번호 형식·키/토큰·로컬 경로만 차단. 참고 메모는 strict 유지. 테스트: 해당 주제로 prepare_generation 성공(네트워크 0건), 전화·이메일·주민번호·키·경로가 섞이면 계속 차단. 전체 회귀 1006개 OK(skipped 5). 실제 실행에서 해당 주제로 원고 생성 성공(12/06). 안전 검사 완화이므로 Opus 독립 검토 권장(미실시).
+9. 주제 안전 검사 보강 (12/07, 브랜치 claude/project-thread-v7zljn, 12/07 release 반영): 5b3a37e 독립 검토(Opus)의 권장 1·2.
+   Gemini로 보내는 주제는 100자 이내(긴 설명·원문 차단), Tavily 검색어에도 주제와 같은 검사(연락처·주민번호 형식·키·로컬 경로) 적용,
+   단어만 있는 주제('개인정보' 등)는 계속 허용. tests/test_topic_safety.py 4개 추가. 클라우드(Linux) Mock 전체 회귀 1010개 OK. Windows 회귀·실제 실행 미확인.
+   검토의 향후 과제(하이픈 없는 번호·전각 @ 미탐, Gemini 의미 검토 경로 strict로 개인정보 주제 글 검토가 막힐 가능성-추정)는 미반영.
+10. Tavily 공식 출처 우선 (12/07, 같은 브랜치, 12/07 release 반영): 요청에 include_domains(공식 도메인)+include_domains_mode 'prefer'
+   (제한이 아니라 우선 노출, 다른 사이트도 계속 나옴), exclude_domains(개인 블로그·카페·SNS 플랫폼, 검색 결과에서만 제외·URL 직접 입력 수집은 그대로),
+   max_results 5→10(basic 1크레딧 유지, Tavily 문서 기준), 후보 표시 최대 8건(공식 먼저·기본 체크는 기존대로). 검색어 자동 보강은 비정책 주제를 해칠 수 있어 하지 않음.
+   tests/test_tavily_official_preference.py 3개. 클라우드 Mock 전체 회귀 1013개 OK.
+   집 PC(Windows) Mock 전체 회귀 1076개 OK(skipped 5), release 병합 후에도 동일, data 해시 전후 동일.
+   실제 검색 3회(12/07, 3크레딧, 원장 7/100): 청년도약계좌·기초연금·근로장려금 주제 모두 후보 8건 전부 공식 도메인, 블로그·SNS 0건, 400 거부 없음.
+   하위 도메인(job.gg.go.kr, basicpension.mohw.go.kr 등)도 우선 노출됨. 단 검색 1위는 3회 모두 비공식(후보 정리에서 뒤로 감).
 
 9. 두 번째 글 게시 (12/08): https://koj-aiportfolio.blogspot.com/2026/12/ai-ai_0893159338.html
    제목 "공공부문 AI 윤리기준과 생성형 AI 개인정보 처리 기준 정리"(원래 주제의 "수칙"과 본문이 어긋나 제목만 수정, 원고는 12/06 재생성본 그대로, Gemini 추가 호출 0회).
@@ -60,7 +72,7 @@
    - 제한: 최종 검수 기록은 기존과 같이 앱 세션에만 있음(작업 파일에 저장 안 됨). 판정 중 원고·자료·근거 선택이 바뀌면 판정 초기화.
    - 두 번째 글 읽기 전용 확인: 사실 문장 9줄, 해설 후보 4, 이미 해설·안내 3. 4번·9번은 "동일성 확인 필요 구절"이 기본 표시.
 2. (완료) 두 번째 글 검수·게시 → 완료 9번.
-3. Tavily 검색 품질: 12/06 첫 검색 결과 5건이 전부 블로그·홍보 페이지(공식 0건). 검색어 보강("보도자료" 등), 공식 기관 도메인 우선 검색(include_domains 등) 검토. 추가 크레딧 소모는 최소.
+3. (완료 10번으로 1차 반영) Tavily 공식 판정 규칙 다듬기(선택): .or.kr·.re.kr 접미사만으로 공식 처리해 consultant.re.kr, webzine.kacta.or.kr 같은 비정부 사이트도 공식으로 표시됨. 공식이 8건 넘는 주제에서는 언론 기사가 후보에서 빠짐(URL 직접 입력으로 보완).
 4. 주제 변경 안내 문구 개선: "홈에서 주제 변경을 먼저 확정하거나 취소하세요"가 이유를 설명하지 못함.
 5. 2-3 Blogger 비공개 초안 전송(구글 계정 연결 1회). 현재 실행 파일은 Blogger·OAuth 호스트 차단. 위험도 높음 → 독립 검수.
 6. 대표 이미지(직접 생성한 카드 이미지만, 기사·기관 사진 금지).

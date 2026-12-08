@@ -192,11 +192,20 @@ def _mask_contacts(data):
     return masked
 
 
+MAX_TOPIC_CHARS = 100
+TOPIC_TOO_LONG = f'Gemini로 보내는 주제는 {MAX_TOPIC_CHARS}자 이내의 제목으로 입력하세요. 긴 설명이나 원문은 주제에 넣지 마세요.'
+
+
+def check_topic(topic):
+    """A topic sent outside (Gemini, Tavily) is a short title the user typed: privacy words such as "개인정보" are
+    legitimate there, so only contacts, resident-number shapes, keys/tokens and local paths block it."""
+    _sensitive(topic, public=True, contacts=True)
+
+
 def _generation_body(instructions, data, schema):
     data = _mask_contacts(data)
-    # The topic is a short title the user typed: privacy words such as "개인정보" are legitimate there, so only
-    # contacts, resident-number shapes, keys/tokens and local paths block it. Notes and other fields stay strict.
-    _sensitive(data['topic'], public=True, contacts=True)
+    # Notes and other fields stay strict; the topic gets the narrower check (see check_topic).
+    check_topic(data['topic'])
     _sensitive(encoded(dict(data, topic='', evidence_excerpts=[])).decode('utf-8'))
     # Public HTTPS source text (verified before this point): hard block only.
     # Scan the raw strings, not their JSON form (an escaped "\n" would hide a word boundary).
@@ -223,6 +232,8 @@ def _input_reservation(body):
 def prepare_generation(topic, references, sources, *, root):
     if references.strip():
         raise GeminiError('확인되지 않은 참고 메모는 전송할 수 없습니다. 공개 원문을 선택하거나 수동 작성하세요.')
+    if type(topic) is str and len(topic.strip()) > MAX_TOPIC_CHARS:
+        raise GeminiError(TOPIC_TOO_LONG)  # the topic check allows privacy words, so keep it a title, not a body
     build_generation_input(topic, '', sources, max_chars=1)  # validates the sources before any further work
     _verify_public(root, sources)
     allowed = sorted(row['source_id'] for row in sources)
