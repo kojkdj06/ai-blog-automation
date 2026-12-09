@@ -1,11 +1,11 @@
-# AI Blog Automation 로드맵 (2026-12-07 기준)
+# AI Blog Automation 로드맵 (2026-12-09 기준)
 
 목표: 사람인·잡코리아 등 이력서에 첨부할 포트폴리오 블로그(KOJ AI Portfolio, koj-aiportfolio.blogspot.com).
 사무·행정·경영지원 직무. 주제는 공공 정책에 한정하지 않음. 방문자 확보가 아니라 채용 담당자가 링크로 확인하는 용도.
 
 ## 현재 기준
 - main = cf2025d (운영 전환 전, 유지). 태그 v3.0.4(13a68b5), v3.1.0-rc.3(21ae940).
-- release/v3.1.0-rc.3 = 완료 9·10번(48e5a6c, f8529c1, 12/07) 위에 간편 검수 브랜치(claude/project-thread-q40nj9, b0e81ce까지)를 병합 커밋으로 합친 뒤 --ff-only 반영 (12/08, 사용자 승인). v310은 release 브랜치로 전환.
+- release/v3.1.0-rc.3 = 12/09 기준 [공식] 판정 규칙(28a8f61)과 메뉴 간소화(완료 11번, 3a5e6a6)까지 포함. 이전: 완료 9·10번(48e5a6c, f8529c1, 12/07) 위에 간편 검수 브랜치(claude/project-thread-q40nj9, b0e81ce까지)를 병합 커밋으로 합친 뒤 --ff-only 반영 (12/08, 사용자 승인). v310은 release 브랜치로 전환.
 - 집 PC 클론 E:\CODEX\ai-blog-automation: 테스트는 `.venv\Scripts\python.exe -m unittest discover -s tests`(시스템 Python엔 의존성 없음). .venv에 requirements-blogger.txt 설치됨(12/07).
 - feature/simple-final-review = 간편 최종 검수 화면 + 문장 대조·상충 표시·핵심 요약 개선(b0e81ce). 위 병합으로 release에 포함.
 - feature/simplify-2c = 5b3a37e (release와 동일).
@@ -52,12 +52,13 @@
    - tests/test_review_layout_and_summary.py 7개. 관련 테스트(simple_review 17·simplify_2d 27·evidence_candidates 18) OK. 집 PC Mock 전체 회귀 1095개 OK(skipped 5). 앱 화면: 문장 대조의 원문 → 원고 배치를 사용자가 확인(12/08). 상충 칸 새 표시는 화면 미확인.
    - 주의: feature/simple-final-review는 release의 9·10번(48e5a6c, f8529c1)보다 앞에서 갈라짐 → release 반영 시 병합 필요(사용자 승인 후).
 
-11. 사용설명서 첫 탭·메뉴 간소화 (12/09, 브랜치 claude/project-thread-4wliar, release cc38f81 기준, push만·release/main 미반영): 사용자 결정 "B안 + 다음 단계 버튼".
+11. 사용설명서 첫 탭·메뉴 간소화 (12/09, 브랜치 claude/project-thread-4wliar 8735d48, release cc38f81 기준): 사용자 결정 "B안 + 다음 단계 버튼".
+   - release 반영(12/09, 사용자 승인 "1번으로 반영해"): release가 이미 [공식] 판정(28a8f61, 6414872)으로 앞서 있어 --ff-only 불가 → 8735d48을 release 위에 cherry-pick한 새 커밋 3a5e6a6으로 반영(충돌 없음, 기존 커밋 불변). main 미반영.
    - 사이드바 기본 메뉴 5개: 0. 사용설명서 / 1. 주제 정하기(home) / 2. 자료 모으기(sources) / 3. 원고 만들기(draft) / 4. 검수·게시용 원고(final_simple). 시작 화면은 1. 주제 정하기.
    - "고급 메뉴 보기" 스위치를 켜면 사실 검토·품질 평가·최종 검수(고급)·Blogger 비공개 초안 저장·환경 설정이 추가로 보임. 숨은 화면으로 이동(다음 권장 행동 버튼 등)하면 스위치 자동 켜짐, 고급 화면에서 끄면 1단계로 돌아감.
    - 사용설명서(guide_ui.py): 정적 글 + 단계별 "화면으로" 버튼. 외부 호출·파일 읽기/쓰기 없음. 각 단계(설명서·1·2·3) 화면 맨 아래 "다음 단계: … →" 버튼(기존 go_to·방문 보호 사용).
    - 내부 화면 키(home 등)·저장 형식 불변. 테스트 지원(app_test_support)은 기존 경로 테스트에서 고급 메뉴를 켠 상태로 시작(advanced=True 기본), 화면 이름 바뀐 1곳(test_workspace_navigation '2. 자료 모으기 화면 열기') 수정.
-   - tests/test_guide_menu.py 6개(기본 메뉴·설명서 무부작용·다음 단계 이동·고급 스위치·숨은 화면 이동·설명서 버튼 이름 실제 존재). 클라우드(Linux) Mock 전체 회귀 1045개 OK. Windows 회귀·실제 화면 확인 미확인.
+   - tests/test_guide_menu.py 6개(기본 메뉴·설명서 무부작용·다음 단계 이동·고급 스위치·숨은 화면 이동·설명서 버튼 이름 실제 존재). 클라우드(Linux) Mock 전체 회귀 1045개 OK. 집 PC Windows: 브랜치 단독 1108개 OK, release 반영본(3a5e6a6) 1108개 OK(skipped 5, 실패 0). 실제 화면은 사용자가 브랜치로 확인(12/09).
 
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
