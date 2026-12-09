@@ -52,6 +52,13 @@
    - tests/test_review_layout_and_summary.py 7개. 관련 테스트(simple_review 17·simplify_2d 27·evidence_candidates 18) OK. 집 PC Mock 전체 회귀 1095개 OK(skipped 5). 앱 화면: 문장 대조의 원문 → 원고 배치를 사용자가 확인(12/08). 상충 칸 새 표시는 화면 미확인.
    - 주의: feature/simple-final-review는 release의 9·10번(48e5a6c, f8529c1)보다 앞에서 갈라짐 → release 반영 시 병합 필요(사용자 승인 후).
 
+11. 사용설명서 첫 탭·메뉴 간소화 (12/09, 브랜치 claude/project-thread-4wliar, release cc38f81 기준, push만·release/main 미반영): 사용자 결정 "B안 + 다음 단계 버튼".
+   - 사이드바 기본 메뉴 5개: 0. 사용설명서 / 1. 주제 정하기(home) / 2. 자료 모으기(sources) / 3. 원고 만들기(draft) / 4. 검수·게시용 원고(final_simple). 시작 화면은 1. 주제 정하기.
+   - "고급 메뉴 보기" 스위치를 켜면 사실 검토·품질 평가·최종 검수(고급)·Blogger 비공개 초안 저장·환경 설정이 추가로 보임. 숨은 화면으로 이동(다음 권장 행동 버튼 등)하면 스위치 자동 켜짐, 고급 화면에서 끄면 1단계로 돌아감.
+   - 사용설명서(guide_ui.py): 정적 글 + 단계별 "화면으로" 버튼. 외부 호출·파일 읽기/쓰기 없음. 각 단계(설명서·1·2·3) 화면 맨 아래 "다음 단계: … →" 버튼(기존 go_to·방문 보호 사용).
+   - 내부 화면 키(home 등)·저장 형식 불변. 테스트 지원(app_test_support)은 기존 경로 테스트에서 고급 메뉴를 켠 상태로 시작(advanced=True 기본), 화면 이름 바뀐 1곳(test_workspace_navigation '2. 자료 모으기 화면 열기') 수정.
+   - tests/test_guide_menu.py 6개(기본 메뉴·설명서 무부작용·다음 단계 이동·고급 스위치·숨은 화면 이동·설명서 버튼 이름 실제 존재). 클라우드(Linux) Mock 전체 회귀 1045개 OK. Windows 회귀·실제 화면 확인 미확인.
+
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
    - Opus 독립 검토(12/06, df34696): release 반영 보류 권고. 회귀 1020 OK(skipped 5).

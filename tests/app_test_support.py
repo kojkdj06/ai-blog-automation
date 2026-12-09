@@ -11,16 +11,23 @@ def _source_text():
     return (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')
 
 
-def app_source(root, *, routed=False):
+def app_source(root, *, routed=False, advanced=True):
     source = _source_text().replace('Path(__file__).resolve().parent', 'Path(' + repr(str(root)) + ')')
     if routed:
-        return source
+        if not advanced:
+            return source
+        # Routed regressions open review screens directly, as if the user had
+        # switched on "고급 메뉴 보기"; the default (switch off) has its own tests.
+        entry = 'visible = navigation()'
+        if source.count(entry) != 1:
+            raise AssertionError('Cannot enable the advanced menu for routed tests')
+        return source.replace(entry, "st.session_state.setdefault('workspace_advanced', True)\n" + entry)
     # Component regressions render the unchanged production panels together.
     # Navigation and widget lifetimes are exercised by routed AppTests.
     entry = 'visible = navigation()'
     if source.count(entry) != 1:
         raise AssertionError('Cannot mount panels for component regression tests')
-    return source.replace(entry, "visible = lambda page: page != 'settings'")
+    return source.replace(entry, "visible = lambda page: page not in ('settings', 'guide')")
 
 
 
