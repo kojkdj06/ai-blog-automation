@@ -29,7 +29,7 @@ RESPONSE = {'results': [
     hit('일반 블로그 글', 'https://blog.example.com/a', '블로그 요약'),
     hit('행정안전부 보도자료', 'https://www.mois.go.kr/b', '공식 요약 ' + 'x' * 200),
     hit('http 주소', 'http://www.example.go.kr/c'),
-    hit('공공기관 통계', 'https://stat.example.or.kr/d'),
+    hit('공공기관 통계', 'https://www.nps.or.kr/d'),
     hit('다른 글', 'https://news.example.com/e'),
     hit('여섯째 공식', 'https://www.example.go.kr/f'),
 ], 'usage': {'credits': 1}}
@@ -47,7 +47,7 @@ class PureTests(unittest.TestCase):
         self.assertTrue(all(row['url'].startswith('https://') for row in rows))
         self.assertEqual([row['official'] for row in rows], [True, True, True, False, False])
         self.assertEqual([row['site'] for row in rows[3:]], ['blog.example.com', 'news.example.com'])  # search order kept
-        self.assertEqual([row['site'] for row in rows[:3]], ['www.mois.go.kr', 'stat.example.or.kr', 'www.example.go.kr'])
+        self.assertEqual([row['site'] for row in rows[:3]], ['www.mois.go.kr', 'www.nps.or.kr', 'www.example.go.kr'])
         many = tavily_free.candidates([result(f'https://s{i}.example.com/') for i in range(9)])
         self.assertEqual(len(many), tavily_free.MAX_CANDIDATES)
 
@@ -57,10 +57,12 @@ class PureTests(unittest.TestCase):
         self.assertNotIn('\n', row['summary'])
 
     def test_official_domain_rule(self):
-        for url in ('https://www.mois.go.kr/', 'https://x.or.kr/', 'https://x.re.kr/', 'https://kosis.kr/',
-                    'https://www.korea.kr/x', 'https://eiec.kdi.re.kr/x'):
+        for url in ('https://www.mois.go.kr/', 'https://www.nps.or.kr/', 'https://www.kihasa.re.kr/', 'https://kosis.kr/',
+                    'https://www.korea.kr/x', 'https://eiec.kdi.re.kr/x', 'https://job.gg.go.kr/x'):
             self.assertTrue(tavily_free.is_official(url), url)
-        for url in ('https://blog.example.com/', 'https://ko.wikipedia.org/x', 'https://notgo.kr.example.com/'):
+        for url in ('https://blog.example.com/', 'https://ko.wikipedia.org/x', 'https://notgo.kr.example.com/',
+                    'https://x.or.kr/', 'https://x.re.kr/', 'https://www.consultant.re.kr/a',
+                    'https://webzine.kacta.or.kr/a', 'https://fakenps.or.kr/', 'https://nps.or.kr.example.com/'):
             self.assertFalse(tavily_free.is_official(url), url)
 
     def test_monthly_limit_is_one_hundred_searches_of_one_credit(self):
@@ -233,7 +235,7 @@ class FindSourcesAppTests(unittest.TestCase):
         urls = collected.call_args.args[0]
         self.assertEqual(sorted(urls), sorted(['https://www.mois.go.kr/b', 'https://www.example.go.kr/f',
                                                'https://blog.example.com/a']))
-        self.assertNotIn('https://stat.example.or.kr/d', urls)  # unchecked by hand
+        self.assertNotIn('https://www.nps.or.kr/d', urls)  # unchecked by hand
         self.assertEqual(self.send.call_count, 1)
 
     def test_search_summaries_never_become_sources_or_evidence(self):

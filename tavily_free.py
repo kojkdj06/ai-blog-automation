@@ -20,8 +20,19 @@ MONTHLY_SEARCHES = 100
 LEDGER_TOTAL = MONTHLY_SEARCHES * 100 // 80  # the ledger allows 80% of the total
 MAX_CANDIDATES = 8
 STORE_FOLDER = 'tavily-free-v1'
-OFFICIAL_SUFFIXES = ('.go.kr', '.or.kr', '.re.kr')
-OFFICIAL_HOSTS = tuple(domain for domain in PUBLISHERS if domain != 'wikipedia.org') + ('kosis.kr',)
+# The [공식] label and default check. Only .go.kr is official by suffix: .or.kr and .re.kr are also used by private
+# associations and companies (consultant.re.kr, webzine.kacta.or.kr …), so those count only when listed below.
+# This changes the label alone; the search request and the collection policy are unchanged.
+OFFICIAL_SUFFIXES = ('.go.kr',)
+PUBLIC_INSTITUTION_HOSTS = (
+    # public corporations and agencies on .or.kr
+    'nhis.or.kr', 'hira.or.kr', 'kisa.or.kr', 'nia.or.kr', 'keis.or.kr', 'kosha.or.kr', 'lh.or.kr', 'kotra.or.kr',
+    # government-funded research institutes on .re.kr
+    'kiet.re.kr', 'krihs.re.kr', 'kipf.re.kr', 'kli.re.kr', 'stepi.re.kr', 'kisdi.re.kr', 'kei.re.kr',
+    'kihasa.re.kr', 'kicce.re.kr', 'kwdi.re.kr', 'nypi.re.kr', 'krivet.re.kr', 'kiep.go.kr',
+)
+OFFICIAL_HOSTS = (tuple(domain for domain in PUBLISHERS if domain != 'wikipedia.org') + ('kosis.kr',)
+                  + PUBLIC_INSTITUTION_HOSTS)
 SUMMARY_CHARS = 90
 
 
