@@ -41,9 +41,9 @@ def result(url, title='제목입니다', summary='요약'):
 
 
 class PureTests(unittest.TestCase):
-    def test_official_domains_come_first_https_only_at_most_five(self):
+    def test_official_domains_come_first_https_only_up_to_the_candidate_limit(self):
         rows = tavily_free.candidates([result(hit['url']) for hit in RESPONSE['results']])
-        self.assertEqual(len(rows), 5)  # six results, one of them plain http
+        self.assertEqual(len(rows), 5)  # six results, one plain http dropped; the cap (MAX_CANDIDATES) is checked below
         self.assertTrue(all(row['url'].startswith('https://') for row in rows))
         self.assertEqual([row['official'] for row in rows], [True, True, True, False, False])
         self.assertEqual([row['site'] for row in rows[3:]], ['blog.example.com', 'news.example.com'])  # search order kept
