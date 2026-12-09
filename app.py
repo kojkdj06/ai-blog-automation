@@ -41,7 +41,7 @@ from check_summary import build as build_check_summary
 from research import search_for_app, get_search_provider, ProviderUnavailableError, SCENARIOS
 from tavily_provider import TavilyError, approval_binding, search_payload
 from search_budget import BudgetError
-from work_topic import (REVIEW, MATERIALS, TOPIC_BLOCKED, DRAFT_BLOCKED, transition_pending,
+from work_topic import (REVIEW, MATERIALS, TOPIC_BLOCKED, TOPIC_CHOICES, DRAFT_BLOCKED, transition_pending,
                         draft_pending, request_owner, owns_response, carried_material, item_key,
                         relevance_hint, release_material)
 from validator import evaluate_sources, validate, needs_revalidation
@@ -1300,8 +1300,7 @@ def render_topic_transition():
     st.warning(TOPIC_BLOCKED)
     st.text('변경하려는 주제 · ' + proposed)
     owner = request_owner(state)
-    for choice, label in (('new', '기존 작업 저장 후 새 작업 시작'),
-                          ('same', '동일 작업의 주제 수정'), ('cancel', '변경 취소')):
+    for choice, label in zip(('new', 'same', 'cancel'), TOPIC_CHOICES):
         action_button(st.button, label, key='topic_' + choice + '_' + owner[1],
                       on_click=resolve_topic, args=(owner, proposed, choice))
 

@@ -76,7 +76,7 @@
    (.or.kr·.re.kr은 공공기관 목록 PUBLIC_INSTITUTION_HOSTS·PUBLISHERS에 있을 때만). consultant.re.kr·webzine.kacta.or.kr은 비공식. 검색 요청(include_domains 등)·수집 정책 불변, 크레딧 영향 없음.
    클라우드 Mock 회귀 1039개 중 1038 OK + 1 ERROR(test_simplify_2 BatchUITests, 단독 3회 OK·수정 전 코드도 단독 OK → 부하 시 시간 초과로 추정). 집 PC Windows Mock 회귀 1102개 중 1097 OK·skipped 5·실패 0, data 해시 전후 동일(12/09).
    목록 밖 공공기관(.or.kr·.re.kr)은 [공식]이 안 붙음 → 실제 검색에서 빠진 기관이 보이면 목록에 추가. 공식 8건 초과 시 언론 기사 누락은 그대로(URL 직접 입력으로 보완).
-4. 주제 변경 안내 문구 개선: "홈에서 주제 변경을 먼저 확정하거나 취소하세요"가 이유를 설명하지 못함.
+4. 주제 변경 안내 문구 개선: 구현(12/09, 브랜치 claude/project-thread-v7zljn, release 미반영). 경고가 이유(자료·원고가 주제끼리 섞이지 않게)와 홈 버튼 3개 이름을 함께 안내. 버튼 이름은 work_topic.TOPIC_CHOICES 하나로 공유. 클라우드 Mock 회귀 1039개 OK. Windows 회귀 미확인.
 5. 2-3 Blogger 비공개 초안 전송(구글 계정 연결 1회). 현재 실행 파일은 Blogger·OAuth 호스트 차단. 위험도 높음 → 독립 검수.
 6. 대표 이미지(직접 생성한 카드 이미지만, 기사·기관 사진 금지).
 7. 프로젝트 소개 글, 정보 글 추가, 운영 전환(main FF, 태그 v3.1.0), 취업 플랫폼 포트폴리오 등록 가이드(claude.ai 대화에서).
