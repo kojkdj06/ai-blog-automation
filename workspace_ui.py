@@ -4,17 +4,23 @@ from uuid import uuid4
 from recovery_restore import restore_incomplete
 
 PAGES = {
-    'home': '홈 및 작업 관리',
-    'sources': '자료 수집',
-    'draft': '원고 작성',
+    'home': '1. 주제 정하기',
+    'sources': '2. 자료 모으기',
+    'draft': '3. 원고 만들기',
     'facts': '사실 검토',
     'quality': '품질 평가',
-    'final_simple': '최종 검수(간편)',
+    'final_simple': '4. 검수·게시용 원고',
     'final': '최종 검수(고급)',
     'blogger': 'Blogger 비공개 초안 저장',
     'settings': '환경 설정',
+    'guide': '0. 사용설명서',
 }
+# Everyday steps stay visible; the rest appear only with the advanced switch.
+BASIC_PAGES = ('guide', 'home', 'sources', 'draft', 'final_simple')
+ADVANCED_PAGES = ('facts', 'quality', 'final', 'blogger', 'settings')
+NEXT_STEP = {'guide': 'home', 'home': 'sources', 'sources': 'draft', 'draft': 'final_simple'}
 PAGE = 'workspace_page'
+ADVANCED = 'workspace_advanced'
 VISIT = 'workspace_visit'
 VISIT_PAGE = 'workspace_visit_page'
 
@@ -24,21 +30,49 @@ def new_visit(state):
     state[VISIT_PAGE] = state.get(PAGE, 'home')
 
 
+def _advanced_changed(state):
+    # Hiding the advanced menu while one of its screens is open returns to step 1.
+    if not state.get(ADVANCED) and state.get(PAGE) in ADVANCED_PAGES:
+        state[PAGE] = 'home'
+        new_visit(state)
+
+
 def navigation():
     import streamlit as st
 
     state = st.session_state
+    state.setdefault(PAGE, 'home')
+    if state[PAGE] in ADVANCED_PAGES:
+        state[ADVANCED] = True
     if VISIT not in state:
         new_visit(state)
-    selected = st.sidebar.radio('작업 화면', tuple(PAGES), format_func=PAGES.get, key=PAGE,
-                                on_change=new_visit, args=(state,))
+    menu = st.sidebar.container()
+    advanced = st.sidebar.toggle('고급 메뉴 보기', key=ADVANCED, on_change=_advanced_changed, args=(state,))
+    st.sidebar.caption('사실 검토·품질 평가·최종 검수(고급)·Blogger·환경 설정 화면이 추가로 보입니다.')
+    pages = BASIC_PAGES + (ADVANCED_PAGES if advanced else ())
+    selected = menu.radio('작업 화면', pages, format_func=PAGES.get, key=PAGE,
+                          on_change=new_visit, args=(state,))
     return lambda page: selected == page
 
 
 def go_to(state, page):
     if page in PAGES and not restore_incomplete(state):
+        if page in ADVANCED_PAGES:
+            state[ADVANCED] = True
         state[PAGE] = page
         new_visit(state)
+
+
+def next_step_button(state, page):
+    """Move to the following everyday step with the same guarded route as the menu."""
+    import streamlit as st
+
+    target = NEXT_STEP.get(page)
+    if target is None:
+        return
+    st.divider()
+    action_button(st.button, '다음 단계: ' + PAGES[target] + ' →', key='workspace_step_next_' + page,
+                  type='primary', on_click=go_to, args=(state, target))
 
 
 def guarded(state, visit, callback, args=(), kwargs=None):

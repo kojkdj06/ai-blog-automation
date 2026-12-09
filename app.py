@@ -1,6 +1,7 @@
 from candidate_analysis import missing_schedule_dates
 from workspace_ui import (PAGE, PAGES, VISIT, action_button, bind, go_to, guarded,
-                          navigation, new_visit, widget_key)
+                          navigation, new_visit, next_step_button, widget_key)
+import guide_ui
 from review_comparison import render_pair, render_source, sentence_priority
 from content_quality import (render as render_content_quality, reset as reset_content_quality,
                              refresh_view as refresh_quality, summary as summarize_quality)
@@ -2245,7 +2246,7 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
         elif quality_status in ('미시작', '다시 점검 필요', '진행 중'):
             page, message = 'quality', '품질 평가에서 남은 항목을 확인하세요.'
         elif final_status == '보류':
-            page, message = 'final_simple', '최종 검수(간편)에서 남은 확인을 마치세요.'
+            page, message = 'final_simple', '4단계 검수 화면에서 남은 확인을 마치세요.'
         else:
             page, message = 'blogger', blogger_next
         st.caption('다음 권장 행동 · ' + message)
@@ -2287,6 +2288,10 @@ state.setdefault('topic_epoch', str(uuid.uuid4()))
 semantic, final, quality = refresh_workspace()
 visible = navigation()
 st.title("AI 블로그 자동화")
+if visible('guide'):
+    guide_ui.render(st, lambda page: action_button(
+        st.button, PAGES[page] + ' 화면으로', key='guide_open_' + page, on_click=go_to, args=(state, page)))
+    next_step_button(state, 'guide')
 overview = st.container() if visible('home') else None
 if visible('home'):
     render_recovery_candidates()
@@ -2300,18 +2305,21 @@ if visible('home'):
     clear_stale_tavily_approval(state)
     if home_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
+    next_step_button(state, 'home')
 if visible('sources'):
     source_stamp = work_stamp()
     st.warning("Mock 자료 안내: 연습용 자료 — 실제 원문 아님. Mock 규칙 검증과 사용자 승인만으로는 게시할 수 없습니다.")
     render_sources()
     if source_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
+    next_step_button(state, 'sources')
 if visible('draft'):
     draft_stamp = work_stamp()
     with st.container():
         render_draft(semantic)
     if draft_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
+    next_step_button(state, 'draft')
 review_block = TOPIC_BLOCKED if transition_pending(state) else DRAFT_BLOCKED if draft_pending(state) else ''
 if review_block and any(visible(page) for page in ('facts', 'quality', 'final_simple', 'final', 'blogger')):
     st.warning(review_block)

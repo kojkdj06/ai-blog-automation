@@ -80,7 +80,7 @@ class WorkspaceNavigationTests(unittest.TestCase):
         home_visit = self.state[VISIT]
         callback = Mock()
         old_action = guarded(self.state, home_visit, callback)
-        self.click('자료 수집 화면 열기')
+        self.click('2. 자료 모으기 화면 열기')
         self.assertEqual(self.state[PAGE], 'sources')
         self.go('home')
         old_action()
