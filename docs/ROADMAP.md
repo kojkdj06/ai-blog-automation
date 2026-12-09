@@ -72,9 +72,9 @@
    - 제한: 최종 검수 기록은 기존과 같이 앱 세션에만 있음(작업 파일에 저장 안 됨). 판정 중 원고·자료·근거 선택이 바뀌면 판정 초기화.
    - 두 번째 글 읽기 전용 확인: 사실 문장 9줄, 해설 후보 4, 이미 해설·안내 3. 4번·9번은 "동일성 확인 필요 구절"이 기본 표시.
 2. (완료) 두 번째 글 검수·게시 → 완료 9번.
-3. Tavily 공식 판정 규칙 다듬기: 구현(12/09, 브랜치 claude/project-thread-v7zljn, release 미반영). [공식] 표시·기본 체크는 .go.kr 접미사와 명시 목록만
+3. Tavily 공식 판정 규칙 다듬기: 구현(12/09, 28a8f61, 12/09 release --ff-only 반영). [공식] 표시·기본 체크는 .go.kr 접미사와 명시 목록만
    (.or.kr·.re.kr은 공공기관 목록 PUBLIC_INSTITUTION_HOSTS·PUBLISHERS에 있을 때만). consultant.re.kr·webzine.kacta.or.kr은 비공식. 검색 요청(include_domains 등)·수집 정책 불변, 크레딧 영향 없음.
-   클라우드 Mock 회귀 1039개 중 1038 OK + 1 ERROR(test_simplify_2 BatchUITests, 단독 3회 OK·수정 전 코드도 단독 OK → 부하 시 시간 초과로 추정). Windows 회귀 미확인.
+   클라우드 Mock 회귀 1039개 중 1038 OK + 1 ERROR(test_simplify_2 BatchUITests, 단독 3회 OK·수정 전 코드도 단독 OK → 부하 시 시간 초과로 추정). 집 PC Windows Mock 회귀 1102개 중 1097 OK·skipped 5·실패 0, data 해시 전후 동일(12/09).
    목록 밖 공공기관(.or.kr·.re.kr)은 [공식]이 안 붙음 → 실제 검색에서 빠진 기관이 보이면 목록에 추가. 공식 8건 초과 시 언론 기사 누락은 그대로(URL 직접 입력으로 보완).
 4. 주제 변경 안내 문구 개선: "홈에서 주제 변경을 먼저 확정하거나 취소하세요"가 이유를 설명하지 못함.
 5. 2-3 Blogger 비공개 초안 전송(구글 계정 연결 1회). 현재 실행 파일은 Blogger·OAuth 호스트 차단. 위험도 높음 → 독립 검수.
