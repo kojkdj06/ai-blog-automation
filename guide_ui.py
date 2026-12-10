@@ -41,12 +41,27 @@ RULES = (
 )
 
 
+HELP_LABEL = '이 단계 사용법'
+HELP_FOOTER = '전체 사용설명서는 왼쪽 메뉴 "0. 사용설명서"에 있습니다.'
+
+
+def step_help(st, page):
+    """Folded per-step reminder drawn from the same STEPS text as the full guide."""
+    for step, title, lines in STEPS:
+        if step == page:
+            with st.expander(f'{HELP_LABEL} ({title})', expanded=False):
+                st.markdown('\n'.join(f'{number}. {line}' for number, line in enumerate(lines, 1)))
+                st.caption(HELP_FOOTER)
+            return
+
+
 def render(st, open_step):
     """open_step(page) draws a button that moves to that step."""
     st.header('사용설명서')
     st.write('주제를 정하면 공개된 자료를 모으고, AI가 그 자료로 블로그 초안을 씁니다. '
              '사람은 원문과 원고가 맞는지 확인하고, 마지막 게시는 직접 합니다.')
     st.caption('왼쪽 메뉴의 번호 순서대로 진행합니다. 각 화면 맨 아래 "다음 단계" 버튼으로도 넘어갈 수 있습니다.')
+    st.caption('하는 법을 잊었으면 각 단계 화면 맨 위의 "' + HELP_LABEL + '"을 펼쳐 그 단계 요령만 다시 볼 수 있습니다.')
     for page, title, lines in STEPS:
         st.subheader(title)
         st.markdown('\n'.join(f'{number}. {line}' for number, line in enumerate(lines, 1)))
