@@ -100,7 +100,8 @@
      독립 검수(12/10) 필수 수정 없음. 권장 개선 반영(231795d): Gemini무료 .cmd에 Blogger 없음 확인, 부트스트랩 모드 파싱 실행 테스트(6가지 모드·잘못된 접미사 거부).
      release 7a7a012 위에 합친 결과: 브랜치 claude/project-thread-8jaudu(1048293, push만·release 미반영).
      집 PC 실행 확인(외부 호출 없음): 임시 폴더에서 실제 Start-AIBlog.ps1을 가짜 streamlit·가짜 DNS로 실행. -Blogger는 오프라인 대비 정확히 두 호스트(443)만 추가, 80번·사설 IP·다른 IP 차단, GOOGLE_*/BLOGGER_* 미전달. -Tavily 단독은 기존대로 거부.
-     남은 순서: release 반영(사용자 승인) → Google Cloud 설정(사용자) → 시험용 블로그에서 실제 연결·초안 1건 시험(사용자 승인).
+     12/10 사용자 승인으로 release ff 반영(ad72f76). 앱 폴더 E:\AI-Blog-Operation-v310 코드 갱신(data 62개 파일 해시 전후 동일, Blogger 의존성 설치 확인).
+     남은 순서: Google Cloud 설정(사용자) → 시험용 블로그에서 실제 연결·초안 1건 시험(사용자 승인).
 6. 대표 이미지(직접 생성한 카드 이미지만, 기사·기관 사진 금지).
 7. 프로젝트 소개 글, 정보 글 추가, 운영 전환(main FF, 태그 v3.1.0), 취업 플랫폼 포트폴리오 등록 가이드(claude.ai 대화에서).
 
