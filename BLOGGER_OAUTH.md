@@ -143,3 +143,16 @@ Linux / Python 3.12.14, google-auth 2.62.2, google-auth-oauthlib 1.5.0에서
 외부 네트워크는 run_offline.py로 차단했으며 사용자 JSON·원장은 변경하지 않았다.
 `pip check` 통과. 의존성은 별도 임시 경로에 설치하여 기존 가상환경을 바꾸지 않았다.
 전체 UI 회귀·Windows·실제 Google 계정 권한·블로그 목록은 미검증이다.
+
+## 실행 모드 (-Blogger)
+
+기본 실행기(오프라인·Gemini 무료·Tavily)는 Google 인증·Blogger 호스트를 모두 막는다. 연결하려면 `scripts\Start-AIBlog.ps1 -Blogger`
+(또는 `AI블로그-Gemini무료-Blogger초안-실행.cmd`)로 실행한다. 이 모드는 `network_guard.BLOGGER_HOSTS`의 두 호스트만 추가로 연다.
+
+- `oauth2.googleapis.com`: 인증 코드 → 토큰 교환, 토큰 갱신
+- `www.googleapis.com`: Blogger API v3(블로그 목록 GET, `posts?isDraft=true` POST)
+
+`accounts.google.com` 로그인 화면은 사용자의 기본 브라우저가 열고, 응답은 127.0.0.1 임시 포트로 받으므로 Python 프로세스에는 열지 않는다.
+포트 443과 공개 IP 검사는 그대로 적용되고, 수집 정책은 이 호스트들을 계속 수집 대상에서 거부한다. 오프라인과 함께 쓰면 두 호스트가
+해석한 IP 외의 외부 연결은 없다. GOOGLE_*·BLOGGER_* 환경변수는 이 모드에서도 앱에 전달하지 않는다.
+

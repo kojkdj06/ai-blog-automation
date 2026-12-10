@@ -1,4 +1,4 @@
-# AI Blog Automation 로드맵 (2026-12-09 기준)
+# AI Blog Automation 로드맵 (2026-12-10 기준)
 
 목표: 사람인·잡코리아 등 이력서에 첨부할 포트폴리오 블로그(KOJ AI Portfolio, koj-aiportfolio.blogspot.com).
 사무·행정·경영지원 직무. 주제는 공공 정책에 한정하지 않음. 방문자 확보가 아니라 채용 담당자가 링크로 확인하는 용도.
@@ -86,6 +86,12 @@
    목록 밖 공공기관(.or.kr·.re.kr)은 [공식]이 안 붙음 → 실제 검색에서 빠진 기관이 보이면 목록에 추가. 공식 8건 초과 시 언론 기사 누락은 그대로(URL 직접 입력으로 보완).
 4. 주제 변경 안내 문구 개선: "홈에서 주제 변경을 먼저 확정하거나 취소하세요"가 이유를 설명하지 못함.
 5. 2-3 Blogger 비공개 초안 전송(구글 계정 연결 1회). 현재 실행 파일은 Blogger·OAuth 호스트 차단. 위험도 높음 → 독립 검수.
+   - 1단계 실행 모드(12/10, 브랜치 claude/project-thread-ykvrra, release 20ccdfa 기준, push만·release 미반영): Start-AIBlog.ps1 -Blogger(오프라인·-GeminiFree·-Tavily와 함께 사용 가능).
+     network_guard가 Python이 실제 쓰는 Google 호스트 2개만 추가로 연다: oauth2.googleapis.com(토큰 교환·갱신), www.googleapis.com(Blogger API v3).
+     accounts.google.com(로그인 화면은 브라우저가 엶)·blogger.googleapis.com(미사용)은 계속 차단. 오프라인+Blogger면 두 호스트가 해석한 공개 IP의 443만 연결 허용.
+     수집 정책(fetch_policy)은 그대로 차단. GOOGLE_*/BLOGGER_* 환경변수는 계속 제거. 더블클릭 파일 AI블로그-Gemini무료-Blogger초안-실행.cmd 추가(기존 두 파일은 Blogger 닫힘 유지).
+     Mock 테스트 test_network_guard 10개 추가·1개 수정. 실제 Google 연결·Windows 실행은 미확인.
+     남은 순서: 독립 검토(Opus + claude.ai 프로젝트 대화) → Google Cloud 설정(사용자) → 시험용 블로그에서 실제 연결 시험(사용자 승인).
 6. 대표 이미지(직접 생성한 카드 이미지만, 기사·기관 사진 금지).
 7. 프로젝트 소개 글, 정보 글 추가, 운영 전환(main FF, 태그 v3.1.0), 취업 플랫폼 포트폴리오 등록 가이드(claude.ai 대화에서).
 

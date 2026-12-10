@@ -2,6 +2,8 @@
 # 사람이 AI Studio에서 무료 등급을 확인했음을 답하고, 키는 현재 Windows 사용자 전용(DPAPI)으로 저장해 재사용한다.
 # 저장 위치는 저장소·data 폴더 밖의 %LOCALAPPDATA%이며 평문으로는 저장하지 않는다.
 # 키는 화면·로그·파일명에 출력하지 않고, 실행 중에는 이 프로세스의 환경변수에만 두며 종료 시 제거한다.
+# -Blogger: Blogger 비공개 초안 화면용 Google 호스트 2개만 추가로 연다(Start-AIBlog.ps1 -Blogger 참고).
+param([switch]$Blogger)
 $ErrorActionPreference = 'Stop'
 $names = 'GEMINI_API_KEY', 'GEMINI_FREE_KEY_SHA256', 'GEMINI_FREE_CONFIRMED_AT', 'GEMINI_FREE_LIMITS', 'GEMINI_FREE_ENABLE'
 $minKeyLength = 20
@@ -205,9 +207,9 @@ try {
     Write-Host '잠시 후 브라우저가 열립니다. 종료할 때는 이 창에서 Ctrl+C를 누르세요.'
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'timeout /t 8 /nobreak >nul & start http://127.0.0.1:8501' -WindowStyle Hidden
     if ($useTavily) {
-        & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree -Tavily
+        & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree -Tavily -Blogger:$Blogger
     } else {
-        & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree
+        & (Join-Path $PSScriptRoot 'Start-AIBlog.ps1') -GeminiFree -Blogger:$Blogger
     }
 } finally {
     foreach ($name in ($names + $tavilyNames)) { Remove-Item -Path ('Env:' + $name) -ErrorAction SilentlyContinue }

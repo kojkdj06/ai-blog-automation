@@ -6,7 +6,11 @@ param(
     [switch]$GeminiFree,
     # Keep the TAVILY_* variables the prompt script set (key, free-plan check, ledger under %LOCALAPPDATA%) and
     # open api.tavily.com as the one extra API host. Only valid together with -GeminiFree.
-    [switch]$Tavily
+    [switch]$Tavily,
+    # Add exactly two Google hosts for the Blogger private-draft screen: oauth2.googleapis.com (token exchange/refresh)
+    # and www.googleapis.com (Blogger API v3). Works with offline or -GeminiFree. No GOOGLE_*/BLOGGER_* variables are
+    # passed in; the OAuth client JSON is chosen on screen from a file outside the repository.
+    [switch]$Blogger
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,15 +81,22 @@ try {
     # PowerShell 5.1 drops empty native arguments, so '-' means "offline: no external host".
     # public-https: only public IPs on port 443; rules live in network_guard.py.
     $networkMode = if ($Tavily) { 'public-https-tavily' } elseif ($GeminiFree) { 'public-https' } else { '-' }
+    # '+blogger' adds only the two Blogger hosts (network_guard.BLOGGER_HOSTS) to whichever mode is above.
+    if ($Blogger) { $networkMode = $networkMode + '+blogger' }
     Set-Location -LiteralPath $root
     $bootstrap = @'
 import importlib
 import sys
 
-# argv: app path, mode ("public-https" or "-" for offline). -I removed the project root from sys.path.
+# argv: app path, mode ("public-https", "public-https-tavily" or "-" for offline, optionally + "+blogger"),
+# project root. -I removed the project root from sys.path.
 sys.path.insert(0, sys.argv[3])
-importlib.import_module("network_guard").install(public_https=sys.argv[2].startswith("public-https"),
-                                                  tavily=(sys.argv[2] == "public-https-tavily"))
+mode, _, extra = sys.argv[2].partition("+")
+if extra not in ("", "blogger"):
+    raise SystemExit("Unknown network mode.")
+importlib.import_module("network_guard").install(public_https=mode.startswith("public-https"),
+                                                  tavily=(mode == "public-https-tavily"),
+                                                  blogger=(extra == "blogger"))
 
 from streamlit.web.cli import main
 sys.argv = ["streamlit", "run", sys.argv[1], "--server.address=127.0.0.1",
@@ -100,6 +111,9 @@ main()
         Write-Host ('Gemini variables present: ' + $(if ($present) { $present -join ', ' } else { 'none' }))
     } else {
         Write-Host ('AI Blog (offline): http://127.0.0.1:' + $port)
+    }
+    if ($Blogger) {
+        Write-Host 'Blogger private-draft mode: only oauth2.googleapis.com and www.googleapis.com are added (port 443).'
     }
     $bootstrap | & $python -I -B - $app $networkMode $root
     if ($LASTEXITCODE -ne 0) {

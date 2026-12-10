@@ -142,6 +142,81 @@ class TavilyMode(GuardCase):
         self.assertFalse(self.allowed('api.tavily.com'))
 
 
+GOOGLE_TOKEN_IP, GOOGLE_API_IP = '142.250.0.10', '142.250.0.20'
+
+
+class BloggerOfflineMode(GuardCase):
+    """오프라인 + Blogger: Python이 쓰는 Google 호스트 2개와 그 해석 IP의 443만 열린다."""
+
+    def setUp(self):
+        super().setUp()
+        for host, ip in (('oauth2.googleapis.com', GOOGLE_TOKEN_IP), ('www.googleapis.com', GOOGLE_API_IP)):
+            patcher = patch.dict(FAKE_DNS, {host: [ip]}); patcher.start(); self.addCleanup(patcher.stop)
+        network_guard.install(public_https=False, blogger=True)
+        self.sock = socket.socket.__new__(socket.socket)
+
+    def test_exactly_the_two_blogger_hosts_are_opened(self):
+        self.assertEqual(network_guard.BLOGGER_HOSTS, {'oauth2.googleapis.com', 'www.googleapis.com'})
+        for host in ('oauth2.googleapis.com', 'www.googleapis.com', b'oauth2.googleapis.com'):
+            self.assertTrue(self.allowed(host), host)
+        # 로그인 화면은 브라우저가 연다. 쓰지 않는 Blogger 호스트·다른 API·일반 웹은 계속 닫힌다.
+        for host in ('accounts.google.com', 'blogger.googleapis.com', 'api.openai.com', 'api.tavily.com',
+                     'generativelanguage.googleapis.com', 'public.example.com'):
+            self.assertFalse(self.allowed(host), host)
+
+    def test_connect_only_to_addresses_the_blogger_hosts_resolved(self):
+        self.assertFalse(self.connectable((GOOGLE_API_IP, 443)))  # not resolved yet
+        socket.getaddrinfo('www.googleapis.com', 443)
+        self.assertTrue(self.connectable((GOOGLE_API_IP, 443)))
+        self.assertFalse(self.connectable((GOOGLE_API_IP, 80)))
+        self.assertFalse(self.connectable((GOOGLE_TOKEN_IP, 443)))  # other host not resolved
+        self.assertFalse(self.connectable((PUBLIC, 443)))
+        self.assertFalse(self.connectable((PRIVATE, 443)))
+        self.assertTrue(self.connectable((LOOP, 8501)))  # OAuth callback listener stays local
+
+    def test_blogger_hosts_still_need_port_443_and_public_addresses(self):
+        self.assertFalse(self.allowed('www.googleapis.com', 80))
+        FAKE_DNS['oauth2.googleapis.com'] = [PRIVATE]
+        self.assertFalse(self.allowed('oauth2.googleapis.com'))
+        self.assertFalse(self.connectable((PRIVATE, 443)))
+        FAKE_DNS['www.googleapis.com'] = [GOOGLE_API_IP, LINK]
+        self.assertFalse(self.allowed('www.googleapis.com'))
+        self.assertFalse(self.connectable((GOOGLE_API_IP, 443)))  # rejected answer adds nothing
+
+    def test_udp_stays_closed(self):
+        socket.getaddrinfo('www.googleapis.com', 443)
+        with self.assertRaises(OSError):
+            self.sock.sendto(b'x', (GOOGLE_API_IP, 53))
+
+    def test_collection_policy_still_refuses_every_google_api_host(self):
+        for host in network_guard.BLOGGER_HOSTS | {'accounts.google.com', 'blogger.googleapis.com'}:
+            with self.assertRaises(FetchPolicyError):
+                validate_url(f'https://{host}/x')
+
+
+class BloggerWithOtherModes(GuardCase):
+    def test_public_https_plus_blogger_adds_only_the_two_hosts(self):
+        network_guard.install(public_https=True, blogger=True)
+        for host in network_guard.BLOGGER_HOSTS:
+            self.assertTrue(self.allowed(host), host)
+        self.assertTrue(self.allowed('public.example.com'))
+        for host in sorted(BLOCKED_API_HOSTS - network_guard.BLOGGER_HOSTS):
+            self.assertFalse(self.allowed(host), host)
+
+    def test_tavily_plus_blogger(self):
+        network_guard.install(public_https=True, tavily=True, blogger=True)
+        for host in network_guard.BLOGGER_HOSTS | {'api.tavily.com'}:
+            self.assertTrue(self.allowed(host), host)
+        for host in ('api.openai.com', 'accounts.google.com', 'blogger.googleapis.com'):
+            self.assertFalse(self.allowed(host), host)
+
+    def test_without_the_flag_blogger_hosts_stay_closed(self):
+        for public in (False, True):
+            network_guard.install(public_https=public)
+            for host in network_guard.BLOGGER_HOSTS:
+                self.assertFalse(self.allowed(host), (public, host))
+
+
 class OfflineMode(GuardCase):
     def setUp(self):
         super().setUp(); self.install(False)
@@ -162,10 +237,32 @@ class LauncherWiring(unittest.TestCase):
         script = (ROOT / 'scripts' / 'Start-AIBlog.ps1').read_text(encoding='utf-8')
         self.assertIn('network_guard', script)
         self.assertIn("$networkMode = if ($Tavily) { 'public-https-tavily' } elseif ($GeminiFree) { 'public-https' } else { '-' }", script)
-        self.assertIn('tavily=(sys.argv[2] == "public-https-tavily")', script)
+        self.assertIn('mode, _, extra = sys.argv[2].partition("+")', script)
+        self.assertIn('tavily=(mode == "public-https-tavily")', script)
+        self.assertIn('blogger=(extra == "blogger")', script)
         self.assertNotIn('ALLOWED_HOSTS', script)
         self.assertNotIn('generativelanguage', script)
         self.assertIn('& $python -I -B - $app $networkMode $root', script)
+
+    def test_blogger_switch_adds_mode_suffix_and_imports_no_google_variables(self):
+        script = (ROOT / 'scripts' / 'Start-AIBlog.ps1').read_text(encoding='utf-8')
+        self.assertIn('[switch]$Blogger', script)
+        self.assertIn("if ($Blogger) { $networkMode = $networkMode + '+blogger' }", script)
+        self.assertIn('raise SystemExit("Unknown network mode.")', script)
+        # GOOGLE_*/BLOGGER_* are always removed; the only exemptions are the Gemini and Tavily ones.
+        self.assertIn("'^(TAVILY_|OPENAI_|GOOGLE_|GEMINI_|BLOGGER_|PYTHON|AIBLOG_)'", script)
+        removal = script[script.index('$remove = @('):script.index('$set = @{')]
+        self.assertNotIn('$Blogger', removal)
+
+    def test_prompt_launcher_and_shortcut_pass_the_blogger_switch(self):
+        prompt = (ROOT / 'scripts' / 'Start-AIBlog-GeminiFree-Prompt.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('param([switch]$Blogger)', prompt)
+        self.assertIn("-GeminiFree -Tavily -Blogger:$Blogger", prompt)
+        self.assertIn("-GeminiFree -Blogger:$Blogger", prompt)
+        shortcut = (ROOT / 'AI블로그-Gemini무료-Blogger초안-실행.cmd').read_bytes().decode('ascii')
+        self.assertIn('Start-AIBlog-GeminiFree-Prompt.ps1" -Blogger', shortcut)
+        offline = (ROOT / 'AI블로그-오프라인-실행.cmd').read_text(encoding='ascii')
+        self.assertNotIn('Blogger', offline)  # existing shortcuts keep Blogger closed
 
 
 if __name__ == '__main__':
