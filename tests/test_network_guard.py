@@ -1,5 +1,7 @@
 """런처 네트워크 방어 검증. 가짜 DNS·가짜 connect만 사용하며 실제 외부 접속은 없습니다."""
 import socket
+import sys
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -263,6 +265,69 @@ class LauncherWiring(unittest.TestCase):
         self.assertIn('Start-AIBlog-GeminiFree-Prompt.ps1" -Blogger', shortcut)
         offline = (ROOT / 'AI블로그-오프라인-실행.cmd').read_text(encoding='ascii')
         self.assertNotIn('Blogger', offline)  # existing shortcuts keep Blogger closed
+        gemini = (ROOT / 'AI블로그-Gemini무료-실행.cmd').read_text(encoding='ascii')
+        self.assertIn('Start-AIBlog-GeminiFree-Prompt.ps1"', gemini)
+        self.assertNotIn('Blogger', gemini)  # the plain Gemini-free shortcut keeps Blogger closed
+
+
+class BootstrapModeParsing(unittest.TestCase):
+    """Start-AIBlog.ps1 안의 부트스트랩 Python을 실제로 실행해, 모드 문자열이 install()에 어떻게 전달되는지 확인한다.
+    network_guard·streamlit은 가짜 모듈로 바꿔 소켓·앱은 건드리지 않는다."""
+
+    @classmethod
+    def setUpClass(cls):
+        script = (ROOT / 'scripts' / 'Start-AIBlog.ps1').read_text(encoding='utf-8')
+        start = script.index("$bootstrap = @'") + len("$bootstrap = @'")
+        cls.code = script[start:script.index("\n'@", start)].strip('\r\n')
+
+    def run_bootstrap(self, mode):
+        calls, launched = [], []
+        guard = types.ModuleType('network_guard')
+        guard.install = lambda **kwargs: calls.append(kwargs)
+        cli = types.ModuleType('streamlit.web.cli')
+        cli.main = lambda: launched.append(list(sys.argv))
+        fakes = {'network_guard': guard, 'streamlit': types.ModuleType('streamlit'),
+                 'streamlit.web': types.ModuleType('streamlit.web'), 'streamlit.web.cli': cli}
+        saved_path = list(sys.path)
+        try:
+            with patch.dict(sys.modules, fakes), patch.object(sys, 'argv', ['-', 'app.py', mode, 'ROOT_DIR']):
+                exec(compile(self.code, 'bootstrap', 'exec'), {'__name__': '__main__'})
+        finally:
+            sys.path[:] = saved_path
+        return calls, launched
+
+    def test_each_mode_maps_to_install_arguments(self):
+        cases = {
+            '-': dict(public_https=False, tavily=False, blogger=False),
+            'public-https': dict(public_https=True, tavily=False, blogger=False),
+            'public-https-tavily': dict(public_https=True, tavily=True, blogger=False),
+            '-+blogger': dict(public_https=False, tavily=False, blogger=True),
+            'public-https+blogger': dict(public_https=True, tavily=False, blogger=True),
+            'public-https-tavily+blogger': dict(public_https=True, tavily=True, blogger=True),
+        }
+        for mode, expected in cases.items():
+            calls, launched = self.run_bootstrap(mode)
+            self.assertEqual(calls, [expected], mode)
+            self.assertEqual(len(launched), 1, mode)
+            self.assertIn('--server.address=127.0.0.1', launched[0])
+
+    def test_unknown_suffix_stops_before_guard_or_app(self):
+        for mode in ('-+google', 'public-https+blogger+tavily', 'public-https+Blogger'):
+            with self.assertRaises(SystemExit, msg=mode):
+                self.run_bootstrap(mode)
+
+    def test_unknown_suffix_installs_nothing(self):
+        calls = []
+        guard = types.ModuleType('network_guard')
+        guard.install = lambda **kwargs: calls.append(kwargs)
+        with patch.dict(sys.modules, {'network_guard': guard}), patch.object(sys, 'argv', ['-', 'a', '-+x', 'R']):
+            saved_path = list(sys.path)
+            try:
+                with self.assertRaises(SystemExit):
+                    exec(compile(self.code, 'bootstrap', 'exec'), {'__name__': '__main__'})
+            finally:
+                sys.path[:] = saved_path
+        self.assertEqual(calls, [])
 
 
 if __name__ == '__main__':
