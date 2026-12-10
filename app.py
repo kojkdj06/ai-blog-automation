@@ -2287,6 +2287,9 @@ state.setdefault('topic_epoch', str(uuid.uuid4()))
 semantic, final, quality = refresh_workspace()
 visible = navigation()
 st.title("AI 블로그 자동화")
+for help_page, _, _ in guide_ui.STEPS:
+    if visible(help_page):
+        guide_ui.step_help(st, help_page)
 if visible('guide'):
     guide_ui.render(st, lambda page: action_button(
         st.button, PAGES[page] + ' 화면으로', key='guide_open_' + page, on_click=go_to, args=(state, page)))

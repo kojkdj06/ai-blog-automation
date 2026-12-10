@@ -98,6 +98,30 @@ class GuideMenuTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, code)
 
+    def help_boxes(self):
+        return [box for box in self.app.expander if box.label.startswith(guide_ui.HELP_LABEL)]
+
+    def test_each_step_screen_has_one_folded_help_box_matching_the_guide(self):
+        for page, title, lines in guide_ui.STEPS:
+            with self.subTest(page=page):
+                self.menu().set_value(page).run()
+                self.assertFalse(self.app.exception)
+                boxes = self.help_boxes()
+                self.assertEqual([box.label for box in boxes], [f'{guide_ui.HELP_LABEL} ({title})'])
+                self.assertFalse(boxes[0].proto.expanded)
+                text = ' '.join(item.value for item in boxes[0].markdown)
+                for line in lines:
+                    self.assertIn(line, text)
+                self.assertIn('0. 사용설명서', ' '.join(item.value for item in boxes[0].caption))
+
+    def test_guide_and_advanced_screens_have_no_step_help_box(self):
+        self.menu().set_value('guide').run()
+        self.assertEqual(self.help_boxes(), [])
+        self.app.sidebar.toggle(key=ADVANCED).set_value(True).run()
+        self.menu().set_value('quality').run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.help_boxes(), [])
+
 
 if __name__ == '__main__':
     unittest.main()
