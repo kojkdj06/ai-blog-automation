@@ -60,6 +60,12 @@
    - 내부 화면 키(home 등)·저장 형식 불변. 테스트 지원(app_test_support)은 기존 경로 테스트에서 고급 메뉴를 켠 상태로 시작(advanced=True 기본), 화면 이름 바뀐 1곳(test_workspace_navigation '2. 자료 모으기 화면 열기') 수정.
    - tests/test_guide_menu.py 6개(기본 메뉴·설명서 무부작용·다음 단계 이동·고급 스위치·숨은 화면 이동·설명서 버튼 이름 실제 존재). 클라우드(Linux) Mock 전체 회귀 1045개 OK. 집 PC Windows: 브랜치 단독 1108개 OK, release 반영본(3a5e6a6) 1108개 OK(skipped 5, 실패 0). 실제 화면은 사용자가 브랜치로 확인(12/09).
 
+12. 단계별 접는 사용법 칸 (12/10, 브랜치 claude/project-thread-titze6 ebd319f, release 20ccdfa 기준): 사용자 의견 "다른 탭에서 사용법을 잊으면 첫 탭으로 가야 해 불편".
+   - release 반영(12/10, 사용자 승인 "추천대로 해줘"): 4번 주제 변경 안내(02be8bc)를 --ff-only로 얹은 뒤 ebd319f를 병합 커밋으로 반영. 코드 충돌 없음, ROADMAP만 문서 충돌 → release 쪽 내용을 유지하고 이 항목을 추가해 해결. main 미반영.
+   - 1~4단계 화면 맨 위(제목 바로 아래)에 기본으로 접힌 "이 단계 사용법 (N단계 …)" 칸. 내용은 사용설명서와 같은 문구(guide_ui.STEPS)를 그대로 써서 어긋나지 않음. 칸 끝에 '전체 사용설명서는 왼쪽 메뉴 "0. 사용설명서"' 안내.
+   - 사용설명서 화면에 이 칸 안내 한 줄 추가. 고급 메뉴 화면은 범위 밖(향후 확장). 화면 이동 보호·검수 처리 불변.
+   - tests/test_guide_menu.py 2개 추가. 클라우드 Mock 전체 회귀 1047개 OK. 집 PC Windows 브랜치 단독 1047개 OK(skipped 5).
+
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
    - Opus 독립 검토(12/06, df34696): release 반영 보류 권고. 회귀 1020 OK(skipped 5).
@@ -84,7 +90,7 @@
    (.or.kr·.re.kr은 공공기관 목록 PUBLIC_INSTITUTION_HOSTS·PUBLISHERS에 있을 때만). consultant.re.kr·webzine.kacta.or.kr은 비공식. 검색 요청(include_domains 등)·수집 정책 불변, 크레딧 영향 없음.
    클라우드 Mock 회귀 1039개 중 1038 OK + 1 ERROR(test_simplify_2 BatchUITests, 단독 3회 OK·수정 전 코드도 단독 OK → 부하 시 시간 초과로 추정). 집 PC Windows Mock 회귀 1102개 중 1097 OK·skipped 5·실패 0, data 해시 전후 동일(12/09).
    목록 밖 공공기관(.or.kr·.re.kr)은 [공식]이 안 붙음 → 실제 검색에서 빠진 기관이 보이면 목록에 추가. 공식 8건 초과 시 언론 기사 누락은 그대로(URL 직접 입력으로 보완).
-4. 주제 변경 안내 문구 개선: "홈에서 주제 변경을 먼저 확정하거나 취소하세요"가 이유를 설명하지 못함.
+4. 주제 변경 안내 문구 개선: 구현(12/09, 브랜치 claude/project-thread-v7zljn, 12/10 release 반영 02be8bc). 경고가 이유(자료·원고가 주제끼리 섞이지 않게)와 홈 버튼 3개 이름을 함께 안내. 버튼 이름은 work_topic.TOPIC_CHOICES 하나로 공유. 클라우드 Mock 회귀 1039개 OK. 집 PC Windows 브랜치 단독 1045개 OK(skipped 5).
 5. 2-3 Blogger 비공개 초안 전송(구글 계정 연결 1회). 현재 실행 파일은 Blogger·OAuth 호스트 차단. 위험도 높음 → 독립 검수.
    - 1단계 실행 모드(12/10, 브랜치 claude/project-thread-ykvrra, release 20ccdfa 기준, push만·release 미반영): Start-AIBlog.ps1 -Blogger(오프라인·-GeminiFree·-Tavily와 함께 사용 가능).
      network_guard가 Python이 실제 쓰는 Google 호스트 2개만 추가로 연다: oauth2.googleapis.com(토큰 교환·갱신), www.googleapis.com(Blogger API v3).

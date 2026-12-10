@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 from app_test_support import app_source
 from manual_sources import make_source
+from work_topic import TOPIC_BLOCKED, TOPIC_CHOICES
 from recovery import RecoveryStore
 from research import SCENARIOS, search_for_app
 from search_budget import CreditLedger
@@ -81,6 +82,10 @@ class TopicTransitionTests(unittest.TestCase):
             self.assertFalse(any(w.label == label for w in app.button))
             self.assertTrue(any('주제 변경을 먼저' in w.value for w in app.warning))
         self.go(app, 'home')
+        for label in TOPIC_CHOICES:  # the warning names exactly the buttons shown on home
+            self.assertIn(label, TOPIC_BLOCKED)
+            self.assertTrue(any(w.label == label for w in app.button), label)
+        self.assertIn('섞이지 않게', TOPIC_BLOCKED)  # the reason, not only the instruction
         self.click(app, '변경 취소')
         self.assertNotIn('topic_pending', app.session_state)
         self.assertEqual(app.session_state['active_work_id'], original)
