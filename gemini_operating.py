@@ -19,6 +19,7 @@ from gemini_wire import (ENDPOINT, MAX_RESPONSE_BYTES, MISSING, MODEL, GeminiRes
                          bind_review_wire, encoded, post_gemini, request_hash, response_text, semantic_envelope)
 from openai_writer import DRAFT_RULES, MAX_DRAFT_BYTES
 from semantic_review import SemanticReviewError, SemanticSourceError, build_request, parse_response
+from site_notice import row_body_short
 from writer import MAX_EXCERPT_CHARS, build_generation_input
 
 GENERATION_MODE = 'Gemini 무료 API'
@@ -140,6 +141,8 @@ def default_generation_sources(rows, *, root, limit=MAX_DEFAULT_SOURCES):
             continue
         if _public_blocked(' '.join(str(value) for value in (row['title'], row.get('publisher') or '',
                                                             row.get('clean_text') or row['text']))):
+            continue
+        if row_body_short(row):  # only menus/site notices were collected: left for the user to choose by hand
             continue
         chosen.append(row['source_id'])
     return chosen

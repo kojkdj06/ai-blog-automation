@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from html_extraction import HTMLExtractionError, extract_html
 from manual_sources import make_source
+from site_notice import body_short, is_site_notice
 from source_provenance import ProvenanceError, save_provenance
 from web_import import WebImportError, collect_preview
 
@@ -187,7 +188,8 @@ def clean_text(title, text):
     always made of original lines): (1) start at the title line (title without its site suffix); without
     a title line, drop leading noise or very short paragraphs; (2) drop standalone noise words among the first
     paragraphs; (3) cut at the first footer marker (copyright, related articles, comment policy) once some body
-    has been kept. A result that would leave almost nothing is refused.
+    has been kept; (4) drop short site-notice paragraphs anywhere (site_notice.is_site_notice). A result that
+    would leave almost nothing is refused.
     """
     paragraphs = text.split('\n\n')
     start = 0
@@ -208,6 +210,8 @@ def clean_text(title, text):
             kept = kept[:index]
             break
         size += len(paragraph)
+    # (4) Site notices anywhere in the body (e.g. a hidden "참고용으로만 이용" popup). Never the title line.
+    kept = [p for index, p in enumerate(kept) if (found is not None and index == 0) or not is_site_notice(p)]
     result = '\n\n'.join(kept).strip()
     if not result or result == text.strip() or len(result) < min(200, 0.3 * len(text)):
         return ''
@@ -222,6 +226,23 @@ def table(items):
     """Rows for the result table: status, title, publisher, date, characters, reason."""
     return [{'결과': item['status'], '제목': item['title'] or item['url'], '출처': item['publisher'],
              '발행일': _display_date(item), '글자 수': f"{item['chars']:,}" if item['chars'] else '', '사유': item['reason']} for item in items]
+
+
+SHORT_STATUS = '등록(본문 부족)'
+SHORT_REASON = ('사이트 메뉴·안내 문구만 수집되고 본문이 거의 없습니다. 원고 생성 자동 선택에서 빠집니다'
+                '(직접 선택은 가능). 본문이 보이는 다른 주소를 찾아 보세요.')
+
+
+def _collect_note(text, trimmed):
+    """Reason column for a registered row: body shortage first, then how many site notices were left out."""
+    notes = []
+    if body_short(trimmed or text):
+        notes.append(SHORT_REASON)
+    kept = set(trimmed.split('\n\n')) if trimmed else None
+    dropped = sum(1 for p in text.split('\n\n') if is_site_notice(p) and p not in kept) if kept else 0
+    if dropped:
+        notes.append(f'사이트 안내 문구 {dropped}개 문단은 원고 생성에 쓰지 않습니다(원문 보관은 그대로).')
+    return ' '.join(notes)
 
 
 def collect_batch(urls, root, *, existing=(), collect=None):
@@ -261,7 +282,8 @@ def collect_batch(urls, root, *, existing=(), collect=None):
         else:
             seen.add(row['url'])
             rows.append(row)
-            item.update(status='등록(미검증)', title=title, publisher=publisher, published_at=published_at,
-                        basis=basis, chars=len(preview.text))
+            status = SHORT_STATUS if body_short(trimmed or preview.text) else '등록(미검증)'
+            item.update(status=status, title=title, publisher=publisher, published_at=published_at, basis=basis,
+                        chars=len(preview.text), reason=_collect_note(preview.text, trimmed))
     return items, rows
 

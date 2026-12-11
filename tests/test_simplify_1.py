@@ -17,7 +17,7 @@ from app_test_support import app_source, prepared_app
 import gemini_operating as gemini
 import gemini_usage as usage
 import publication
-from test_gemini_operating import KEY, response
+from test_gemini_operating import KEY, PUBLIC_TEXT, response
 from test_semantic_review import DRAFT
 
 from manual_sources import make_source as _make_source
@@ -42,7 +42,7 @@ def make_source(*args, **kwargs):
 DAY = date(2026, 12, 5)
 
 
-def row(title, publisher='가상 기관', url='https://www.example.org/a', text=DRAFT):
+def row(title, publisher='가상 기관', url='https://www.example.org/a', text=PUBLIC_TEXT):
     return make_source(title, publisher, url=url, text=text)
 
 
