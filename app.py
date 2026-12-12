@@ -70,6 +70,9 @@ AI_GENERATION_SESSION_KEYS = (
     'ai_generation_auto_offered', 'ai_generation_auto_prepared',
 )
 AI_GENERATION_MODE = 'OpenAI (실제 API)' if legacy_openai_enabled() else gemini.GENERATION_MODE
+NO_SOURCES_REGISTERED = ('등록된 자료가 없습니다. "2. 자료 모으기"에서 "자료 찾기" → "선택 자료 수집"(또는 URL을 넣고 '
+                         '"웹 원문 일괄 수집·등록")을 먼저 하세요. 검색 결과만으로는 원고를 만들 수 없습니다.')
+NO_SOURCE_SELECTED = '실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.'
 GENERATION_CHANGED = '전송할 내용이 바뀌었습니다. 현재 요청을 다시 준비하고 외부 전송에 동의하세요.'
 
 
@@ -348,6 +351,10 @@ def selected_generation_sources():
             if source_id in registered]
 
 
+def missing_sources_message():
+    return NO_SOURCE_SELECTED if st.session_state.get('manual_sources') else NO_SOURCES_REGISTERED
+
+
 def current_generation_request():
     state = st.session_state
     if transition_pending(state):
@@ -357,7 +364,7 @@ def current_generation_request():
     draft_revision = (state.get('draft_title', ''), state.get('draft', ''))
     sources = selected_generation_sources()
     if not sources:
-        raise OpenAIWriterError('실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.')
+        raise OpenAIWriterError(missing_sources_message())
     selection_revision = manual_revision(sources)
     legacy = legacy_openai_enabled()
     body = (prepare_draft_request(topic, references, sources) if legacy else
@@ -423,7 +430,7 @@ def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=No
             or state.get('ai_generation_attempt', {}).get('phase') == 'running'):
         return
     if prepared is None or prepared != state.get('ai_generation_prepared'):
-        state['ai_generation_error'] = ('실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.'
+        state['ai_generation_error'] = (missing_sources_message()
                                         if not selected_generation_sources() else GENERATION_CHANGED)
         return
     try:
@@ -558,19 +565,23 @@ def render_generation_request():
             bind(st.checkbox, label,
                         key=consent_key, on_change=record_generation_consent, args=(prepared, consent_key))
     attempt_key = prepared[0] if prepared else 'unprepared'
+    repeated = prepared is not None and not legacy and gemini.already_sent(body)
+    if repeated:
+        st.warning(gemini.SAME_REQUEST)
     if one_click_generation():
-        if prepared is not None:
+        if prepared is not None and not repeated:
             summary = gemini.generation_summary(body)
             st.caption(f"전송 내용 요약: 등록 자료 {summary.get('sources', '?')}건 · 전달 본문 {summary.get('chars', '?')}자 · "
                        + gemini.quota_status())
             st.caption('버튼을 누르면 위 전송 내용을 확인하고 "' + gemini.PUBLIC_CONSENT + '"에 동의한 것으로 처리하며, '
                        'Gemini 호출을 정확히 1회 합니다. 자동 재시도는 없습니다.')
         action_button(st.button, '동의하고 원고 생성', key='ai_generation_execute_' + attempt_key,
-                      on_click=approve_and_generate, args=(prepared,), disabled=prepared is None)
+                      on_click=approve_and_generate, args=(prepared,), disabled=prepared is None or repeated)
     else:
         action_button(st.button, '실제 AI 원고 생성', key='ai_generation_execute_' + attempt_key,
                   on_click=execute_generation_request, args=(prepared,),
-                  disabled=prepared is None or state.get('ai_generation_consent_revision') != prepared)
+                  disabled=(prepared is None or repeated
+                            or state.get('ai_generation_consent_revision') != prepared))
     if state.get('ai_generation_error'):
         st.error(state['ai_generation_error'])
 
@@ -702,10 +713,25 @@ def tavily_import_url(result):
     return None
 
 
+CHOSEN_URL_NOTICE = ('아래 "웹 HTML 원문 가져오기"의 URL 칸에 넣었습니다. 아직 수집·등록 전입니다. '
+                     '"실제 웹 원문 수집 활성화"를 켜고 "웹 원문 일괄 수집·등록"을 누르세요.')
+CHOSEN_URL_FULL = ('URL 칸이 이미 {limit}개로 가득 차 넣지 못했습니다. 칸의 주소를 줄이거나 먼저 수집하세요.')
+
+
 @guard_restore_callback
 def choose_web_import_url(url):
+    """Put the chosen search result into the visible batch URL box (and the folded single-URL box)."""
+    state = st.session_state
     reset_web_preview()
-    st.session_state['web_url'] = url
+    state['web_url'] = url
+    lines = [line.strip() for line in state.get('web_batch_urls', '').splitlines() if line.strip()]
+    if url in lines:
+        state['web_chosen_notice'] = (url, CHOSEN_URL_NOTICE)
+    elif len(lines) >= web_batch.MAX_URLS:
+        state['web_chosen_notice'] = (url, CHOSEN_URL_FULL.format(limit=web_batch.MAX_URLS))
+    else:
+        state['web_batch_urls'] = chr(10).join(lines + [url])
+        state['web_chosen_notice'] = (url, CHOSEN_URL_NOTICE)
 
 
 def web_fingerprint():
@@ -778,7 +804,7 @@ def run_web_batch():
     state = st.session_state
     if transition_pending(state):
         return
-    for key in ('web_batch_results', 'web_error', 'web_notice'):
+    for key in ('web_batch_results', 'web_error', 'web_notice', 'web_chosen_notice'):
         state.pop(key, None)
     if not state.get('web_enabled'):
         state['web_error'] = '실제 웹 원문 수집을 먼저 활성화하세요.'
@@ -1593,7 +1619,7 @@ def collect_found_sources():
     state = st.session_state
     if transition_pending(state):
         return
-    for key in ('web_batch_results', 'web_error', 'web_notice', 'find_notice'):
+    for key in ('web_batch_results', 'web_error', 'web_notice', 'find_notice', 'web_chosen_notice'):
         state.pop(key, None)
     urls = picked_find_urls(state)
     if not urls:
@@ -1712,6 +1738,9 @@ def render_sources():
             if import_url:
                 action_button(st.button, '원문 수집 URL로 선택', key='web_choose_' + book['search_run_id'] + '_' + key,
                           on_click=choose_web_import_url, args=(import_url,))
+                chosen = st.session_state.get('web_chosen_notice')
+                if chosen and chosen[0] == import_url:
+                    st.success(chosen[1])
             # Reserve the status position before the action while showing its latest outcome.
             status = st.empty()
             availability = st.empty()
@@ -1858,6 +1887,8 @@ def render_draft(semantic=None):
             if name_counts[label] > 1:
                 names[sid] = f'{label} · 등록 자료 {index}'
 
+        if not registered:
+            st.warning(NO_SOURCES_REGISTERED)
         bind(st.multiselect, 'AI 원고 생성에 사용할 등록 자료', list(registered_by_id),
                        format_func=names.get, key='ai_generation_source_ids')
         st.caption('등록 자료에서 최대 8건을 선택하세요. 검색 요약과 Mock 검색 결과는 선택할 수 없습니다.')
@@ -1867,7 +1898,10 @@ def render_draft(semantic=None):
             st.warning('Gemini에 주제·자료 제목·구절과 문맥을 전송합니다. HTTPS 공개 원문만 선택하세요. 참고 메모가 있으면 전송이 차단됩니다.')
         st.caption('생성 결과는 미검증 초안입니다. 민감한 정보는 전송 전에 제외하세요. 자동 재시도하지 않습니다.')
         with st.expander('생성 한도·설정 상세', expanded=False):
-            st.text('응답 256KiB · 원고 64KiB · 출력 2,000토큰 · 타임아웃 30초')
+            if legacy_openai_enabled():
+                st.text('응답 256KiB · 원고 64KiB · 출력 2,000토큰 · 타임아웃 30초')
+            else:
+                st.text(chr(10).join(gemini.limit_details()))
             st.caption('무료 모드는 모델과 전송 주소가 고정됩니다.' if not legacy_openai_enabled()
                        else '모델과 키는 서버 환경변수로 설정합니다.')
         render_generation_request()

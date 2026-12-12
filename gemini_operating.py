@@ -12,10 +12,12 @@ import socket
 import ssl
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from claim_review import check_web_provenance
-from gemini_usage import GeminiError, configuration, ledger_path, reserve, settle, snapshot
-from gemini_wire import (ENDPOINT, MAX_RESPONSE_BYTES, MISSING, MODEL, GeminiResponseIssue, build_body, decode,
+from gemini_usage import (APP_LIMITS, GeminiError, configuration, ledger_path, next_reset, recorded, reserve, settle,
+                          snapshot)
+from gemini_wire import (ENDPOINT, MAX_RESPONSE_BYTES, TIMEOUT_SECONDS, MISSING, MODEL, GeminiResponseIssue, build_body, decode,
                          bind_review_wire, encoded, post_gemini, request_hash, response_text, semantic_envelope)
 from openai_writer import DRAFT_RULES, MAX_DRAFT_BYTES
 from semantic_review import SemanticReviewError, SemanticSourceError, build_request, parse_response
@@ -298,6 +300,45 @@ def quota_status():
     daily, monthly, pending = snapshot(ledger_path())
     return (f'앱 사용량(미확정 포함) 오늘 {daily}/{confirmed.limits["rpd"]}건 · '
             f'이번 달 {monthly}/{confirmed.limits["requests_month"]}건 · 미확정 {pending}건')
+
+
+SEOUL = ZoneInfo('Asia/Seoul')
+SAME_REQUEST = '같은 내용은 다시 보내지 않습니다. 주제나 자료를 바꾸세요. (이 요청은 이미 한 번 보낸 기록이 있습니다.)'
+
+
+def already_sent(body):
+    """Read-only ledger lookup so the screen can say the same request will be refused. Any doubt -> False
+    (the send path still refuses duplicates on its own)."""
+    try:
+        configuration()
+        return recorded(ledger_path(), request_hash(body))
+    except GeminiError:
+        return False
+
+
+def limit_details(now=None):
+    """Lines for the '생성 한도·설정 상세' box from the real settings. Reads the local ledger only."""
+    try:
+        limits = configuration(now).limits
+    except GeminiError:
+        limits = APP_LIMITS
+    output = LIMITS['generation']
+    per_day = min(limits['rpd'], limits['output_tpd'] // output)
+    reset = next_reset(now).astimezone(SEOUL)
+    hour = reset.hour - 12 if reset.hour > 12 else reset.hour
+    lines = [
+        f'응답 {MAX_RESPONSE_BYTES // 1024}KiB · 원고 {MAX_DRAFT_BYTES // 1024}KiB · '
+        f'원고 1건 출력 최대 {output:,}토큰 · 타임아웃 {TIMEOUT_SECONDS}초',
+        f'앱 상한: 하루 {limits["rpd"]}건 · 한 달 {limits["requests_month"]:,}건 · 분당 {limits["rpm"]}건 · '
+        f'하루 출력 {limits["output_tpd"]:,}토큰 (원고 1건이 {output:,}토큰을 미리 잡으므로 원고만 만들면 하루 약 {per_day}건)',
+        f'다음 초기화: {reset.month}월 {reset.day}일 {"오후" if reset.hour >= 12 else "오전"} {hour}시(한국시간). '
+        '날짜는 미국 태평양 시간 기준이라 겨울엔 오후 5시, 여름엔 오후 4시에 바뀝니다. 실패한 요청도 1건으로 셉니다.',
+    ]
+    try:
+        lines.append(quota_status())
+    except GeminiError:
+        lines.append('오늘 사용 건수: 오늘 한도 확인 전이라 표시할 수 없습니다. 초기화 뒤에는 앱을 다시 실행하세요.')
+    return lines
 
 
 def approve(body, request_id, *, public_confirmed):

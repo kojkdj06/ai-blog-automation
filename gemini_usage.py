@@ -166,6 +166,20 @@ def snapshot(path, now=None):
     return daily[0], monthly, pending
 
 
+def next_reset(now=None):
+    """When the app's daily count starts over: the next midnight in US Pacific time (read-only, no I/O)."""
+    now = now or datetime.now(timezone.utc)
+    local = now.astimezone(PACIFIC)
+    tomorrow = datetime.combine(local.date() + timedelta(days=1), datetime.min.time(), PACIFIC)
+    return tomorrow.astimezone(timezone.utc)
+
+
+def recorded(path, digest):
+    """True when the ledger already holds this exact request (it would be refused, never re-sent)."""
+    with _transaction(path) as db:
+        return db.execute('SELECT 1 FROM attempts WHERE hash=?', (digest,)).fetchone() is not None
+
+
 def reserve(path, confirmation, *, purpose, request_id, digest, input_reserve, output_reserve):
     with _transaction(path) as db:
         now = datetime.now(timezone.utc)
