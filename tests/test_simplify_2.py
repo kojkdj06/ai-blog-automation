@@ -20,7 +20,7 @@ import gemini_operating as gemini
 import gemini_usage as usage
 from manual_sources import revision, validate_sources
 from source_provenance import lookup_provenance
-from test_gemini_operating import KEY, response
+from test_gemini_operating import KEY, PUBLIC_TEXT, response
 from test_semantic_review import DRAFT
 import web_batch
 from web_import import WebImportError, WebPreview
@@ -407,7 +407,7 @@ class BatchUITests(SimplifyAppBase):
 class OneClickAndAutoCheckTests(SimplifyAppBase):
     def setUp(self):
         super().setUp()
-        self.source = make_source('가상 공개 안내', '가상 기관', url='https://www.example.org/notice', text=DRAFT)
+        self.source = make_source('가상 공개 안내', '가상 기관', url='https://www.example.org/notice', text=PUBLIC_TEXT)
         self.draft = ('가상 정책을 안내합니다. [자료 ID: ' + self.source['source_id'] + ']\n\n'
                       '지원 금액은 99만원입니다.')
         self.value = dict(draft=self.draft, source_ids=[self.source['source_id']])

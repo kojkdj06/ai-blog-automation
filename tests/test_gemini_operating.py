@@ -30,6 +30,11 @@ import semantic_session as session
 from tavily_provider import TavilyError, live_search
 from test_semantic_review import DRAFT, response_data
 
+# A public source must have some body text to be selected automatically (site_notice.MIN_BODY_CHARS).
+# The extra paragraph has no numbers, dates or names, so the checks on DRAFT's sentence are unchanged.
+PUBLIC_TEXT = DRAFT + '\n\n' + ('가상 기관은 이 제도의 취지와 신청 절차를 누리집에서 쉽게 풀어 설명하고 있으며 '
+                                  '자세한 조건은 공식 안내문에서 함께 확인하도록 권하고 있습니다. ') * 4
+
 KEY = 'fake_gemini_key_only_for_offline_tests'
 
 
@@ -53,7 +58,7 @@ class FreeGeminiTests(unittest.TestCase):
         self.enterContext(patch('gemini_operating.ledger_path', return_value=self.path))
         self.provenance = self.enterContext(patch('gemini_operating.check_web_provenance',
                                                    return_value={'status': 'unchanged'}))
-        self.source = make_source('가상 공개 안내', '가상 기관', url='https://www.example.org/notice', text=DRAFT)
+        self.source = make_source('가상 공개 안내', '가상 기관', url='https://www.example.org/notice', text=PUBLIC_TEXT)
         self.draft = '가상 정책을 안내합니다. [자료 ID: ' + self.source['source_id'] + ']'
         self.value = dict(draft=self.draft, source_ids=[self.source['source_id']])
 
