@@ -1,0 +1,16 @@
+# Screen appearance only. Server address/port and network settings stay in scripts/Start-AIBlog.ps1.
+# No external font or file is loaded: the system font is used.
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5FB"
+textColor = "#1F2937"
+borderColor = "#D6DEEA"
+baseRadius = "0.6rem"
+showWidgetBorder = true
+headingFontWeights = 700
+
+[client]
+# Hide the developer "Deploy" button; the app is only run locally.
+toolbarMode = "minimal"

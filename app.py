@@ -2,6 +2,7 @@ from candidate_analysis import missing_schedule_dates
 from workspace_ui import (PAGE, PAGES, VISIT, action_button, bind, go_to, guarded,
                           navigation, new_visit, next_step_button, widget_key)
 import guide_ui
+import step_bar
 from review_comparison import render_pair, render_source, sentence_priority
 from content_quality import (render as render_content_quality, reset as reset_content_quality,
                              refresh_view as refresh_quality, summary as summarize_quality)
@@ -2265,7 +2266,7 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
     quality_status = quality[2] if quality else '확인 불가'
     editing = state.get('editing_work')
     saved = bool(editing and state.get('workspace_saved_stamp') == work_stamp())
-    with overview:
+    with overview.container(border=True):
         st.subheader('현재 작업 현황')
         st.text('작업명: ' + (state.get('draft_title') or state.get('topic') or '새 작업'))
         st.caption('저장 상태 · ' + ('수동 저장 확인' if saved else '수동 저장할 변경 있음' if editing else '수동 저장 전'))
@@ -2314,6 +2315,9 @@ def render_settings():
     st.caption('Google OAuth 연결과 전송은 Blogger 화면에서 관리합니다.')
 
 
+# Appearance only (wide screen, tab title). Colors live in .streamlit/config.toml.
+st.set_page_config(page_title='AI 블로그 자동화', page_icon='📝', layout='wide')
+
 # Must precede widgets, version syncing, manual-save controls and readiness checks.
 if restore_incomplete(st.session_state):
     reset_content_quality(st.session_state)
@@ -2333,6 +2337,8 @@ state.setdefault('topic_epoch', str(uuid.uuid4()))
 semantic, final, quality = refresh_workspace()
 visible = navigation()
 st.title("AI 블로그 자동화")
+# Filled at the end of the run so the bar shows what this run just saved or registered.
+progress_bar = st.container()
 for help_page, _, _ in guide_ui.STEPS:
     if visible(help_page):
         guide_ui.step_help(st, help_page)
@@ -2399,6 +2405,8 @@ if not st.session_state.get('recovery_setup_failed', False):
         autosave_new_work()
     except Exception:
         st.session_state['recovery_setup_failed'] = True
+with progress_bar:
+    step_bar.render(st, state, state.get(PAGE), final[4] if final else None)
 if visible('home'):
     if st.session_state.get('recovery_setup_failed', False):
         st.warning('자동 저장 초기화 오류로 자동 저장을 중지했습니다. 수동 저장은 계속 사용할 수 있습니다.')
