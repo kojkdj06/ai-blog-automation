@@ -3,6 +3,7 @@ from workspace_ui import (PAGE, PAGES, VISIT, action_button, bind, go_to, guarde
                           navigation, new_visit, next_step_button, widget_key)
 import guide_ui
 import step_bar
+import ui_style
 from review_comparison import render_pair, render_source, sentence_priority
 from content_quality import (render as render_content_quality, reset as reset_content_quality,
                              refresh_view as refresh_quality, summary as summarize_quality)
@@ -2266,7 +2267,7 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
     quality_status = quality[2] if quality else '확인 불가'
     editing = state.get('editing_work')
     saved = bool(editing and state.get('workspace_saved_stamp') == work_stamp())
-    with overview.container(border=True):
+    with overview.container(key='card_overview'):
         st.subheader('현재 작업 현황')
         st.text('작업명: ' + (state.get('draft_title') or state.get('topic') or '새 작업'))
         st.caption('저장 상태 · ' + ('수동 저장 확인' if saved else '수동 저장할 변경 있음' if editing else '수동 저장 전'))
@@ -2335,8 +2336,9 @@ if gemini_free_enabled():
 state.setdefault('topic_committed', state.get('topic', ''))
 state.setdefault('topic_epoch', str(uuid.uuid4()))
 semantic, final, quality = refresh_workspace()
+ui_style.apply(st)
 visible = navigation()
-st.title("AI 블로그 자동화")
+ui_style.banner(st)
 # Filled at the end of the run so the bar shows what this run just saved or registered.
 progress_bar = st.container()
 for help_page, _, _ in guide_ui.STEPS:
@@ -2350,7 +2352,7 @@ overview = st.container() if visible('home') else None
 if visible('home'):
     render_recovery_candidates()
     home_stamp = work_stamp()
-    with st.container():
+    with ui_style.card(st, 'home'):
         render_home_controls()
     from conditional_run import render as render_conditional_run
     from semantic_session import action as semantic_action
@@ -2363,13 +2365,14 @@ if visible('home'):
 if visible('sources'):
     source_stamp = work_stamp()
     st.warning("Mock 자료 안내: 연습용 자료 — 실제 원문 아님. Mock 규칙 검증과 사용자 승인만으로는 게시할 수 없습니다.")
-    render_sources()
+    with ui_style.card(st, 'sources'):
+        render_sources()
     if source_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
     next_step_button(state, 'sources')
 if visible('draft'):
     draft_stamp = work_stamp()
-    with st.container():
+    with ui_style.card(st, 'draft'):
         render_draft(semantic)
     if draft_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()
@@ -2383,7 +2386,8 @@ if visible('quality') and not review_block:
     render_content_quality(state, data_dir.parent, prepared_view=quality)
 if visible('final_simple') and not review_block:
     from simple_review import render as render_simple_review
-    render_simple_review(state, final, semantic[0], semantic[2], root=data_dir.parent)
+    with ui_style.card(st, 'final_simple'):
+        render_simple_review(state, final, semantic[0], semantic[2], root=data_dir.parent)
 if visible('final') and not review_block:
     render_final_review(state, semantic[0], semantic[2], prepared_view=final,
                         root=data_dir.parent, quality_summary=summarize_quality(quality))

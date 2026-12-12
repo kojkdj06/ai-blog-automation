@@ -1,11 +1,12 @@
 """Progress bar of the everyday steps. Display only: it reads session values and never decides
 whether an action is allowed (approval, limits and send guards stay in their own modules)."""
+from html import escape
 
 STEPS = (
-    ('home', '1. 주제'),
-    ('sources', '2. 자료'),
-    ('draft', '3. 원고'),
-    ('final_simple', '4. 검수'),
+    ('home', '주제'),
+    ('sources', '자료'),
+    ('draft', '원고'),
+    ('final_simple', '검수'),
 )
 
 
@@ -19,19 +20,20 @@ def step_states(state, final_status):
     }
 
 
-def badges(state, current, final_status):
+def markup(state, current, final_status):
     done = step_states(state, final_status)
     parts = []
-    for page, label in STEPS:
-        if page == current:
-            parts.append(':blue-badge[' + ('✓ ' if done[page] else '▶ ') + label + ' · 지금 화면]')
-        elif done[page]:
-            parts.append(':green-badge[✓ ' + label + ']')
-        else:
-            parts.append(':gray-badge[' + label + ']')
-    return ' → '.join(parts)
+    for number, (page, label) in enumerate(STEPS, 1):
+        if number > 1:
+            parts.append('<div class="aib-line' + (' done' if done[STEPS[number - 2][0]] else '') + '"></div>')
+        kind = 'current' if page == current else 'done' if done[page] else 'todo'
+        mark = '✓' if done[page] else str(number)
+        now = '<span class="aib-now">지금 화면</span>' if page == current else ''
+        parts.append(f'<div class="aib-step {kind}" data-step="{page}"><div class="aib-dot">{mark}</div>'
+                     f'<div class="aib-name">{number}. {escape(label)}</div>{now}</div>')
+    return '<div class="aib-steps">' + ''.join(parts) + '</div>'
 
 
 def render(st, state, current, final_status):
-    st.markdown(badges(state, current, final_status))
+    st.html(markup(state, current, final_status))
     st.caption('✓ 표시는 진행 상황 안내일 뿐이며, 승인·전송 조건은 각 화면의 기존 확인을 그대로 따릅니다.')

@@ -69,11 +69,11 @@ def render(st, open_step):
     st.caption('왼쪽 메뉴의 번호 순서대로 진행합니다. 각 화면 맨 아래 "다음 단계" 버튼으로도 넘어갈 수 있습니다.')
     st.caption('하는 법을 잊었으면 각 단계 화면 맨 위의 "' + HELP_LABEL + '"을 펼쳐 그 단계 요령만 다시 볼 수 있습니다.')
     for page, title, lines in STEPS:
-        with st.container(border=True):
+        with st.container(key='card_guide_' + page):
             st.subheader(title)
             st.markdown('\n'.join(f'{number}. {line}' for number, line in enumerate(lines, 1)))
             open_step(page)
-    with st.container(border=True):
+    with st.container(key='card_guide_blogger'):
         st.subheader('5단계. Blogger에 올리기 (사람이 직접)')
         st.markdown('\n'.join(f'{number}. {line}' for number, line in enumerate(BLOGGER, 1)))
     st.subheader('문제가 생겼을 때')

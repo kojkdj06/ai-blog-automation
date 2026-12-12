@@ -22,28 +22,31 @@ class ThemeFileTests(unittest.TestCase):
         self.assertNotIn('font', config['theme'])  # no external font download
 
 
+def _bar(app):
+    return [item.proto.body for item in app.get('html') if 'class="aib-steps"' in item.proto.body]
+
+
 class StepBarTests(unittest.TestCase):
     def test_marks_done_current_and_waiting_steps(self):
         state = {'topic': '청년 지원', 'manual_sources': [{'id': 1}], 'draft': ''}
-        text = step_bar.badges(state, 'draft', None)
-        self.assertIn(':green-badge[✓ 1. 주제]', text)
-        self.assertIn(':green-badge[✓ 2. 자료]', text)
-        self.assertIn(':blue-badge[▶ 3. 원고 · 지금 화면]', text)
-        self.assertIn(':gray-badge[4. 검수]', text)
-        self.assertIn(':green-badge[✓ 4. 검수]', step_bar.badges(state, 'draft', 'approved'))
-        self.assertIn(':gray-badge[4. 검수]', step_bar.badges(state, 'draft', 'hold'))
+        text = step_bar.markup(state, 'draft', None)
+        self.assertIn('aib-step done" data-step="home"', text)
+        self.assertIn('aib-step done" data-step="sources"', text)
+        self.assertIn('aib-step current" data-step="draft"', text)
+        self.assertIn('aib-step todo" data-step="final_simple"', text)
+        self.assertIn('aib-step done" data-step="final_simple"', step_bar.markup(state, 'draft', 'approved'))
+        self.assertIn('aib-step todo" data-step="final_simple"', step_bar.markup(state, 'draft', 'hold'))
 
     def test_app_shows_bar_for_open_step_and_follows_menu(self):
         with TemporaryDirectory() as tmp:
             app = AppTest.from_string(app_source(Path(tmp), routed=True, advanced=False)).run()
             self.assertFalse(app.exception)
-            bar = [item.value for item in app.markdown if '-badge[' in item.value]
+            bar = _bar(app)
             self.assertEqual(len(bar), 1)
-            self.assertIn('▶ 1. 주제 · 지금 화면', bar[0])
+            self.assertIn('current" data-step="home"', bar[0])
             app.sidebar.radio(key=PAGE).set_value('sources').run()
             self.assertFalse(app.exception)
-            bar = [item.value for item in app.markdown if '-badge[' in item.value]
-            self.assertIn('▶ 2. 자료 · 지금 화면', bar[0])
+            self.assertIn('current" data-step="sources"', _bar(app)[0])
 
 
 if __name__ == '__main__':
