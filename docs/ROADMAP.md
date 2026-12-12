@@ -108,6 +108,8 @@
    - 2차 테스트: 클라우드 Mock 전체 회귀 1084개 중 1083 OK·1 ERROR(test_simplify_2 BatchUITests 화면 응답 시간 초과, 단독 2회 4개 OK → 기존에 기록된 부하 시 시간 초과와 같은 증상), 사용자 데이터 전후 동일.
    - 집 PC Windows(b58e9ad, 임시 worktree %TEMP%\aiblog-ui-check, 저장소의 커밋 안 된 Blogger 변경 5개 보존): Mock 전체 1084개 PASS 1079·SKIP 5·실패 0, 저장소 data/·%LOCALAPPDATA% 해시 전후 동일. 오프라인 앱 기본 메뉴 5개 오류 없음. 지적: 창 폭 1100px 이하에서 단계 표시줄 넘침, 사이드바 안내 문구 흐림.
    - 수정(12/12): 좁은 창에서 단계 표시줄 줄바꿈(1250px 이하 연결선 축소·'지금 화면' 숨김), 사이드바 안내 문구 밝게. 클라우드 관련 테스트 11개 OK. Windows 재확인 미실시.
+   - release 반영(12/12, 사용자 승인 "반영해줘", 결정 카드 "v310도 갱신"): 집 PC Windows Mock(296b265) 1084개 PASS 1079·SKIP 5·실패 0 확인 후 release/v3.1.0-rc.3 1ed3a39 → 296b265 ff-only push. 앱 폴더 v310도 --ff-only 296b265, v310 Mock 1084개 PASS 1079·SKIP 5·실패 0. v310 data 119·저장소 data 3·%LOCALAPPDATA% 6·D 백업 10·E 백업 읽기 가능 1,609개 해시 전후 동일(E 백업 하위 폴더 3개는 권한 없어 미확인). main 미변경. 실제 실행 파일로 앱 켜기·저장 글 열기는 사용자 확인 대기.
+   - 남은 일: 집 PC 클론(E:\CODEX\ai-blog-automation, 브랜치 claude/project-thread-hojdce 20ccdfa)에 커밋 안 된 Blogger 'y/N 묻기' 실행 모드 변경 5개(12/11 22:25)가 있음. GitHub ykvrra(4c0b7b8)와 내용이 다름. 남길지 버릴지 사용자 결정.
 
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
