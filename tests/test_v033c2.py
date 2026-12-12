@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from search_types import SearchResult
 
 
@@ -26,6 +26,7 @@ class UserInterfaceTests(unittest.TestCase):
 
     def search(self):
         self.app.text_input(key='topic').set_value('연습 주제').run()
+        choose_mock_search(self.app)
         self.click('Mock 검색 실행')
 
     def test_five_sections_and_save_controls_in_first_section(self):

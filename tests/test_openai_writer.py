@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 from openai_budget_fixture import use_budget, approved
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from manual_sources import make_source
 from openai_writer import (prepare_request, prepare_draft_request, generate_openai_draft, OpenAIWriterError,
                            MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_DRAFT_BYTES)
@@ -179,6 +179,7 @@ if 'test_generation_replay' in st.session_state:
         rows = [make_source(f'자료 {i}', f'기관 {i}', published_at='2026-11-17',
                             text=f'가상 자료 본문 {i}') for i in range(3)]
         self.app.session_state['manual_sources'] = rows
+        choose_mock_search(self.app)
         self.click('Mock 검색 실행')
         self.assertTrue(self.app.session_state['sources'])
         self.app.selectbox(key='generation_mode').select('OpenAI (실제 API)').run()

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock,patch
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from document_fetcher import FetchedDocument,MockDocumentFetcher
 from document_state import (search_results,new_book,source_key,attempt_mock,record_document,validate_book,
                             evidence_status,evidence_revision,state_label,document_availability,for_work)
@@ -138,7 +138,7 @@ class DocumentStateAppTests(unittest.TestCase):
     def prepare(self):
         self.app.text_input(key='topic').set_value('topic').run()
         self.app.text_area(key='references').set_value('refs').run()
-        self.click('Mock 검색 실행');self.click('예시 원고 생성');self.click('원고 재검증')
+        choose_mock_search(self.app);self.click('Mock 검색 실행');self.click('예시 원고 생성');self.click('원고 재검증')
     def collect(self,source_id):
         book=self.app.session_state['document_states']
         key=next(k for k,row in book['results'].items() if row['source_id']==source_id)

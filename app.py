@@ -1660,6 +1660,11 @@ def render_find_sources():
         st.info(state['find_notice'])
 
 
+# 첫 항목이 화면 기본값이다. Mock은 시험용(고급) 접힘 칸에서만 고른다. 실제 Tavily 호출은 승인 버튼을 거친다.
+SEARCH_MODE_LABELS = {"tavily": "Tavily (기본 · 1회 승인 후 실행)", "mock": "Mock (시험용 · 외부 호출 없음)",
+                      "real": "실제 검색 (미연결)"}
+
+
 def render_sources():
     st.header("2. 자료 검색 및 원문 수집")
     if transition_pending(st.session_state):
@@ -1668,10 +1673,16 @@ def render_sources():
     render_find_sources()
     owner = request_owner(st.session_state)
     topic = st.session_state.get("topic", "")
-    scenario = bind(st.selectbox, "Mock 검색 시나리오", SCENARIOS, key="search_scenario")
-    mode = bind(st.selectbox, "검색 공급자", ["mock", "real", "tavily"], format_func=lambda value: {"mock":"Mock (기본)", "real":"실제 검색 (미연결)", "tavily":"Tavily (실제 호출 기본 차단)"}[value], key="search_mode")
+    with st.expander("시험용(고급) · Mock 검색으로 바꾸기"):
+        st.caption("평소에는 바꾸지 않습니다. Mock은 외부 호출 없는 연습용 가짜 자료입니다.")
+        mode = bind(st.selectbox, "검색 공급자", list(SEARCH_MODE_LABELS), format_func=SEARCH_MODE_LABELS.get,
+                    key="search_mode")
+        scenario = bind(st.selectbox, "Mock 검색 시나리오", SCENARIOS, key="search_scenario")
+    st.caption("검색 공급자: " + SEARCH_MODE_LABELS[mode])
     if mode == "tavily":
-        st.info("Tavily는 검색 요약을 제공합니다. 원문은 별도 HTML 수집이 필요하며 검색의 실제 호출은 기본 차단됩니다.")
+        st.info("화면을 열거나 Tavily를 고르는 것만으로는 검색하지 않습니다. "
+                "\"Tavily 검색 1회 승인\" → \"Tavily 검색 실행\"을 눌러야 1회(예상 1크레딧) 검색합니다. "
+                "결과는 검색 요약이며, 원문은 별도로 수집·등록해야 근거가 됩니다.")
     if mode == 'tavily':
         execute, approval = render_tavily_approval(topic)
     else:
@@ -1720,7 +1731,8 @@ def render_sources():
     book = ensure_document_states()
     results = active_results()
     if not results:
-        st.info("검색 자료가 없습니다. Mock 검색을 실행하거나 다른 시나리오를 선택하세요.")
+        st.info("검색 자료가 없습니다. 맨 위 \"자료 찾기\"를 누르거나 Tavily 검색을 승인·실행하세요."
+                if mode == "tavily" else "검색 자료가 없습니다. Mock 검색을 실행하거나 다른 시나리오를 선택하세요.")
     else:
         st.caption("검색 요약은 원문이나 사실 검증 결과가 아닙니다. 실제 HTML 원문은 아래 수집 화면에서 확인하세요.")
     for result in results:

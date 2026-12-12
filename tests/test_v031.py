@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from research import SCENARIOS, get_search_provider, search_mock, search_for_app, ProviderUnavailableError
 from search_types import SearchResult, from_legacy_mock, to_legacy_mock
 from storage import validate_work
@@ -84,7 +84,8 @@ class SearchAppTests(unittest.TestCase):
             def click(label):
                 next(b for b in app.button if b.label==label).click().run()
                 self.assertFalse(app.exception)
-            self.assertEqual(next(w for w in app.selectbox if w.label == "검색 공급자").value,'mock')
+            self.assertEqual(next(w for w in app.selectbox if w.label == "검색 공급자").value,'tavily')
+            choose_mock_search(app)
             app.text_input(key='topic').set_value('주제').run()
             click('Mock 검색 실행'); click('예시 원고 생성'); click('원고 재검증')
             app.checkbox(key='approval').check().run(); click('새 작업 저장')

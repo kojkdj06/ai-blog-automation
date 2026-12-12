@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from streamlit.testing.v1 import AppTest
 
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from blogger_attempt_store import BloggerAttemptStore
 from blogger_oauth import BloggerConnection
 from final_review import ITEMS, STATE
@@ -78,6 +78,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.app = AppTest.from_string(app_source(root, routed=True)).run()
             self.control('text_input', 'topic').set_value(topic).run()
             self.go('sources')
+            choose_mock_search(self.app)
             self.click('Mock 검색 실행')
             self.assertTrue(self.app.session_state['sources'])
             self.widget('selectbox', '검색 공급자', by_label=True).select('tavily').run()

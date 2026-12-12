@@ -76,7 +76,7 @@ class TopicTransitionTests(unittest.TestCase):
         self.topic(app, NEW)
         self.assertEqual(app.session_state['topic'], OLD)
         self.assertEqual(app.session_state['topic_pending'], NEW)
-        for page, label in (('sources', 'Mock 검색 실행'), ('draft', '예시 원고 생성'),
+        for page, label in (('sources', 'Tavily 검색 1회 승인'), ('draft', '예시 원고 생성'),
                             ('blogger', 'Blogger 비공개 초안 저장')):
             self.go(app, page)
             self.assertFalse(any(w.label == label for w in app.button))

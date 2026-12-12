@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from manual_sources import make_source, validate_sources, revision
 from storage import validate_work
 
@@ -150,6 +150,7 @@ class ManualAppTests(unittest.TestCase):
 
     def test_mock_and_manual_remain_separate_during_search_and_generation(self):
         row = self.register()
+        choose_mock_search(self.app)
         self.click('Mock 검색 실행')
         self.click('예시 원고 생성')
         self.assertEqual(self.app.session_state['manual_sources'], [row])

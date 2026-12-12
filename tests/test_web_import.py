@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from document_fetcher import FetchedDocument
 from http_fetcher import DocumentStore
 from manual_sources import text_hash
@@ -203,6 +203,7 @@ class TavilyWebImportUITests(unittest.TestCase):
             self.click('Tavily 검색 실행')
 
     def test_tavily_selection_fetch_and_confirm_are_separate(self):
+        choose_mock_search(self.app)
         self.click('Mock 검색 실행')
         self.assertFalse(any(b.label == '원문 수집 URL로 선택' for b in self.app.button))
         next(w for w in self.app.selectbox if w.label == '검색 공급자').select('tavily').run()

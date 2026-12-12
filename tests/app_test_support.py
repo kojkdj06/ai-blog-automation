@@ -31,6 +31,12 @@ def app_source(root, *, routed=False, advanced=True):
 
 
 
+def choose_mock_search(app):
+    """Open the test-only provider: the screen default is Tavily (approval-gated)."""
+    next(w for w in app.selectbox if w.label == '검색 공급자').select('mock').run()
+    return app
+
+
 def prepared_app(source, **initial_inputs):
     """Render a fresh session with initial inputs, without replaying unasserted typing.
 

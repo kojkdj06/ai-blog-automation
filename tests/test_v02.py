@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, choose_mock_search
 from research import search_mock, SCENARIOS
 from validator import validate, needs_revalidation
 
@@ -61,7 +61,7 @@ class AppTests(unittest.TestCase):
             click('불러오기')
             self.assertEqual(app.text_area(key='draft').value,'')
             print('TC-010 | input=legacy 3-field JSON | expected=empty draft | actual=empty draft | PASS')
-            click('Mock 검색 실행'); click('예시 원고 생성'); click('원고 재검증')
+            choose_mock_search(app); click('Mock 검색 실행'); click('예시 원고 생성'); click('원고 재검증')
             self.assertFalse(app.session_state['checked'] is None)
             app.text_area(key='draft').set_value(SAMPLE).run()
             self.assertTrue(any('재검증 필요' in w.value for w in app.warning))
@@ -88,7 +88,7 @@ class AppTests(unittest.TestCase):
             (root/'data'/'bad.json').write_text('{bad',encoding='utf-8')
             app.run(); app.selectbox(key='selected_file').select('bad.json').run(); click('불러오기')
             self.assertTrue(app.error)
-            next(w for w in app.selectbox if w.label == "Mock 검색 시나리오").select(SCENARIOS[4]).run(); click('Mock 검색 실행'); click('예시 원고 생성')
+            next(w for w in app.selectbox if w.label == "Mock 검색 시나리오").select(SCENARIOS[4]).run(); choose_mock_search(app); click('Mock 검색 실행'); click('예시 원고 생성')
             self.assertIn('(보완필요)',app.text_area(key='draft').value)
         self.assertEqual(existing,{p:p.read_bytes() for p in Path('data').glob('*.json')})
         print('UI workflow | save/load/edit/revalidate/approval/atomic failure/no sources | PASS; user JSON unchanged')
