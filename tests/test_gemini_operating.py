@@ -205,10 +205,44 @@ class FreeGeminiTests(unittest.TestCase):
                              (429, 'HTTP_429'), (503, 'HTTP_5XX'), (302, 'UNKNOWN_ERROR')):
             with self.subTest(status=status):
                 payload = Mock(spec=io.BytesIO)
-                self.diagnose(code=code, status='rate_limited' if status == 429 else 'http_error',
+                self.diagnose(code=code, status='rate_limited' if status == 429 else f'http_error_{status}',
                               tokens=(None, None, None), failure=HTTPError(ENDPOINT, status, KEY, {}, payload))
                 payload.read.assert_not_called()
                 payload.close.assert_called_once()
+
+    def test_server_errors_show_and_record_the_status_number_only(self):
+        # 12/11~12 real runs showed only 'HTTP_5XX', so 500/503/504 could not be told apart.
+        for status, meaning in ((500, '서버 내부 오류'), (503, '서버 일시 과부하'), (504, '서버 처리 시간 초과'),
+                                (599, '서버 오류')):
+            with self.subTest(status=status):
+                payload = Mock(spec=io.BytesIO)
+                details = self.diagnose(code='HTTP_5XX', status=f'http_error_{status}', tokens=(None, None, None),
+                                        failure=HTTPError(ENDPOINT, status, 'provider says ' + KEY, {}, payload))
+                self.assertEqual(details, {'http_status': status})
+                message = gemini.diagnostic_message('HTTP_5XX', status)
+                self.assertIn(f'HTTP {status}: {meaning}', message)
+                self.assertIn('몇 분 뒤 자료 조합을 바꿔 다시 시도', message)
+                self.assertNotIn('provider says', message)
+                payload.read.assert_not_called()
+
+    def test_server_error_counts_against_the_daily_limit_as_before(self):
+        payload = Mock(spec=io.BytesIO)
+        self.diagnose(code='HTTP_5XX', status='http_error_503', tokens=(None, None, None),
+                      failure=HTTPError(ENDPOINT, 503, KEY, {}, payload))
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            ledger = Path(folder) / 'usage.sqlite3'
+            usage.initialize(ledger)
+            body = self.body()
+            with (patch('gemini_operating.ledger_path', return_value=ledger),
+                  patch('gemini_operating.post_gemini', side_effect=HTTPError(ENDPOINT, 503, KEY, {}, payload))):
+                with self.assertRaises(gemini.GeminiDiagnosticError):
+                    gemini.send_generation(body, self.approval(body))
+            # One attempt, the full output reservation still counted, nothing left pending.
+            daily, monthly, pending = usage.snapshot(ledger)
+            self.assertEqual((daily, monthly, pending), (1, 1, 0))
+            with closing(sqlite3.connect(ledger)) as db:
+                self.assertEqual(db.execute('SELECT reserved_output FROM attempts').fetchone(),
+                                 (gemini.LIMITS['generation'],))
 
     def test_diagnostics_separate_json_usage_and_result_stages(self):
         invalid_usage = json.loads(response(self.value))

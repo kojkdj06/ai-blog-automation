@@ -86,11 +86,32 @@ DIAGNOSTIC_MESSAGES = {
 }
 
 
+# Fixed meanings of common server codes (Gemini API error docs). Only the number is taken from the
+# response; the provider body is never read, so nothing from Google's text reaches the screen or ledger.
+SERVER_STATUS_MEANINGS = {500: '서버 내부 오류', 502: '서버 중계 오류', 503: '서버 일시 과부하', 504: '서버 처리 시간 초과'}
+SERVER_RETRY_HINT = ('몇 분 뒤 자료 조합을 바꿔 다시 시도하세요. 같은 요청은 다시 보낼 수 없고, '
+                     '앱은 자동으로 다시 보내지 않습니다. 실패한 시도도 하루 한도 1건으로 셉니다.')
+
+
+def _http_status(value):
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
+def diagnostic_message(code, http_status=None):
+    message = f'{code} · {DIAGNOSTIC_MESSAGES[code]}'
+    status = _http_status(http_status)
+    if code == 'HTTP_5XX':
+        meaning = SERVER_STATUS_MEANINGS.get(status, '서버 오류')
+        label = f'HTTP {status}: {meaning}' if status is not None else meaning
+        message = f'{code} · Gemini 서버가 오류를 반환했습니다({label}). {SERVER_RETRY_HINT}'
+    return message
+
+
 class GeminiDiagnosticError(GeminiError):
     def __init__(self, code, *, details=None):
         self.code = code
         self.details = {} if details is None else details
-        super().__init__(f'{code} · {DIAGNOSTIC_MESSAGES[code]}')
+        super().__init__(diagnostic_message(code, self.details.get('http_status')))
 
 
 def _transport_code(error):
@@ -373,6 +394,8 @@ def _dispatch(kind, body, consent, *, dispatch_guard, parse):
         else:
             settle(path, request_id, state, usage)
         diagnostic = dict(details or {})
+        if kind == 'generation' and 'http_status' in metadata:
+            diagnostic['http_status'] = metadata['http_status']  # a number only, never the provider body
         if kind == 'review':
             diagnostic.update(metadata, stage=diagnostic.get('stage', stage), ledger_status=state)
             if usage is not None:
@@ -388,9 +411,13 @@ def _dispatch(kind, body, consent, *, dispatch_guard, parse):
         code = f'HTTP_{status}' if status in (400, 401, 403, 404, 429) else 'UNKNOWN_ERROR'
         if type(status) is int and 500 <= status <= 599:
             code = 'HTTP_5XX'
-        if type(status) is int:
-            metadata['http_status'] = status
-        raise failure(code, 'http', 'rate_limited' if status == 429 else 'http_error') from None
+        known = _http_status(status)
+        if known is not None:
+            metadata['http_status'] = known
+        # The ledger keeps the status number in the free-text status column (no schema change); quota sums
+        # count every row the same way, and only 'rate_limited' stops the day, as before.
+        state = 'rate_limited' if status == 429 else f'http_error_{known}' if known is not None else 'http_error'
+        raise failure(code, 'http', state) from None
     except Exception as error:
         raise failure(_transport_code(error), 'transport', 'uncertain') from None
 
