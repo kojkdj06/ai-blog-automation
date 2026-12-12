@@ -31,6 +31,12 @@ CSS = """
 .aib-now { font-size: .78rem; background: #DBEAFE; color: #1E40AF; border-radius: 999px; padding: 2px 8px; margin-left: 2px; }
 .aib-line { flex: 1; height: 3px; background: #E2E8F0; margin: 0 14px; border-radius: 2px; min-width: 24px; }
 .aib-line.done { background: #16A34A; }
+/* Narrow windows: wrap the steps instead of running past the card */
+.aib-steps { flex-wrap: wrap; row-gap: 12px; }
+@media (max-width: 1250px) {
+  .aib-line { flex: 0 0 24px; margin: 0 8px; }
+  .aib-now { display: none; }
+}
 
 /* Cards: containers created with a key starting with "card_" */
 [class*="st-key-card_"] { background: #FFFFFF; border-radius: 16px; padding: 22px 26px;
@@ -54,7 +60,7 @@ CSS = """
 /* Sidebar: dark navy menu */
 [data-testid="stSidebar"] { background: #0F1E3A; }
 [data-testid="stSidebar"] * { color: #E2E8F0; }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] * { color: #94A3B8; }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] * { color: #CBD5E1; }
 [data-testid="stSidebar"] [data-testid="stRadioOption"] { padding: 6px 8px; border-radius: 8px; margin-bottom: 2px; }
 [data-testid="stSidebar"] [data-testid="stRadioOption"]:hover { background: rgba(255, 255, 255, .08); }
 [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) { background: #2563EB; }
@@ -62,7 +68,7 @@ CSS = """
 [data-testid="stSidebar"] [data-testid="stCheckbox"] label:has(input:not(:checked)) > div:first-of-type {
   background-color: #475569 !important; }
 .aib-brand { font-size: 1.15rem; font-weight: 800; color: #FFFFFF; margin: 0 0 2px 0; }
-.aib-brand-sub { font-size: .85rem; color: #94A3B8; margin: 0 0 6px 0; }
+.aib-brand-sub { font-size: .85rem; color: #CBD5E1; margin: 0 0 6px 0; }
 </style>
 """
 
