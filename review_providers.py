@@ -78,7 +78,8 @@ CLAUDE_TERMS = Terms(
     status=TERMS_GRAY, checked_on='2026-12-12',
     sources=('https://code.claude.com/docs/en/legal-and-compliance', 'https://www.anthropic.com/legal/consumer-terms',
              'https://code.claude.com/docs/en/authentication'),
-    note='본인 PC·본인 구독·수정하지 않은 공식 claude 프로그램을 본인 앱이 버튼 1번에 1회 소량 호출. '
+    note='무인 실행(하루 1편 자동 초안·예약 실행)에는 쓰지 않음. 사람이 화면에서 누르는 수동 버튼만: '
+         '본인 PC·본인 구독·수정하지 않은 공식 claude 프로그램을 버튼 1번에 1회 소량 호출. '
          '앱이 대신 호출하는 경우를 직접 허용한 문구는 없음(회색). 배포·타인 요청 대행 금지.')
 CLAUDE_MODEL_ALIAS = 'sonnet'  # 구독 사용량을 아끼려는 선택. 바꾸려면 코드에서만.
 CLAUDE_TIMEOUT_SECONDS = 180

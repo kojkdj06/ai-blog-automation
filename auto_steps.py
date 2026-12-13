@@ -5,8 +5,9 @@
 - 원고: gemini_operating.prepare_generation → approve → send_generation(앱 한도·원장·중복 차단 그대로).
   화면의 '동의하고 원고 생성' 대신, 사람이 주 1회 남긴 자동 실행 허용(permit.json, auto_daily.permit_problem)과
   실행 파일이 넣은 Gemini 확인 값이 있어야 한다. 이것이 이번 단계에서 바뀐 돈 규칙이다(Opus 독립 검토 대상).
-- 대조: subscription_review.prepare → execute(Claude 구독 CLI, API 키 제거·로그인 방식 확인·재시도 0 그대로).
-- 남은 양: 세 원장을 읽기만 한다(미확정 기록이 하나라도 있으면 0으로 본다).
+- 대조: 없음. Claude 구독 대조는 무인 실행에 쓰지 않고, 사람이 앱 간편 검수 화면의 'AI 의견 받기' 버튼으로만
+  실행한다(2026-12-13 사용자 결정). 그래서 이 클래스에는 review 단계가 없다.
+- 남은 양: 검색·원고 두 원장을 읽기만 한다(미확정 기록이 하나라도 있으면 0으로 본다).
 Blogger 업로드는 없다(4단계).
 """
 from datetime import datetime, timezone
@@ -21,16 +22,13 @@ class RealSteps:
         self.root = root
         self.environ = environ
         self.run_id = str(uuid.uuid4())
-        self.opinion_state = None
 
     # ------------------------------------------------------------ 남은 양(읽기만)
     def remaining(self, now=None):
         import gemini_usage
-        import subscription_review
-        import subscription_usage
         import tavily_free
         now = now or datetime.now(timezone.utc)
-        left = dict(search=0, generate=0, review=0)
+        left = dict(search=0, generate=0)
         try:
             used, limit = tavily_free.usage(self.root)
             left['search'] = max(0, limit - used)
@@ -42,18 +40,6 @@ class RealSteps:
             if not pending:
                 left['generate'] = max(0, min(confirmed.limits['rpd'] - daily,
                                               confirmed.limits['requests_month'] - monthly))
-        except Exception:
-            pass
-        try:
-            provider = subscription_review.active_provider(self.environ)
-            path = subscription_usage.ledger_path(provider)
-            if path.is_file():
-                daily, monthly, pending = subscription_usage.snapshot(path, now)
-            else:
-                daily = monthly = pending = 0  # 처음 쓸 때 실행 경로가 폴더째 새로 만든다
-            if not pending:
-                limits = subscription_usage.APP_LIMITS
-                left['review'] = max(0, min(limits['per_day'] - daily, limits['per_month'] - monthly))
         except Exception:
             pass
         return left
@@ -95,29 +81,6 @@ class RealSteps:
             return gemini.send_generation(body, consent)
         except gemini.GeminiError as error:
             raise AutoDailyError('GEMINI', str(error)) from None
-
-    def review(self, topic, draft, sources, book, sentence_ids):
-        import subscription_review as sr
-        provider = sr.active_provider(self.environ)
-        if provider is None:
-            raise AutoDailyError('REVIEW_OFF', '구독 AI 대조가 켜져 있지 않습니다(실행 파일 설정).')
-        state = self.opinion_state
-        if state is None or state.get('draft') != draft:
-            state = self.opinion_state = dict(active_work_id=self.run_id, draft=draft, draft_title=topic,
-                                              manual_sources=list(sources))
-        by_id = {s['sentence_id']: s for s in book['sentences']}
-        rows = [dict(sentence=by_id[sid]) for sid in sentence_ids if sid in by_id]
-        try:
-            job, _ = sr.prepare(state, rows, self.root, provider)
-            if job is None:
-                return {}
-            result = sr.execute(job, str(uuid.uuid4()), environ=self.environ)
-        except sr.SubscriptionReviewError as error:
-            raise AutoDailyError('REVIEW', str(error)) from None
-        sr.store(state, provider, job, result)
-        items = sr.opinions(state, provider)['items']
-        return {sid: items[sid] for sid in sentence_ids if sid in items}
-
 
 def build(root, environ=None):
     return RealSteps(root, environ=environ)

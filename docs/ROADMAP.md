@@ -137,6 +137,17 @@
    - 실행 파일: AI블로그-자동초안-주1회허용.cmd(scripts/Confirm-AIBlog-AutoDaily.ps1: 저장된 키 SHA만 읽고 3가지 y/n 후 permit.json 기록, 외부 호출 없음), AI블로그-자동초안-지금1회실행.cmd(scripts/Start-AIBlog-AutoDaily.ps1: 키를 프로세스 환경변수에만, ANTHROPIC_ 등 제거, network_guard 공개 IP·443만, Blogger 호스트 안 엶, AIBLOG_AUTO_DAILY=1로 auto_daily --run). PowerShell 구문 검사만 클라우드 pwsh로 통과, Windows 실행 미확인.
    - tests/test_auto_steps.py 13개(허용 유효·만료·미래·시간대 없음·기간 변조·다른 키·손상, 실행 파일 없이 실행 불가, 허용 없으면 단계 생성 0, 금지 단어 파일, 대조 실패 시 원고 보존, 설정 없으면 남은 양 0, 검색 꺼짐이면 공급자 호출 0, 원고 동의 1·전송 1, Gemini 거부 시 전송 0, 공개 자료 없으면 전송 0, 구독 스위치 필요, 대조 1회 경로). 클라우드 Mock 전체 회귀 1142개: 1회차 1 ERROR(기존 간헐 화면 시간 초과로 추정, 종류 미확인), 재실행에서 ERROR 없음. 사용자 데이터 불변.
    - 다음: Opus 독립 검토 → 4단계 Blogger 갱신 토큰 DPAPI·자동 초안 전송 조건 → 5단계 집 PC 실제 1회(승인).
+   - Opus 독립 검토(12/13, 328c6c7): 필수 코드 수정 없음(허용 없으면 외부 호출 0). 보고서 프로젝트 파일 reviews/auto-daily-review-328c6c7.md.
+
+20. 자동 초안에서 Claude 대조 제거·검토 권장 2건 (12/13, 브랜치 claude/project-thread-ce3uqx, 19번 위, push만·release 미반영): 사용자 결정 "Claude 구독 대조는 무인 예약 실행에 쓰지 않고 사람이 화면에서 누르는 수동 버튼으로만".
+   - 자동 초안은 검색·수집·원고·근거 자동 연결·로컬 자동 점검까지만. auto_daily.produce가 steps.review를 부르지 않고, auto_steps.RealSteps에서 review 단계와 구독 원장 남은 양 확인을 뺐다. 예산은 search 2·generate 1. 실행 파일(Start-AIBlog-AutoDaily.ps1)은 AIBLOG_SUBSCRIPTION_REVIEW를 넣지 않음(AIBLOG_·ANTHROPIC_ 변수는 그대로 지움). 주 1회 허용 질문(Confirm-AIBlog-AutoDaily.ps1)에서 Claude 항목 제거, permit.json 형식·Gemini 주 1회 허용 규칙은 그대로.
+   - 자동 점검(gate)에서 AI 대조 관련 기준 3개(대조 한도 9문장·미대조 문장·AI 확인 필요)를 뺌. '통과'는 "AI 대조 전" 상태이며 결과 파일·요약에 "사람이 앱 간편 검수에서 'AI 의견 받기'"를 적는다. 검수 통과 조건이 바뀌었으므로 4단계(Blogger 비공개 초안 자동 업로드) 설계 때 "AI 대조 없이 비공개 초안으로 올려도 되는지"를 다시 정해야 함(Opus 검토 권장).
+   - 검토 권장 1: 원고를 받자마자 결과 묶음에 넣어, 그 뒤 예상 못 한 오류(예: 근거 연결 중 KeyError)가 나도 원고 파일을 남김("원고는 만들어져 결과 폴더에 남겼습니다").
+   - 검토 권장 2: `python auto_daily.py --resolve-running` 추가. '실행 중'으로 남은 기록을 '중단됨'(interrupted)으로 바꿈. 잠금 파일이 있으면 거부, 날짜는 그대로라 그날은 다시 실행하지 않음. history.json 직접 수정 불필요.
+   - 검토 과잉 설계 지적(검색 예산 2회인데 실제 1회)은 판단만 코드 주석에 적고 바꾸지 않음. 남은 양 기준은 검색 4회 이상.
+   - review_providers.CLAUDE_TERMS 메모: "무인 실행 미사용, 사람이 누르는 수동 버튼만"으로 수정(약관 재확인은 안 함, checked_on 그대로).
+   - 테스트: test_auto_daily 18개(대조 미호출·오류 시 원고 보존·중단 기록 정리 3개 추가, 대조 상한·AI 확인 필요 테스트 2개 삭제), test_auto_steps 11개(구독 대조 경로 테스트 3개 삭제, 대조 미호출 1개 추가). 관련 59개 PASS(test_subscription_review 포함). 클라우드 Mock 전체 회귀 1143 PASS / FAIL 0 / SKIP 0, 사용자 데이터 불변. PowerShell 구문 검사·Windows 실행 미확인(이번 클라우드에 pwsh 없음).
+   - 남은 제한: 자동 초안 원고를 앱 간편 검수로 불러오는 버튼이 없음. 지금은 결과 폴더의 원고를 사람이 3단계 원고 칸에 붙여 넣어야 함(수집 자료가 앱 자료 목록에 보이는지는 Windows에서 미확인). 다음 후보: '자동 초안 불러오기' 버튼.
 
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).

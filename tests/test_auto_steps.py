@@ -90,20 +90,6 @@ class RunFromEnvironmentTests(unittest.TestCase):
         self.assertEqual(run['status'], 'needs_review')
         self.assertTrue(any('금지 단어' in reason for reason in run['reasons']))
 
-    def test_review_failure_keeps_the_draft_for_a_person(self):
-        steps = Counting()
-
-        def broken(*args):
-            steps.calls['review'] += 1
-            raise ad.AutoDailyError('REVIEW', '사용량 한도')
-        steps.review = broken
-        record = ad.run_once(self.store, steps, now=NOW)
-        self.assertEqual(record['status'], 'needs_review')
-        self.assertEqual(steps.calls['review'], 1)
-        self.assertIn('AI 대조가 중간에 멈췄습니다', record['reasons'][0])
-        self.assertEqual(len(list((Path(self.tmp.name) / 'results').glob('*-원고.txt'))), 1)
-
-
 class RealStepsTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -115,7 +101,7 @@ class RealStepsTests(unittest.TestCase):
 
     def test_nothing_configured_means_nothing_left(self):
         with patch.dict('os.environ', {}, clear=True):
-            self.assertEqual(self.steps.remaining(NOW), dict(search=100, generate=0, review=0))
+            self.assertEqual(self.steps.remaining(NOW), dict(search=100, generate=0))
             self.assertNotEqual(ad.quota_problem(self.steps), '')
 
     def test_search_off_makes_no_provider_call(self):
@@ -158,30 +144,15 @@ class RealStepsTests(unittest.TestCase):
                 self.steps.generate('주제', self.sources)
         send.assert_not_called()
 
-    def test_review_needs_the_subscription_switch(self):
-        with self.assertRaises(ad.AutoDailyError) as caught:
-            self.steps.review('주제', '원고', self.sources, dict(sentences=[]), [])
-        self.assertEqual(caught.exception.code, 'REVIEW_OFF')
-
-    def test_review_runs_the_existing_cli_path_once_per_call(self):
+    def test_real_steps_never_call_the_subscription_review(self):
+        # Claude 구독 대조는 사람이 앱 버튼으로만. 무인 실행 단계에는 대조가 없고, 구독 스위치가 켜져 있어도 부르지 않는다.
+        self.assertFalse(hasattr(auto_steps.RealSteps, 'review'))
         steps = auto_steps.RealSteps(Path(self.tmp.name), environ=dict(AIBLOG_SUBSCRIPTION_REVIEW='claude_cli'))
-        book = dict(sentences=[dict(sentence_id='s1', text='문장', candidates=[])])
-        item = dict(entries=[], conflicts=[], at='')
-
-        def store(state, provider, job, result):
-            subscription_review.opinions(state, provider)['items']['s1'] = item
-        with patch.object(subscription_review, 'prepare', return_value=({'job': 1}, {})) as prepare, \
-                patch.object(subscription_review, 'execute', return_value={'ok': 1}) as execute, \
-                patch.object(subscription_review, 'store', side_effect=store):
-            self.assertEqual(steps.review('주제', '원고', self.sources, book, ['s1']), {'s1': item})
-        self.assertEqual(prepare.call_args.args[1], [dict(sentence=book['sentences'][0])])
-        execute.assert_called_once()
-        with patch.object(subscription_review, 'prepare', return_value=({'job': 1}, {})), \
-                patch.object(subscription_review, 'execute',
-                             side_effect=subscription_review.SubscriptionReviewError('USAGE', '한도')):
-            with self.assertRaises(ad.AutoDailyError):
-                steps.review('주제', '원고', self.sources, book, ['s1'])
-
+        with patch.object(subscription_review, 'prepare') as prepare, \
+                patch.object(subscription_review, 'execute') as execute, patch.dict('os.environ', {}, clear=True):
+            self.assertEqual(set(steps.remaining(NOW)), {'search', 'generate'})
+        prepare.assert_not_called()
+        execute.assert_not_called()
 
 if __name__ == '__main__':
     unittest.main()

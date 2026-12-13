@@ -1,10 +1,14 @@
-"""하루 1편 자동 초안 실행기(2단계, auto_daily): 외부 호출은 전부 가상 단계(Mock)로만 확인한다."""
+"""하루 1편 자동 초안 실행기(2단계, auto_daily): 외부 호출은 전부 가상 단계(Mock)로만 확인한다.
+
+Claude 구독 대조는 무인 실행에 쓰지 않는다(사람이 앱의 'AI 의견 받기' 버튼으로만). 가상 단계에 review를
+일부러 두고, 실행기가 그것을 한 번도 부르지 않는지 센다."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import auto_daily as ad
 
@@ -40,6 +44,7 @@ class Counting(ad.DemoSteps):
         return super().generate(topic, sources)
 
     def review(self, topic, draft, sources, book, sentence_ids):
+        # 무인 실행에서는 불리면 안 된다(불리면 횟수로 드러난다).
         self._count('review')
         outcome = 'insufficient_evidence' if self.attention else 'supports_in_context'
         return {sid: dict(entries=[dict(outcome=outcome, reason='', missing=[], source_title='', quotes=[])],
@@ -75,13 +80,14 @@ class AutoDailyTests(unittest.TestCase):
         record = self.run_once(steps)
         self.assertEqual(record['status'], 'passed', record['reasons'])
         self.assertEqual(record['topic'], '가상 청년수당 정리')
-        self.assertEqual(steps.calls, dict(search=1, collect=1, generate=1, review=1))
+        self.assertEqual(steps.calls, dict(search=1, collect=1, generate=1, review=0))
         self.assertEqual(self.store.queue(), ['가상 주거 지원 정리'])
         self.assertEqual([run['status'] for run in self.store.history()], ['passed'])
         results = list((Path(self.tmp.name) / 'results').iterdir())
         self.assertEqual(len(results), 2)  # 결과 기록 + 원고
         summary = (Path(self.tmp.name) / '오늘의-자동-초안.txt').read_text(encoding='utf-8')
         self.assertIn('공개 게시는 사람이 합니다', summary)
+        self.assertIn("'AI 의견 받기'", summary)
         self.assertFalse((Path(self.tmp.name) / 'run.lock').exists())
 
     def test_same_korean_day_runs_only_once_and_missed_days_are_not_caught_up(self):
@@ -128,19 +134,24 @@ class AutoDailyTests(unittest.TestCase):
         self.assertEqual((record['status'], record['code']), ('failed', 'FEW_SOURCES'))
         self.assertEqual(steps.calls['generate'], 0)
 
-    def test_review_calls_are_capped_and_extra_fact_sentences_fail_the_gate(self):
-        steps = FixtureSteps()
+    def test_claude_review_is_never_called_even_with_many_fact_sentences(self):
+        steps = FixtureSteps(attention=True)
         record = self.run_once(steps)
         self.assertEqual(record['facts'], 10)
-        self.assertEqual(steps.calls['review'], ad.BUDGET['review'])
-        self.assertEqual(record['status'], 'needs_review')
-        self.assertTrue(any('AI 대조 한도' in reason for reason in record['reasons']))
-        self.assertTrue(any('AI 대조를 받지 못한' in reason for reason in record['reasons']))
+        self.assertEqual(steps.calls['review'], 0)
+        self.assertEqual(record['used'], dict(search=1, generate=1))
+        self.assertFalse(any('AI' in reason for reason in record['reasons']), record['reasons'])
 
-    def test_ai_attention_fails_the_gate(self):
-        record = self.run_once(Counting(attention=True))
-        self.assertEqual(record['status'], 'needs_review')
-        self.assertTrue(any('확인 필요' in reason for reason in record['reasons']))
+    def test_unexpected_error_after_generation_keeps_the_draft(self):
+        steps = Counting()
+        with patch.object(ad, 'auto_link', side_effect=KeyError('broken')):
+            record = self.run_once(steps)
+        self.assertEqual((record['status'], record['code']), ('failed', 'UNKNOWN'))
+        self.assertEqual(steps.calls['generate'], 1)
+        drafts = list((Path(self.tmp.name) / 'results').glob('*-원고.txt'))
+        self.assertEqual(len(drafts), 1)
+        self.assertIn('가상청년수당', drafts[0].read_text(encoding='utf-8'))
+        self.assertTrue(any('원고는 만들어져' in reason for reason in record['reasons']))
 
     def test_forged_number_is_not_linked_and_fails_the_gate(self):
         steps = Counting()
@@ -165,7 +176,7 @@ class AutoDailyTests(unittest.TestCase):
         self.assertTrue(any('금지 단어' in reason for reason in record['reasons']))
 
     def test_low_remaining_quota_stops_before_any_call(self):
-        steps = Counting(left=dict(search=100, generate=1, review=100))
+        steps = Counting(left=dict(search=100, generate=1))
         record = self.run_once(steps)
         self.assertEqual(record['status'], 'quota_low')
         self.assertEqual(sum(steps.calls.values()), 0)
@@ -187,6 +198,32 @@ class AutoDailyTests(unittest.TestCase):
         self.assertEqual(path.read_text(encoding='utf-8'), '{broken')
         self.assertEqual(sum(steps.calls.values()), 0)
         self.assertFalse((Path(self.tmp.name) / 'run.lock').exists())
+
+    def test_resolve_running_marks_the_record_interrupted_without_any_call(self):
+        self.store.set_history([dict(date='2026-12-13', topic='옛 주제', status='running'),
+                                dict(date='2026-12-12', topic='그 전 주제', status='passed')])
+        self.assertEqual(ad.main(['--dir', self.tmp.name, '--resolve-running']), 0)
+        runs = self.store.history()
+        self.assertEqual([run['status'] for run in runs], ['interrupted', 'passed'])
+        self.assertEqual(runs[0]['date'], '2026-12-13')
+        self.assertEqual(ad.resolve_running(self.store), 0)
+        steps = Counting()
+        self.assertEqual(self.run_once(steps)['status'], 'passed')  # 다음 날(12/14)은 다시 실행
+        self.assertEqual(steps.calls['generate'], 1)
+
+    def test_resolve_running_refuses_while_the_lock_exists(self):
+        self.store.set_history([dict(date='2026-12-13', topic='옛 주제', status='running')])
+        self.assertTrue(self.store.acquire())
+        with self.assertRaises(ad.AutoDailyError):
+            ad.resolve_running(self.store)
+        self.assertEqual(self.store.history()[0]['status'], 'running')
+
+    def test_resolved_run_still_uses_its_day(self):
+        self.store.set_history([dict(date='2026-12-14', topic='옛 주제', status='running')])
+        ad.resolve_running(self.store)
+        steps = Counting()
+        self.assertEqual(self.run_once(steps)['status'], 'already_done')
+        self.assertEqual(sum(steps.calls.values()), 0)
 
     def test_command_line_has_no_real_connection_yet(self):
         self.assertEqual(ad.main(['--dir', self.tmp.name]), 2)

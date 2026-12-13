@@ -1,7 +1,9 @@
 """하루 1편 자동 초안 실행기: 화면 없는 실행 흐름과 자동 점검 기준. 실제 단계는 auto_steps.py.
 
-흐름: 주제 대기열에서 1개 → 자료 찾기 → 원문 수집 → 원고 생성 → 근거 후보·자동 연결(로컬) → AI 대조 → 자동 점검.
-외부로 나가는 일(검색·수집·원고·대조)은 모두 넘겨받은 `steps` 객체로만 한다. --demo는 가상 단계(DemoSteps),
+흐름: 주제 대기열에서 1개 → 자료 찾기 → 원문 수집 → 원고 생성 → 근거 후보·자동 연결(로컬) → 자동 점검.
+Claude 구독 대조는 무인 실행에서 하지 않는다(2026-12-13 사용자 결정). 사람이 앱 간편 검수 화면의 'AI 의견 받기'
+버튼으로만 실행한다. 그래서 steps에 review가 있어도 부르지 않는다.
+외부로 나가는 일(검색·수집·원고)은 모두 넘겨받은 `steps` 객체로만 한다. --demo는 가상 단계(DemoSteps),
 --run은 실제 단계(auto_steps.RealSteps)이며 --run은 자동 초안 실행 파일(scripts/Start-AIBlog-AutoDaily.ps1)이
 키·네트워크 차단을 준비하고, 사람이 주 1회 남긴 자동 실행 허용(permit.json)이 유효할 때만 외부 단계를 만든다.
 Blogger 업로드는 아직 없다(4단계).
@@ -27,15 +29,13 @@ from case_evidence import MARKER, auto_link
 from evidence_candidates import CURRENT_METHOD, build_candidates
 from review_scope import can_confirm_commentary, classify
 import site_notice
-from subscription_review import verdict
 import tavily_free
 
 SEOUL = ZoneInfo('Asia/Seoul')
 STORE_FOLDER = 'auto-daily-v1'
-# 한 번 실행(글 1편)에서 쓸 수 있는 최대 호출 수. 대조 1회 = 문장 최대 3개.
-BUDGET = dict(search=2, generate=1, review=3)
-SENTENCES_PER_REVIEW = 3
-MAX_REVIEW_SENTENCES = BUDGET['review'] * SENTENCES_PER_REVIEW
+# 한 번 실행(글 1편)에서 쓸 수 있는 최대 호출 수. Claude 대조는 무인 실행에 없다(사람이 버튼으로).
+# 검색은 실제로 1회만 쓰지만(produce), 상한은 2로 둔다(독립 검토 지적: 과잉 설계. 판단만 기록, 이번에 바꾸지 않음).
+BUDGET = dict(search=2, generate=1)
 MAX_COLLECT_URLS = 8
 MIN_SOURCES = 2
 # 시작 전 남은 양이 이번 예산의 몇 배 이상이어야 하는지(사람이 쓸 몫을 남김).
@@ -47,7 +47,7 @@ PERMIT_DAYS = 7
 BLOCKED_WORDS_FILE = 'blocked-words.txt'
 
 STATUS_TEXT = {
-    'passed': '자동 점검 통과 · 비공개 초안 후보(Blogger 업로드는 아직 연결 안 됨)',
+    'passed': '자동 점검 통과 · AI 대조 전(앱 간편 검수에서 사람이 \'AI 의견 받기\') · Blogger 업로드는 아직 연결 안 됨',
     'needs_review': '자동 점검 불통과 · 앱에서 사람이 검토 필요',
     'failed': '중간에 실패 · 그날은 다시 시도하지 않음',
     'no_topic': '대기열에 쓸 주제가 없음',
@@ -55,6 +55,7 @@ STATUS_TEXT = {
     'blocked': '이전 실행 기록을 확인해야 해서 시작하지 않음',
     'quota_low': '남은 사용량이 부족해 시작하지 않음',
     'not_permitted': '주 1회 자동 실행 허용이 없거나 만료돼 시작하지 않음',
+    'interrupted': '중단된 실행(사람이 --resolve-running으로 정리함) · 그날은 다시 시도하지 않음',
 }
 
 
@@ -285,8 +286,8 @@ def commentary_count(book):
     return len(book['sentences']) - len(fact_sentences(book))
 
 
-def gate(draft, title, sources, book, opinions, blocked_words=()):
-    """비공개 초안으로 올려도 되는지. 통과 못 한 이유 목록(빈 목록 = 통과). 사람 최종 검수를 대신하지 않는다."""
+def gate(draft, title, sources, book, blocked_words=()):
+    """로컬 자동 점검. 통과 못 한 이유 목록(빈 목록 = 통과). AI 대조(사람이 버튼으로)와 사람 최종 검수를 대신하지 않는다."""
     import gemini_operating
     reasons = []
     usable = [row for row in sources if not site_notice.row_body_short(row)]
@@ -311,14 +312,6 @@ def gate(draft, title, sources, book, opinions, blocked_words=()):
                   .get('numeric_review', {}).get('status') == 'suspected_mismatch']
     if mismatched:
         reasons.append(f'수치가 원문과 다를 수 있는 문장이 {len(mismatched)}개 있습니다.')
-    if len(facts) > MAX_REVIEW_SENTENCES:
-        reasons.append(f'사실 문장이 {len(facts)}개라 AI 대조 한도({MAX_REVIEW_SENTENCES}개)를 넘습니다.')
-    unreviewed = [s for s in facts if s['sentence_id'] not in opinions]
-    attention = [s for s in facts if s['sentence_id'] in opinions and verdict(opinions[s['sentence_id']])['attention']]
-    if unreviewed:
-        reasons.append(f'AI 대조를 받지 못한 사실 문장이 {len(unreviewed)}개 있습니다.')
-    if attention:
-        reasons.append(f'AI가 확인 필요로 본 문장이 {len(attention)}개 있습니다.')
     try:
         gemini_operating._sensitive(title + '\n' + draft, public=True, contacts=True)
     except Exception:
@@ -332,12 +325,11 @@ def gate(draft, title, sources, book, opinions, blocked_words=()):
 
 # ---------------------------------------------------------------- 실행
 
-def _chunks(rows, size):
-    return [rows[i:i + size] for i in range(0, len(rows), size)]
+def produce(topic, steps, budget, made):
+    """주제 1개로 원고와 점검 재료를 만든다. 외부 일은 steps(검색·수집·원고)만, 각 호출은 예산을 먼저 쓴다.
 
-
-def produce(topic, steps, budget):
-    """주제 1개로 원고와 점검 재료를 만든다. 외부 일은 steps만, 각 호출은 예산을 먼저 쓴다."""
+    결과는 넘겨받은 made에 채운다. 원고를 받자마자 made['draft']에 넣으므로, 그 뒤 어떤 오류가 나도
+    호출한 쪽(run_once)이 원고를 결과 파일로 남길 수 있다(Gemini 1회를 쓴 결과를 잃지 않게)."""
     budget.spend('search')
     found = list(steps.search(topic))
     urls = [row['url'] for row in found if row.get('official')][:MAX_COLLECT_URLS]
@@ -353,20 +345,10 @@ def produce(topic, steps, budget):
     draft = steps.generate(topic, usable)
     if type(draft) is not str or not draft.strip():
         raise AutoDailyError('EMPTY_DRAFT', '원고가 비어 있습니다.')
+    made['draft'] = draft
     book = auto_link(build_candidates(draft, usable, topic, method=CURRENT_METHOD))
-    facts = fact_sentences(book)
-    opinions, review_error = {}, ''
-    for group in _chunks(facts, SENTENCES_PER_REVIEW)[:BUDGET['review']]:
-        budget.spend('review')
-        try:
-            result = steps.review(topic, draft, usable, book, [s['sentence_id'] for s in group])
-        except AutoDailyError as error:
-            # 원고는 이미 만들어졌으므로 남기고, 대조는 여기서 멈춘다(재시도 없음). 자동 점검은 불통과가 된다.
-            review_error = f'AI 대조가 중간에 멈췄습니다: {error}'
-            break
-        opinions.update({sid: item for sid, item in result.items() if sid in {s['sentence_id'] for s in group}})
-    return dict(draft=draft, sources=usable, book=book, opinions=opinions, facts=len(facts),
-                review_error=review_error)
+    made.update(sources=usable, book=book, facts=len(fact_sentences(book)))
+    return made
 
 
 def run_once(store, steps, *, now=None, blocked_words=()):
@@ -385,8 +367,8 @@ def run_once(store, steps, *, now=None, blocked_words=()):
             record.update(status='already_done', reasons=['오늘(한국 날짜) 실행 기록이 이미 있습니다.'])
             return record
         if any(run.get('status') == 'running' for run in runs):
-            record.update(status='blocked', reasons=['이전 실행이 끝나지 않은 채 남아 있습니다. 사용량 원장과 Blogger를 '
-                                                     '확인한 뒤 history.json에서 그 기록을 정리하세요.'])
+            record.update(status='blocked', reasons=['이전 실행이 끝나지 않은 채 남아 있습니다. 사용량 원장을 확인한 뒤 '
+                                                     '--resolve-running으로 그 기록을 \'중단됨\'으로 정리하세요.'])
             store.save_result(record)
             return record
         problem = quota_problem(steps)
@@ -408,12 +390,10 @@ def run_once(store, steps, *, now=None, blocked_words=()):
         store.set_queue(rest)
         store.set_history(runs + [dict(record)])
         budget = Budget()
-        made = None
+        made = {}
         try:
-            made = produce(topic, steps, budget)
-            reasons = gate(made['draft'], topic, made['sources'], made['book'], made['opinions'], blocked_words)
-            if made['review_error']:
-                reasons.insert(0, made['review_error'])
+            produce(topic, steps, budget, made)
+            reasons = gate(made['draft'], topic, made['sources'], made['book'], blocked_words)
             record.update(status='needs_review' if reasons else 'passed', reasons=reasons,
                           facts=made['facts'], commentary=commentary_count(made['book']),
                           sources=len(made['sources']))
@@ -422,13 +402,37 @@ def run_once(store, steps, *, now=None, blocked_words=()):
         except Exception:
             record.update(status='failed', reasons=['처리 중 예상하지 못한 오류가 났습니다. 다시 시도하지 않습니다.'],
                           code='UNKNOWN')
+        if record['status'] == 'failed' and made.get('draft'):
+            record['reasons'].append('원고는 만들어져 결과 폴더에 남겼습니다(앱에서 사람이 검토).')
+        record['ai_review'] = '사람이 앱 간편 검수에서 \'AI 의견 받기\' 버튼으로 실행(무인 실행에서는 하지 않음)'
         record['used'] = dict(budget.used)
         record['finished'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
         store.set_history(runs + [dict(record)])
-        store.save_result(record, made['draft'] if made else '')
+        store.save_result(record, made.get('draft', ''))
         return record
     finally:
         store.release()
+
+
+def resolve_running(store, now=None):
+    """'실행 중'으로 남은 기록(비정상 종료)을 '중단됨'으로 바꾼다. 바꾼 건수를 돌려준다. 외부 호출 없음.
+
+    잠금 파일이 있으면 실제로 실행 중일 수 있으므로 손대지 않는다(먼저 확인 후 --unlock). 기록의 날짜는 그대로라
+    그날은 다시 실행하지 않는다(하루 1회 규칙 유지). history.json을 사람이 직접 고칠 필요가 없게 하는 명령이다."""
+    if store._path('run.lock').exists():
+        raise AutoDailyError('LOCKED', '잠금 파일(run.lock)이 있어 정리하지 않았습니다. 실행 중인 것이 없는지 확인한 뒤 '
+                                       '--unlock을 먼저 하세요.')
+    runs = store.history()
+    stamp = (now or datetime.now(timezone.utc)).isoformat(timespec='seconds')
+    changed = 0
+    for run in runs:
+        if type(run) is dict and run.get('status') == 'running':
+            run.update(status='interrupted', resolved=stamp,
+                       reasons=list(run.get('reasons') or []) + ['비정상 종료로 남은 기록을 사람이 정리함.'])
+            changed += 1
+    if changed:
+        store.set_history(runs)
+    return changed
 
 
 def summary_text(record):
@@ -440,6 +444,8 @@ def summary_text(record):
                      f"자료 {record['sources']}건")
     if record.get('used'):
         lines.append('사용: ' + ', '.join(f'{k} {v}회' for k, v in record['used'].items()))
+    if record.get('ai_review'):
+        lines.append('AI 대조: ' + record['ai_review'])
     lines += ['- ' + reason for reason in record.get('reasons', [])]
     lines += [f"- 건너뛴 주제: {row['topic']} ({row['reason']})" for row in record.get('skipped', [])]
     lines.append('공개 게시는 사람이 합니다. 자동 점검 통과는 사람 최종 검수를 대신하지 않습니다.')
@@ -471,11 +477,6 @@ class DemoSteps:
         return (f'「가상청년수당」은 만 19세부터 34세까지의 청년을 대상으로 합니다 [자료 ID: {sid}].\n\n'
                 f'「가상청년수당」 지원 금액은 월 10만 원이며 최대 12개월 동안 지급합니다 [자료 ID: {sid}].')
 
-    def review(self, topic, draft, sources, book, sentence_ids):
-        return {sid: dict(entries=[dict(outcome='supports_in_context', reason='가상 대조', missing=[],
-                                        source_title='가상 자료', quotes=[])], conflicts=[])
-                for sid in sentence_ids}
-
 
 def run_from_environment(store, *, environ=None, now=None, build=None):
     """실제 1회 실행. 자동 초안 실행 파일(AIBLOG_AUTO_DAILY=1)에서만, 주 1회 허용이 유효할 때만 외부 단계를 만든다."""
@@ -506,6 +507,8 @@ def main(argv=None):
     parser.add_argument('--show', action='store_true', help='대기열과 최근 실행 5건 보기')
     parser.add_argument('--demo', action='store_true', help='가상 자료로 흐름 1회 실행(외부 호출 없음)')
     parser.add_argument('--unlock', action='store_true', help='남은 잠금 파일 제거(실행 중인 것이 없는지 확인한 뒤)')
+    parser.add_argument('--resolve-running', action='store_true',
+                        help="비정상 종료로 '실행 중'에 남은 기록을 '중단됨'으로 정리(사용량 원장을 확인한 뒤)")
     parser.add_argument('--run', action='store_true',
                         help='실제 1회 실행(자동 초안 실행 파일 전용: 키·허용 확인·네트워크 차단을 실행 파일이 준비)')
     args = parser.parse_args(argv)
@@ -516,6 +519,8 @@ def main(argv=None):
         if args.unlock:
             store.release()
             print('잠금 파일을 지웠습니다.')
+        if args.resolve_running:
+            print(f"'실행 중'으로 남은 기록 {resolve_running(store)}건을 '중단됨'으로 정리했습니다.")
         if args.show:
             print('대기열:', *(f'  {i}. {t}' for i, t in enumerate(store.queue(), 1)), sep='\n')
             for run in store.history()[-5:]:
@@ -525,7 +530,7 @@ def main(argv=None):
         if args.demo:
             record = run_once(store, DemoSteps())
             print(summary_text(record), end='')
-        elif not (args.add_topic or args.show or args.unlock):
+        elif not (args.add_topic or args.show or args.unlock or args.resolve_running):
             parser.print_help()
             return 2
     except AutoDailyError as error:

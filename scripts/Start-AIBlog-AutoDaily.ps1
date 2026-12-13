@@ -2,7 +2,8 @@
 # - 저장된 Gemini·Tavily 키(DPAPI)를 이 프로세스의 환경변수에만 넣고, 끝나면 지운다. 키는 출력하지 않는다.
 # - 사람이 주 1회 남긴 허용(permit.json)과 키 SHA-256이 맞는지는 Python(auto_daily.permit_problem)이 확인하고,
 #   맞지 않으면 외부 호출 없이 결과 파일만 남긴다.
-# - 네트워크는 앱과 같은 network_guard(공개 IP·443만)로 막는다. Claude 대조는 구독 CLI(API 키 변수 제거)만 쓴다.
+# - 네트워크는 앱과 같은 network_guard(공개 IP·443만)로 막는다. Claude 구독 대조는 켜지 않는다(무인 실행 미사용,
+#   사람이 앱 간편 검수의 'AI 의견 받기' 버튼으로만). AIBLOG_·ANTHROPIC_ 변수는 지운 채 실행한다.
 # - Blogger 호스트는 열지 않는다(업로드는 아직 없음).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -48,7 +49,6 @@ try {
     $period = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $seoul).ToString('yyyy-MM')
     $set = @{
         AIBLOG_AUTO_DAILY = '1'
-        AIBLOG_SUBSCRIPTION_REVIEW = 'claude_cli'
         PIP_DISABLE_PIP_VERSION_CHECK = '1'
     }
     $geminiKey = Read-Key (Join-Path $base 'gemini-free-v1\gemini-key.dpapi')
