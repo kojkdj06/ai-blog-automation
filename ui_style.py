@@ -79,6 +79,28 @@ SIDEBAR_BRAND = ('<p class="aib-brand">📝 AI 블로그 자동화</p>'
                  '<p class="aib-brand-sub">왼쪽 번호 순서대로 진행하세요</p>')
 
 
+# Browser auto-translation rewrote screen words (e.g. "일치" shown as "요소") because Streamlit's
+# page says lang="en". This fixed script marks the page as Korean and asks browsers not to translate.
+# It only sets page attributes; it reads no input and sends nothing.
+NO_TRANSLATE = (
+    '<script>(function () {'
+    'var root = document.documentElement;'
+    'root.setAttribute("lang", "ko");'
+    'root.setAttribute("translate", "no");'
+    'root.classList.add("notranslate");'
+    'if (document.body) { document.body.setAttribute("translate", "no"); document.body.classList.add("notranslate"); }'
+    'if (!document.querySelector(\'meta[name="google"][content="notranslate"]\')) {'
+    'var meta = document.createElement("meta"); meta.name = "google"; meta.content = "notranslate";'
+    'document.head.appendChild(meta); }'
+    '})();</script>'
+)
+
+
+def block_translation(st):
+    """Call right after set_page_config so every screen, including recovery, is covered."""
+    st.html(NO_TRANSLATE, unsafe_allow_javascript=True)
+
+
 def apply(st):
     st.html(CSS)
     st.sidebar.html(SIDEBAR_BRAND)

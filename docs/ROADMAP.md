@@ -109,6 +109,11 @@
    - 집 PC Windows(b58e9ad, 임시 worktree %TEMP%\aiblog-ui-check, 저장소의 커밋 안 된 Blogger 변경 5개 보존): Mock 전체 1084개 PASS 1079·SKIP 5·실패 0, 저장소 data/·%LOCALAPPDATA% 해시 전후 동일. 오프라인 앱 기본 메뉴 5개 오류 없음. 지적: 창 폭 1100px 이하에서 단계 표시줄 넘침, 사이드바 안내 문구 흐림.
    - 수정(12/12): 좁은 창에서 단계 표시줄 줄바꿈(1250px 이하 연결선 축소·'지금 화면' 숨김), 사이드바 안내 문구 밝게. 클라우드 관련 테스트 11개 OK. Windows 재확인 미실시.
 
+19. 브라우저 자동 번역 막기 (12/13, 브랜치 claude/project-thread-5clegj, 18번 b0ac8ce 위 별도 커밋, push만·release 미반영): 집 PC 시험 중 브라우저 자동 번역이 화면 글자를 바꿔 '일치'가 '요소'로, 검수 본문까지 바뀌어 보인 문제. 원인 추정: Streamlit 기본 페이지가 lang="en"(Streamlit 1.66.1 static/index.html 확인).
+   - 수정: ui_style.block_translation(st)를 set_page_config 바로 뒤에서 호출(복구 화면 포함 모든 화면). 고정 스크립트가 html lang="ko", translate="no", class notranslate, body translate="no", meta google=notranslate를 넣음. 입력값 읽기·외부 전송 없음. st.html(unsafe_allow_javascript=True)는 이 고정 문자열에만 사용.
+   - 테스트: test_screen_theme에 1개 추가. 클라우드 Mock 전체 1132개 중 1093 OK + 39개(Blogger 선택 패키지 미설치로 오류) 패키지 설치 후 해당 3개 파일 46개 재실행 OK, 사용자 데이터 전후 동일. 클라우드 Chromium으로 실제 앱 실행 시 html lang=ko·translate=no·meta 들어감 확인, 빈 줄 생기지 않음(높이 0).
+   - 미확인: 집 PC 실제 브라우저(Chrome/Edge)에서 번역이 실제로 멈추는지, Windows 회귀. 이미 "영어 항상 번역"이 켜져 있으면 한 번 '원본 보기'가 필요할 수 있음(추정).
+
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
    - Opus 독립 검토(12/06, df34696): release 반영 보류 권고. 회귀 1020 OK(skipped 5).
