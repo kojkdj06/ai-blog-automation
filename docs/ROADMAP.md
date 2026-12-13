@@ -108,6 +108,15 @@
    - 2차 테스트: 클라우드 Mock 전체 회귀 1084개 중 1083 OK·1 ERROR(test_simplify_2 BatchUITests 화면 응답 시간 초과, 단독 2회 4개 OK → 기존에 기록된 부하 시 시간 초과와 같은 증상), 사용자 데이터 전후 동일.
    - 집 PC Windows(b58e9ad, 임시 worktree %TEMP%\aiblog-ui-check, 저장소의 커밋 안 된 Blogger 변경 5개 보존): Mock 전체 1084개 PASS 1079·SKIP 5·실패 0, 저장소 data/·%LOCALAPPDATA% 해시 전후 동일. 오프라인 앱 기본 메뉴 5개 오류 없음. 지적: 창 폭 1100px 이하에서 단계 표시줄 넘침, 사이드바 안내 문구 흐림.
    - 수정(12/12): 좁은 창에서 단계 표시줄 줄바꿈(1250px 이하 연결선 축소·'지금 화면' 숨김), 사이드바 안내 문구 밝게. 클라우드 관련 테스트 11개 OK. Windows 재확인 미실시.
+17. 구독 AI 근거 대조(선택지 C) Mock 구현 (12/13, 브랜치 claude/project-thread-uoia7v, 296b265 기준, push만·release 미반영): 사용자 승인(Mock만, 실제 호출 금지). 설계: Claude Doc 'AI 근거 검토 자동화 설계 조사'. 상세: SUBSCRIPTION_REVIEW.md.
+   - 간편 검수 ② 위에 'AI 의견 받기' 칸: 문장 준비(로컬만) → 받는 곳·문장·자료·글자 수와 보낼 내용 표시 → 동의 체크 → '동의하고 AI 의견 받기 (1회)'. 1회 최대 3문장·문장당 후보 3개. 각 줄에 'AI 의견(제안 · 확정 아님)', 불일치·부분 일치·판단 불가 문장은 '먼저 볼 문장'으로 안내.
+   - AI 의견은 세션에만 두고 최종 검수 기록에 쓰지 않음(검수 통과 조건 불변). 원고·자료가 바뀌면 지움. 동의는 1회용.
+   - review_providers.py: 공급자 목록 코드 고정(지금 Claude CLI 1개), 공급자별 실행 인자·로그인 확인·환경변수 허용 목록·금지 옵션(--bare 등)·약관 상태(회색, 12/12 확인)·결과 꺼내기. 약관 미확인 공급자는 화면·실행 불가. 자동 전환 코드 없음.
+   - 실행 전 확인: 환경변수 허용 목록(ANTHROPIC_* 등 API 키·토큰 제거, CLAUDE_CODE_MAX_RETRIES=0) → `claude auth status --json`이 authMethod 'claude.ai'일 때만 → 원장 1건 예약. 빈 임시 폴더, 도구 끔, MCP 끔, 대화 저장 안 함, --json-schema. 결과는 기존 parse_response로 인용 위치까지 검사, 하나라도 틀리면 전체 거부.
+   - 공개 HTTPS·원본 추적 '변경 없음' 자료만 전송, 연락처·주민번호 형식·키가 섞인 문맥은 제외. 원장 %LOCALAPPDATA%\AIBlogAutomation\claude-review-v1\usage.sqlite3(해시·건수·상태만), 앱 상한 하루 10·월 100회(Gemini 앱 상한과 같은 숫자, koj 결정 대기).
+   - 실행 파일: AI블로그-Gemini무료-Claude검토-실행.cmd(= Start-AIBlog.ps1 -ClaudeReview). 기존 실행 파일은 이 칸이 꺼진 그대로.
+   - 테스트: tests/test_subscription_review.py 22개(가짜 claude 프로그램을 실제 하위 프로세스로 실행: API 키 제거·로그인 방식 차단·재시도 없음·인용 불일치 전체 거부·시간 초과·상한·동의 1회용·변조 차단·비공개 자료 제외·화면 흐름). test_network_guard 1곳 기대값 수정(실행기 param 줄에 -ClaudeReview 추가). 클라우드(Linux) Mock 전체 회귀 1105개 중 1104 OK·1 실패(그 기대값) → 수정 후 해당 파일 27개 OK, 새 파일 22개 OK. 사용자 데이터 전후 동일.
+   - 미확인: 실제 claude.exe 실행(인자 수용, Windows 인자 전달, 재시도 0 동작, .cmd 설치 시 차단), 구독 사용량 소모량, Windows 회귀, 앱 화면. 보안·외부 연결 변경 → release 반영 전 Opus 독립 검토 필요.
 
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).

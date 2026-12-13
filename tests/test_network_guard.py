@@ -258,7 +258,7 @@ class LauncherWiring(unittest.TestCase):
 
     def test_prompt_launcher_and_shortcut_pass_the_blogger_switch(self):
         prompt = (ROOT / 'scripts' / 'Start-AIBlog-GeminiFree-Prompt.ps1').read_text(encoding='utf-8-sig')
-        self.assertIn('param([switch]$Blogger)', prompt)
+        self.assertIn('param([switch]$Blogger, [switch]$ClaudeReview)', prompt)
         self.assertIn("-GeminiFree -Tavily -Blogger:$Blogger", prompt)
         self.assertIn("-GeminiFree -Blogger:$Blogger", prompt)
         shortcut = (ROOT / 'AI블로그-Gemini무료-Blogger초안-실행.cmd').read_bytes().decode('ascii')

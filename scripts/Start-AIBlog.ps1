@@ -10,7 +10,11 @@ param(
     # Add exactly two Google hosts for the Blogger private-draft screen: oauth2.googleapis.com (token exchange/refresh)
     # and www.googleapis.com (Blogger API v3). Works with offline or -GeminiFree. No GOOGLE_*/BLOGGER_* variables are
     # passed in; the OAuth client JSON is chosen on screen from a file outside the repository.
-    [switch]$Blogger
+    [switch]$Blogger,
+    # Show the subscription AI evidence check (Claude Code CLI, subscription login only) in the simple review screen.
+    # Sets AIBLOG_SUBSCRIPTION_REVIEW=claude_cli. The app strips API-key variables before running claude, checks
+    # 'claude auth status' and never falls back to another AI or an API key. Off unless this switch is given.
+    [switch]$ClaudeReview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +78,7 @@ try {
         PIP_DISABLE_PIP_VERSION_CHECK = '1'
     }
     if ($Tavily) { $set.Remove('TAVILY_ENABLE_NETWORK'); $set.Remove('TAVILY_LEDGER_PATH') }
+    if ($ClaudeReview) { $set['AIBLOG_SUBSCRIPTION_REVIEW'] = 'claude_cli' }
     foreach ($name in (@($remove) + @($set.Keys) | Sort-Object -Unique)) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, $set[$name], 'Process')
@@ -111,6 +116,9 @@ main()
         Write-Host ('Gemini variables present: ' + $(if ($present) { $present -join ', ' } else { 'none' }))
     } else {
         Write-Host ('AI Blog (offline): http://127.0.0.1:' + $port)
+    }
+    if ($ClaudeReview) {
+        Write-Host 'Subscription AI check: claude (subscription login only, API key variables removed, 1 run per consent).'
     }
     if ($Blogger) {
         Write-Host 'Blogger private-draft mode: only oauth2.googleapis.com and www.googleapis.com are added (port 443).'
