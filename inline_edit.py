@@ -62,3 +62,34 @@ def rebuild(original, typed):
     if end:
         return new[:end.start()].rstrip() + space + marks + end.group()
     return new + space + marks
+
+
+def unique_texts(sentences):
+    """글자가 원고에 한 번만 나오는 문장만 {글자: 문장}. 같은 글자가 두 번이면 어느 쪽인지 모호해 옮기지 않는다."""
+    counts = {}
+    for sentence in sentences:
+        counts[sentence['text']] = counts.get(sentence['text'], 0) + 1
+    return {s['text']: s for s in sentences if counts[s['text']] == 1}
+
+
+def carry_selections(previous, book, edited_ids):
+    """고치지 않은 문장의 근거 선택(사람 선택·자동 연결)을 새 근거 묶음으로 옮긴 사본.
+
+    문장 글자가 같고(원고에 한 번만), 같은 근거 후보가 새 묶음에서도 그 문장의 '관련' 후보일 때만 옮긴다.
+    후보 ID는 문장 글자와 원문 구절로 정해져 원고 안 위치와 무관하다. 고친 문장은 옮기지 않는다."""
+    result = dict(book, selections=dict(book['selections']), auto_links=dict(book.get('auto_links', {})))
+    fresh = unique_texts(book['sentences'])
+    old_links = previous.get('auto_links', {})
+    for sentence in unique_texts(previous['sentences']).values():
+        chosen = previous['selections'].get(sentence['sentence_id'])
+        target = fresh.get(sentence['text'])
+        if not chosen or sentence['sentence_id'] in edited_ids or target is None:
+            continue
+        if chosen not in {c['candidate_id'] for c in target['candidates']}:
+            continue
+        result['selections'][target['sentence_id']] = chosen
+        if old_links.get(sentence['sentence_id']) == chosen:
+            result['auto_links'][target['sentence_id']] = chosen
+    if not result['auto_links']:
+        result.pop('auto_links')
+    return result

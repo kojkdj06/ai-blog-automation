@@ -633,13 +633,19 @@ def apply_sentence_edit(widget_key, sentence_id, context):
     st.session_state['revision_success'] = '문장을 수정하고 이전 원고를 이력에 보존했습니다. 근거 후보 재탐색·재검증 후 작업을 저장하세요.'
 
 
-def relink_locally():
-    """근거 후보 재탐색 → 자동 연결 → 로컬 점검(4A). 모두 로컬, 외부 호출 없음. 원고 생성 직후 점검과 같은 순서."""
+def relink_locally(previous_book=None, edited_ids=()):
+    """근거 후보 재탐색 → 자동 연결 → 로컬 점검(4A). 모두 로컬, 외부 호출 없음. 원고 생성 직후 점검과 같은 순서.
+
+    previous_book이 있으면(4단계 문장 고치기) 고치지 않은 문장의 근거 선택을 먼저 옮긴다."""
+    import inline_edit
     import semantic_session
     state = st.session_state
     state.pop('simple_edit_warning', None)
     try:
         find_candidates()
+        if previous_book is not None:
+            state['evidence_candidates'] = inline_edit.carry_selections(
+                previous_book, state['evidence_candidates'], set(edited_ids))
         state['evidence_candidates'] = auto_link(state['evidence_candidates'])
         semantic_session.synchronize(state)
         semantic_session.action(state, data_dir.parent, 'local')
@@ -657,10 +663,18 @@ def relink_from_simple():
 def apply_inline_edit(widget_key, sentence_id, context):
     """4단계 화면에서 문장 하나를 고친다: 수정 이력 기록 → 근거 다시 연결·로컬 점검(외부 호출 0).
 
-    검수 규칙은 그대로다: 원고가 바뀌므로 최종 검수 판정은 새로 시작한다."""
+    최종 검수 세션은 새로 시작하고, 바뀌지 않은 문장의 판정만 조건을 따져 이어받는다(simple_review.carry_over)."""
     import inline_edit
+    import final_review
+    import simple_review
     state = st.session_state
     state.pop('simple_edit_error', None)
+    import review_scope
+    session = final_review.synchronize(state)
+    scope = review_scope.synchronize_scope(state)
+    previous = state.get(simple_review.STATE)
+    if session is None or not isinstance(previous, dict) or previous.get('epoch') != session.epoch:
+        previous = None
     book = current_candidates()
     if book is None or book['context_revision'] != context:
         state['simple_edit_error'] = '원고나 자료가 바뀌었습니다. "근거 다시 연결"을 누른 뒤 다시 고치세요.'
@@ -680,10 +694,14 @@ def apply_inline_edit(widget_key, sentence_id, context):
     state['draft_revision_history'] = state.get('draft_revision_history', []) + [entry]
     state['draft'] = after
     invalidate_manual_review()
-    relink_locally()
+    relink_locally(book, {sentence_id})
+    carried = simple_review.carry_over(state, book, previous, {sentence_id}, scope) if previous else 0
     state['simple_edit_last'] = sentence['start']
     state['simple_edit_notice'] = (f'문장 {number}을 고치고 수정 이력에 남겼습니다. 근거 연결과 로컬 점검을 다시 했습니다'
-                                   '(외부 호출 없음). 원고가 바뀌어 검수 판정은 처음부터 다시 합니다.')
+                                   '(외부 호출 없음). ' + (
+                                       f'바뀌지 않은 문장 {carried}개의 판정은 이어받았습니다. 고친 문장과 바로 앞뒤 문장, '
+                                       '자료 간 상충, 개인정보·원고 전체 확인은 다시 하세요.' if carried else
+                                       '문장 판정은 다시 해 주세요.'))
 
 
 def render_sentence_revision(sentence, book):
