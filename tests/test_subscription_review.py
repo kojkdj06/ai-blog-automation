@@ -362,12 +362,69 @@ class ScreenTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(execute.call_count, 1)
         texts = [w.value for w in app.warning] + [w.value for w in app.info]
-        self.assertTrue(any('AI 의견 (제안 · 확정 아님)' in t for t in texts))
-        self.assertTrue(any('먼저 볼 문장' in t for t in texts))
+        self.assertTrue(any(t.startswith('확인 필요 · AI가 판단하지 못함') for t in texts))
+        self.assertTrue(any(t.startswith('확인 필요 문장: 문장 ') for t in texts))
+        self.assertFalse(any('일치 후보' in t or '부분 일치' in t for t in texts))
         # 동의는 1회용: 다시 실행하려면 새로 준비·동의해야 한다.
         self.assertNotIn('동의하고 AI 의견 받기 (1회)', [b.label for b in app.button])
         # AI 의견은 판정을 채우지 않는다.
         self.assertEqual(app.session_state[sr.STATE]['rows'] if sr.STATE in app.session_state else {}, {})
+
+
+def entry(outcome, missing=(), title='자료 A'):
+    return dict(outcome=outcome, reason=f'{outcome} 이유', missing=list(missing), source_title=title, quotes=['구절'])
+
+
+class VerdictRuleTest(unittest.TestCase):
+    """문장별 대표 의견 규칙: 화면에는 '확인 필요'와 '검토 완료(문제 못 찾음)'만 보인다."""
+
+    def check(self, entries, attention, outcome, conflicts=()):
+        item = dict(entries=entries, conflicts=list(conflicts))
+        v = sub.verdict(item)
+        self.assertEqual((v['attention'], v['outcome']), (attention, outcome))
+        self.assertEqual(sub.needs_attention(item), attention)
+        return sub.row_text(item)
+
+    def test_support_wins_over_weaker_passages(self):
+        # 실제 시험(12/13)에서 본 경우: 일치 구절 + 첨부파일 이름뿐인 '근거 부족' 구절 → 경고하지 않는다.
+        kind, text = self.check([entry('supports_in_context'), entry('insufficient_evidence', title='첨부')],
+                                False, 'supports_in_context')
+        self.assertEqual(kind, 'caption')  # 초록(성공) 표시가 아님
+        self.assertTrue(text.startswith(sub.NO_ISSUE))
+        self.assertNotIn('일치', text)
+        self.assertNotIn('첨부', text)
+
+    def test_contradiction_always_warns_even_with_support(self):
+        kind, text = self.check([entry('supports_in_context'), entry('contradicts_in_context', title='자료 B')],
+                                True, 'contradicts_in_context')
+        self.assertEqual(kind, 'warning')
+        self.assertTrue(text.startswith('확인 필요 · 원문과 다르게 읽힐 수 있음'))
+        self.assertIn('자료 B', text)
+
+    def test_source_conflict_warns(self):
+        kind, text = self.check([entry('supports_in_context')], True, 'conflict', conflicts=['금액이 다름'])
+        self.assertIn('자료끼리 내용이 다를 수 있음', text)
+        self.assertIn('금액이 다름', text)
+
+    def test_partial_without_support_warns_with_missing_conditions(self):
+        kind, text = self.check([entry('omits_qualifications', ['period', 'target']), entry('insufficient_evidence')],
+                                True, 'omits_qualifications')
+        self.assertEqual(kind, 'warning')
+        self.assertIn('조건·범위가 빠졌을 수 있음 (빠진 것: 기간, 대상)', text)
+        self.assertNotIn('부분 일치', text)
+
+    def test_partial_beside_support_is_kept_as_note(self):
+        kind, text = self.check([entry('supports_in_context'), entry('omits_qualifications', ['amount'], '자료 B')],
+                                False, 'supports_in_context')
+        self.assertIn('참고: 다른 구절에서 빠진 것 지적: 금액', text)
+
+    def test_only_weak_or_no_opinion_warns(self):
+        self.check([entry('undetermined'), entry('insufficient_evidence')], True, 'insufficient_evidence')
+        self.check([entry('undetermined')], True, 'undetermined')
+        self.check([], True, 'undetermined')
+
+    def test_prompt_asks_missing_only_for_partial(self):
+        self.assertIn('missing_dimensions는 outcome이 omits_qualifications일 때만', sub.SYSTEM_SUFFIX)
 
 
 if __name__ == '__main__':

@@ -35,17 +35,11 @@ MAX_STDOUT = 256 * 1024
 LOGIN_TIMEOUT = 30
 CONSENT = ('보낼 내용(원고 문장·공개 자료 구절과 앞뒤 문맥)이 공개 자료이며 개인정보·비공개 정보가 없음을 확인했고, '
            '내 구독 계정으로 1회 보내는 것에 동의합니다.')
-OUTCOME_LABELS = {
-    'supports_in_context': '일치 후보',
-    'omits_qualifications': '부분 일치 (조건·범위 누락 의심)',
-    'contradicts_in_context': '불일치 후보',
-    'insufficient_evidence': '근거 부족',
-    'undetermined': '판단 불가',
-}
 ATTENTION = ('contradicts_in_context', 'omits_qualifications', 'insufficient_evidence', 'undetermined')
 DIMENSION_LABELS = dict(business='사업', target='대상', period='기간', amount='금액', conditions='조건')
 OPINIONS, PREVIEW, MESSAGE = 'subscription_opinions', 'subscription_preview', 'subscription_message'
-SYSTEM_SUFFIX = ' 응답은 지정된 JSON 형식 하나로만 하세요. 도구를 사용하지 마세요.'
+SYSTEM_SUFFIX = (' missing_dimensions는 outcome이 omits_qualifications일 때만 채우고, 다른 outcome에서는 빈 배열로 두세요.'
+                 ' 응답은 지정된 JSON 형식 하나로만 하세요. 도구를 사용하지 마세요.')
 
 
 class SubscriptionReviewError(ValueError):
@@ -280,15 +274,84 @@ def store(state, provider, job, result):
     state[OPINIONS] = data
 
 
+# 문장별 대표 의견 규칙 (화면에는 '확인 필요'와 '검토 완료(문제 못 찾음)' 두 가지만 보인다)
+# 1. 자료 간 충돌 가능성 또는 불일치 후보가 하나라도 있으면 → 확인 필요 (다른 구절이 일치여도 경고).
+# 2. 그렇지 않고 일치 후보 구절이 하나라도 있으면 → 그 구절 기준으로 '검토 완료, AI가 문제를 찾지 못함'.
+#    (다른 구절의 근거 부족·판단 불가는 그 구절이 덜 관련된 것일 뿐이라 경고하지 않는다.
+#     다른 구절이 지적한 빠진 조건은 참고로만 함께 적는다.)
+# 3. 일치 후보가 없으면 → 확인 필요. 사유는 부분 일치(빠진 조건) > 근거 부족 > 판단 불가 순으로 하나를 고른다.
+# 의견이 하나도 없으면 판단 불가로 본다. 어느 경우든 [일치]·[수정 필요]는 사람이 누른다.
+ATTENTION_REASONS = {
+    'contradicts_in_context': '원문과 다르게 읽힐 수 있음',
+    'omits_qualifications': '조건·범위가 빠졌을 수 있음',
+    'insufficient_evidence': '원문 근거가 부족함',
+    'undetermined': 'AI가 판단하지 못함',
+}
+FALLBACK = ('omits_qualifications', 'insufficient_evidence', 'undetermined')
+NO_ISSUE = '검토 완료 · AI가 문제를 찾지 못함 · 원문을 보고 사람이 확정'
+
+
+def verdict(item):
+    """문장 하나의 대표 의견. attention(확인 필요 여부), outcome(대표 평가), shown(근거로 보여 줄 의견들)."""
+    entries = item['entries']
+    by = lambda name: [e for e in entries if e['outcome'] == name]
+    contradicts = by('contradicts_in_context')
+    if contradicts or item['conflicts']:
+        return dict(attention=True, outcome='contradicts_in_context' if contradicts else 'conflict', shown=contradicts)
+    supports = by('supports_in_context')
+    if supports:
+        return dict(attention=False, outcome='supports_in_context', shown=supports)
+    for name in FALLBACK:
+        if by(name):
+            return dict(attention=True, outcome=name, shown=by(name))
+    return dict(attention=True, outcome='undetermined', shown=[])
+
+
 def headline(item):
-    """한 문장의 대표 의견: 가장 주의가 필요한 것."""
-    order = {name: index for index, name in enumerate(ATTENTION)}
-    entries = sorted(item['entries'], key=lambda e: order.get(e['outcome'], len(order)))
-    return entries[0]['outcome'] if entries else 'undetermined'
+    """한 문장의 대표 평가(규칙은 verdict 참고)."""
+    return verdict(item)['outcome']
 
 
 def needs_attention(item):
-    return bool(item['conflicts']) or headline(item) in ATTENTION
+    return verdict(item)['attention']
+
+
+def _missing(entries):
+    names = []
+    for entry in entries:
+        names += [m for m in entry['missing'] if m not in names]
+    return ', '.join(DIMENSION_LABELS.get(m, m) for m in names)
+
+
+def row_text(item):
+    """문장 아래에 보일 글. ('warning'|'caption', 글)."""
+    v = verdict(item)
+    lines = []
+    if v['attention']:
+        reasons = []
+        if v['outcome'] in ATTENTION_REASONS:
+            reason = ATTENTION_REASONS[v['outcome']]
+            missing = _missing(v['shown'])
+            reasons.append(reason + (f' (빠진 것: {missing})' if missing else ''))
+        if item['conflicts']:
+            reasons.append('자료끼리 내용이 다를 수 있음')
+        head = '확인 필요 · ' + ' · '.join(reasons) + ' — AI 제안, 판정은 사람이'
+        for entry in v['shown']:
+            lines.append(f'{entry["source_title"]}: {entry["reason"]}' + _quote(entry))
+        for reason in item['conflicts']:
+            lines.append('자료 간 차이: ' + reason)
+        return 'warning', '  \n'.join([head] + ['· ' + line for line in lines])
+    head = NO_ISSUE
+    others = _missing([e for e in item['entries'] if e['outcome'] == 'omits_qualifications'])
+    if others:
+        head += f' (참고: 다른 구절에서 빠진 것 지적: {others})'
+    for entry in v['shown']:
+        lines.append(f'{entry["source_title"]}' + _quote(entry))
+    return 'caption', '  \n'.join([head] + ['· ' + line for line in lines])
+
+
+def _quote(entry):
+    return (' · 근거 구절(원문 위치 확인됨): ‘' + ' / '.join(entry['quotes']) + '’') if entry['quotes'] else ''
 
 
 # ---------------------------------------------------------------- 화면 (간편 검수 안에서만 쓴다)
@@ -348,8 +411,8 @@ def render_panel(state, rows, root, *, guard=lambda f, *a: (lambda: f(*a))):
         st.caption(f'사실 문장 {total}개 중 AI 의견이 있는 문장 {sum(r["sentence"]["sentence_id"] in data["items"] for r in rows)}개')
         attention = [r for r in rows if (item := data['items'].get(r['sentence']['sentence_id'])) and needs_attention(item)]
         if attention:
-            st.warning('먼저 볼 문장(AI가 불일치·부분 일치·판단 불가로 봄): '
-                       + ', '.join(f'문장 {r["number"]}' for r in attention))
+            st.warning('확인 필요 문장: ' + ', '.join(f'문장 {r["number"]}' for r in attention)
+                       + ' (AI가 다르게 읽힐 수 있음·조건 누락·근거 부족·판단 불가로 봄)')
         message = state.get(MESSAGE)
         if message:
             getattr(st, message[0])(message[1])
@@ -385,12 +448,5 @@ def render_row(state, sentence_id):
     if not item:
         return
     import streamlit as st
-    lines = []
-    for entry in item['entries']:
-        missing = (' · 빠진 것: ' + ', '.join(DIMENSION_LABELS.get(m, m) for m in entry['missing'])) if entry['missing'] else ''
-        quote = (' · 근거 구절(원문 위치 확인됨): ‘' + ' / '.join(entry['quotes']) + '’') if entry['quotes'] else ''
-        lines.append(f'{OUTCOME_LABELS[entry["outcome"]]} ({entry["source_title"]}){missing} — {entry["reason"]}{quote}')
-    for reason in item['conflicts']:
-        lines.append('자료 간 충돌 가능성 — ' + reason)
-    text = 'AI 의견 (제안 · 확정 아님)\n' + '\n'.join('· ' + line for line in lines)
-    (st.warning if needs_attention(item) else st.info)(text)
+    kind, text = row_text(item)
+    getattr(st, kind)(text)
