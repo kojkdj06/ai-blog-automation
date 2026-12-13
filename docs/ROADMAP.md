@@ -126,6 +126,11 @@
    - 테스트: tests/test_inline_edit.py 17개(인용 표기 보존·거부, 화면에서 고치기→이력·재연결·4A·판정 초기화, 근거 다시 연결, 이어받기 범위·근거 선택 유지·해설 확인 유지·새 의심 사항이면 재판정·다시 누르면 표시 해제·완료 기록). 기존 테스트 1곳 문구 기대값 수정(test_draft_revisions 3단계 안내 문구). 클라우드(Linux) Mock 전체 회귀 1131개 PASS·실패 0, 사용자 데이터 전후 동일.
    - 미확인: Windows 회귀, 실제 앱 화면. B안은 검수 통과 조건 변경 → release 반영 전 Opus 독립 검토 필요(문제 있으면 f106cfa만 빼고 A안만 반영 가능).
 
+19. 브라우저 자동 번역 막기 (12/13, 브랜치 claude/project-thread-5clegj, 18번 b0ac8ce 위 별도 커밋, push만·release 미반영): 집 PC 시험 중 브라우저 자동 번역이 화면 글자를 바꿔 '일치'가 '요소'로, 검수 본문까지 바뀌어 보인 문제. 원인 추정: Streamlit 기본 페이지가 lang="en"(Streamlit 1.66.1 static/index.html 확인).
+   - 수정: ui_style.block_translation(st)를 set_page_config 바로 뒤에서 호출(복구 화면 포함 모든 화면). 고정 스크립트가 html lang="ko", translate="no", class notranslate, body translate="no", meta google=notranslate를 넣음. 입력값 읽기·외부 전송 없음. st.html(unsafe_allow_javascript=True)는 이 고정 문자열에만 사용.
+   - 테스트: test_screen_theme에 1개 추가. 클라우드 Mock 전체 1132개 중 1093 OK + 39개(Blogger 선택 패키지 미설치로 오류) 패키지 설치 후 해당 3개 파일 46개 재실행 OK, 사용자 데이터 전후 동일. 클라우드 Chromium으로 실제 앱 실행 시 html lang=ko·translate=no·meta 들어감 확인, 빈 줄 생기지 않음(높이 0).
+   - 미확인: 집 PC 실제 브라우저(Chrome/Edge)에서 번역이 실제로 멈추는지, Windows 회귀. 이미 "영어 항상 번역"이 켜져 있으면 한 번 '원본 보기'가 필요할 수 있음(추정).
+
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
    - Opus 독립 검토(12/06, df34696): release 반영 보류 권고. 회귀 1020 OK(skipped 5).

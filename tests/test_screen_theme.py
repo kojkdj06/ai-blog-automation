@@ -49,5 +49,18 @@ class StepBarTests(unittest.TestCase):
             self.assertIn('current" data-step="sources"', _bar(app)[0])
 
 
+class NoTranslateTests(unittest.TestCase):
+    # Browser auto-translation changed screen words ("일치" -> "요소") because the page said lang="en".
+    def test_every_screen_marks_page_korean_and_not_translatable(self):
+        with TemporaryDirectory() as tmp:
+            app = AppTest.from_string(app_source(Path(tmp), routed=True, advanced=False)).run()
+            self.assertFalse(app.exception)
+            scripts = [item.proto for item in app.get('html') if '<script>' in item.proto.body]
+            self.assertEqual(len(scripts), 1)
+            self.assertTrue(scripts[0].unsafe_allow_javascript)
+            for marker in ('"lang", "ko"', '"translate", "no"', 'notranslate'):
+                self.assertIn(marker, scripts[0].body)
+
+
 if __name__ == '__main__':
     unittest.main()
