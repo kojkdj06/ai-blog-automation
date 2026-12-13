@@ -1,0 +1,457 @@
+"""하루 1편 자동 초안 실행기 (2단계: 화면 없는 실행 흐름과 자동 점검 기준, 외부 연결 없음).
+
+흐름: 주제 대기열에서 1개 → 자료 찾기 → 원문 수집 → 원고 생성 → 근거 후보·자동 연결(로컬) → AI 대조 → 자동 점검.
+외부로 나가는 일(검색·수집·원고·대조)은 모두 호출자가 넘기는 `steps` 객체로만 한다. 이 단계에는 실제
+Tavily·Gemini·Claude·Blogger 연결이 없고, 명령줄도 가상 자료(--demo)로만 돈다. 실제 연결은 다음 단계에서
+Opus 독립 검토 뒤에 붙인다(docs/ROADMAP.md).
+
+지키는 규칙
+- 한국 날짜로 하루 1편. 그날 이미 실행 기록이 있으면(실패 포함) 다시 하지 않는다. 밀린 날은 몰아서 만들지 않는다.
+- 한 번 실행의 호출 예산을 미리 정한다(BUDGET). 넘으면 그 자리에서 멈춘다. 자동 재시도·다른 AI로 전환 없음.
+- 잠금 파일이 남아 있거나 이전 실행이 '실행 중'으로 남아 있으면(비정상 종료) 외부 호출 0건으로 멈추고 알린다.
+- 자동 점검(gate)을 모두 통과해도 '사람 최종 검수'를 대신하지 않는다. 결과는 비공개 초안 후보일 뿐이고
+  공개 게시는 사람이 한다. Blogger 업로드는 아직 연결하지 않았다(4단계).
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import uuid
+from zoneinfo import ZoneInfo
+
+from case_evidence import MARKER, auto_link
+from evidence_candidates import CURRENT_METHOD, build_candidates
+from review_scope import can_confirm_commentary, classify
+import site_notice
+from subscription_review import verdict
+import tavily_free
+
+SEOUL = ZoneInfo('Asia/Seoul')
+STORE_FOLDER = 'auto-daily-v1'
+# 한 번 실행(글 1편)에서 쓸 수 있는 최대 호출 수. 대조 1회 = 문장 최대 3개.
+BUDGET = dict(search=2, generate=1, review=3)
+SENTENCES_PER_REVIEW = 3
+MAX_REVIEW_SENTENCES = BUDGET['review'] * SENTENCES_PER_REVIEW
+MAX_COLLECT_URLS = 8
+MIN_SOURCES = 2
+# 시작 전 남은 양이 이번 예산의 몇 배 이상이어야 하는지(사람이 쓸 몫을 남김).
+RESERVE_FACTOR = 2
+DUPLICATE_OVERLAP = 0.6
+
+STATUS_TEXT = {
+    'passed': '자동 점검 통과 · 비공개 초안 후보(Blogger 업로드는 아직 연결 안 됨)',
+    'needs_review': '자동 점검 불통과 · 앱에서 사람이 검토 필요',
+    'failed': '중간에 실패 · 그날은 다시 시도하지 않음',
+    'no_topic': '대기열에 쓸 주제가 없음',
+    'already_done': '오늘은 이미 실행함',
+    'blocked': '이전 실행 기록을 확인해야 해서 시작하지 않음',
+    'quota_low': '남은 사용량이 부족해 시작하지 않음',
+}
+
+
+class AutoDailyError(Exception):
+    """정해진 문구만 담는다(키·원문을 담지 않음)."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def today(now=None):
+    return (now or datetime.now(timezone.utc)).astimezone(SEOUL).date().isoformat()
+
+
+def default_folder():
+    base = os.environ.get('LOCALAPPDATA')
+    if os.name != 'nt' or not base:
+        raise AutoDailyError('NO_FOLDER', '저장 위치(%LOCALAPPDATA%)를 확인할 수 없습니다. --dir로 폴더를 지정하세요.')
+    return Path(base) / 'AIBlogAutomation' / STORE_FOLDER
+
+
+# ---------------------------------------------------------------- 기록(대기열·실행 이력·잠금)
+
+class Store:
+    """폴더 하나에 queue.json(주제 대기열), history.json(실행 이력), run.lock(실행 중 잠금), results/를 둔다."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+
+    def _path(self, name):
+        return self.folder / name
+
+    def _read(self, name, key):
+        path = self._path(name)
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            raise AutoDailyError('STORE', f'{name} 파일을 읽지 못했습니다. 파일을 확인하세요(자동으로 고치지 않음).') from None
+        if type(data) is not dict or data.get('version') != 1 or type(data.get(key)) is not list:
+            raise AutoDailyError('STORE', f'{name} 파일 형식이 올바르지 않습니다(자동으로 고치지 않음).')
+        return data[key]
+
+    def _write(self, name, key, values):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        path = self._path(name)
+        temp = path.with_name(path.name + '.tmp')
+        temp.write_text(json.dumps({'version': 1, key: values}, ensure_ascii=False, indent=1), encoding='utf-8')
+        os.replace(temp, path)
+
+    def queue(self):
+        topics = self._read('queue.json', 'topics')
+        if any(type(t) is not str for t in topics):
+            raise AutoDailyError('STORE', 'queue.json의 주제는 글자여야 합니다.')
+        return topics
+
+    def set_queue(self, topics):
+        self._write('queue.json', 'topics', list(topics))
+
+    def add_topic(self, topic):
+        topic = ' '.join(str(topic).split())
+        if not topic:
+            raise AutoDailyError('TOPIC', '빈 주제는 넣을 수 없습니다.')
+        self.set_queue(self.queue() + [topic])
+
+    def history(self):
+        return self._read('history.json', 'runs')
+
+    def set_history(self, runs):
+        self._write('history.json', 'runs', runs)
+
+    def acquire(self):
+        """잠금 파일을 새로 만들 때만 True. 남아 있으면 지우지 않고 False(사람이 확인 후 --unlock)."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(self._path('run.lock'), 'x', encoding='utf-8') as lock:
+                lock.write(datetime.now(timezone.utc).isoformat(timespec='seconds'))
+        except FileExistsError:
+            return False
+        return True
+
+    def release(self):
+        try:
+            self._path('run.lock').unlink()
+        except FileNotFoundError:
+            pass
+
+    def save_result(self, record, draft=''):
+        folder = self.folder / 'results'
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = record['date'] + '-' + record['id'][:8]
+        (folder / (stem + '.json')).write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding='utf-8')
+        if draft:
+            (folder / (stem + '-원고.txt')).write_text(draft, encoding='utf-8')
+        (self.folder / '오늘의-자동-초안.txt').write_text(summary_text(record), encoding='utf-8')
+        return folder / (stem + '.json')
+
+
+# ---------------------------------------------------------------- 주제 고르기(로컬만)
+
+def _words(text):
+    return {w for w in re.findall(r'[0-9A-Za-z가-힣]+', text.casefold()) if len(w) >= 2 and not w.isdigit()}
+
+
+def duplicate_of(topic, used):
+    """이미 쓴 주제 중 단어가 많이 겹치는 것(겹침 비율 0.6 이상) 또는 같은 글자."""
+    words = _words(topic)
+    for old in used:
+        other = _words(old)
+        if ' '.join(topic.split()) == ' '.join(old.split()):
+            return old
+        if words and other and len(words & other) / len(words | other) >= DUPLICATE_OVERLAP:
+            return old
+    return None
+
+
+def topic_problem(topic, used, blocked_words):
+    """주제를 쓸 수 없는 이유(없으면 '')."""
+    import gemini_operating
+    try:
+        if len(topic) > gemini_operating.MAX_TOPIC_CHARS:
+            return '주제가 100자를 넘습니다.'
+        gemini_operating.check_topic(topic)
+    except Exception:
+        return '연락처·주민번호 형식·키·경로가 섞인 주제는 보내지 않습니다.'
+    if any(word and word in topic for word in blocked_words):
+        return '자동 금지 단어가 들어 있습니다.'
+    old = duplicate_of(topic, used)
+    if old:
+        return f'이미 다룬 주제와 겹칩니다: {old}'
+    return ''
+
+
+def pick_topic(queue, used, blocked_words):
+    """(고른 주제 또는 None, 건너뛴 주제 [(주제, 이유)], 남은 대기열)."""
+    skipped = []
+    for index, topic in enumerate(queue):
+        problem = topic_problem(topic, used, blocked_words)
+        if problem:
+            skipped.append((topic, problem))
+            continue
+        return topic, skipped, queue[index + 1:]
+    return None, skipped, []
+
+
+# ---------------------------------------------------------------- 예산
+
+class Budget:
+    def __init__(self, limits=None):
+        self.limits = dict(BUDGET if limits is None else limits)
+        self.used = dict.fromkeys(self.limits, 0)
+
+    def spend(self, kind):
+        if self.used[kind] >= self.limits[kind]:
+            raise AutoDailyError('BUDGET', f'이번 실행의 {kind} 예산({self.limits[kind]}회)을 다 써서 멈췄습니다.')
+        self.used[kind] += 1
+
+
+def quota_problem(steps):
+    """steps.remaining()이 있으면 남은 양이 예산의 RESERVE_FACTOR배 이상인지 본다(외부 호출 없이 원장만)."""
+    remaining = getattr(steps, 'remaining', None)
+    if remaining is None:
+        return ''
+    left = remaining()
+    for kind, need in BUDGET.items():
+        if type(left.get(kind)) is not int or left[kind] < need * RESERVE_FACTOR:
+            return f'{kind} 남은 양이 {need * RESERVE_FACTOR}회 미만입니다.'
+    return ''
+
+
+# ---------------------------------------------------------------- 자동 점검(비공개 초안 후보 기준)
+
+def fact_sentences(book):
+    """대조 대상 사실 문장: 소제목·전환·해설(숫자·인용·사실 주제 없는 문장)을 뺀 나머지."""
+    rows = []
+    for sentence in book['sentences']:
+        kind, _ = classify(sentence['text'])
+        if kind in ('transition', 'commentary') or can_confirm_commentary(sentence['text']):
+            continue
+        rows.append(sentence)
+    return rows
+
+
+def commentary_count(book):
+    return len(book['sentences']) - len(fact_sentences(book))
+
+
+def gate(draft, title, sources, book, opinions, blocked_words=()):
+    """비공개 초안으로 올려도 되는지. 통과 못 한 이유 목록(빈 목록 = 통과). 사람 최종 검수를 대신하지 않는다."""
+    import gemini_operating
+    reasons = []
+    usable = [row for row in sources if not site_notice.row_body_short(row)]
+    if len(usable) < MIN_SOURCES:
+        reasons.append(f'본문이 충분한 등록 원문이 {MIN_SOURCES}건 미만입니다({len(usable)}건).')
+    if not any(tavily_free.is_official(row.get('url', '')) for row in usable):
+        reasons.append('[공식] 출처가 하나도 없습니다.')
+    if not draft.strip():
+        reasons.append('원고가 비어 있습니다.')
+    ids = {row['source_id'] for row in sources}
+    cited = {part.strip() for found in MARKER.findall(draft) for part in re.split(r'[,;]', found)}
+    if not cited:
+        reasons.append('원고에 [자료 ID] 인용이 없습니다.')
+    elif cited - ids:
+        reasons.append('원고가 등록되지 않은 자료 ID를 인용합니다.')
+    facts = fact_sentences(book)
+    candidates = {c['candidate_id']: c for s in book['sentences'] for c in s['candidates']}
+    unlinked = [s for s in facts if s['sentence_id'] not in book['selections']]
+    if unlinked:
+        reasons.append(f'근거가 자동 연결되지 않은 사실 문장이 {len(unlinked)}개 있습니다.')
+    mismatched = [s for s in facts if candidates.get(book['selections'].get(s['sentence_id']), {})
+                  .get('numeric_review', {}).get('status') == 'suspected_mismatch']
+    if mismatched:
+        reasons.append(f'수치가 원문과 다를 수 있는 문장이 {len(mismatched)}개 있습니다.')
+    if len(facts) > MAX_REVIEW_SENTENCES:
+        reasons.append(f'사실 문장이 {len(facts)}개라 AI 대조 한도({MAX_REVIEW_SENTENCES}개)를 넘습니다.')
+    unreviewed = [s for s in facts if s['sentence_id'] not in opinions]
+    attention = [s for s in facts if s['sentence_id'] in opinions and verdict(opinions[s['sentence_id']])['attention']]
+    if unreviewed:
+        reasons.append(f'AI 대조를 받지 못한 사실 문장이 {len(unreviewed)}개 있습니다.')
+    if attention:
+        reasons.append(f'AI가 확인 필요로 본 문장이 {len(attention)}개 있습니다.')
+    try:
+        gemini_operating._sensitive(title + '\n' + draft, public=True, contacts=True)
+    except Exception:
+        reasons.append('원고에 연락처·주민번호 형식·키 같은 내용이 있습니다.')
+    if any(site_notice.is_site_notice(p) for p in re.split(r'\n\s*\n', draft) if p.strip()):
+        reasons.append('사이트 안내 문구가 원고에 들어 있습니다.')
+    if any(word and (word in draft or word in title) for word in blocked_words):
+        reasons.append('자동 금지 단어가 원고에 들어 있습니다.')
+    return reasons
+
+
+# ---------------------------------------------------------------- 실행
+
+def _chunks(rows, size):
+    return [rows[i:i + size] for i in range(0, len(rows), size)]
+
+
+def produce(topic, steps, budget):
+    """주제 1개로 원고와 점검 재료를 만든다. 외부 일은 steps만, 각 호출은 예산을 먼저 쓴다."""
+    budget.spend('search')
+    found = list(steps.search(topic))
+    urls = [row['url'] for row in found if row.get('official')][:MAX_COLLECT_URLS]
+    urls += [row['url'] for row in found if not row.get('official')][:MAX_COLLECT_URLS - len(urls)]
+    if not urls:
+        raise AutoDailyError('NO_RESULTS', '검색 결과에 수집할 HTTPS 자료가 없습니다.')
+    sources = list(steps.collect(urls))
+    usable = [row for row in sources if not site_notice.row_body_short(row)]
+    if len(usable) < MIN_SOURCES or not any(tavily_free.is_official(row.get('url', '')) for row in usable):
+        # 돈이 드는 원고 생성 전에 멈춘다.
+        raise AutoDailyError('FEW_SOURCES', '본문이 충분한 공식 자료를 모으지 못해 원고를 만들지 않았습니다.')
+    budget.spend('generate')
+    draft = steps.generate(topic, usable)
+    if type(draft) is not str or not draft.strip():
+        raise AutoDailyError('EMPTY_DRAFT', '원고가 비어 있습니다.')
+    book = auto_link(build_candidates(draft, usable, topic, method=CURRENT_METHOD))
+    facts = fact_sentences(book)
+    opinions = {}
+    for group in _chunks(facts, SENTENCES_PER_REVIEW)[:BUDGET['review']]:
+        budget.spend('review')
+        result = steps.review(topic, draft, usable, book, [s['sentence_id'] for s in group])
+        opinions.update({sid: item for sid, item in result.items() if sid in {s['sentence_id'] for s in group}})
+    return dict(draft=draft, sources=usable, book=book, opinions=opinions, facts=len(facts))
+
+
+def run_once(store, steps, *, now=None, blocked_words=()):
+    """하루 1회 실행. 결과 기록(dict)을 돌려주고 결과 파일을 남긴다."""
+    date = today(now)
+    record = dict(id=str(uuid.uuid4()), date=date, topic='', status='', reasons=[], skipped=[],
+                  used={}, started=(now or datetime.now(timezone.utc)).isoformat(timespec='seconds'))
+    if not store.acquire():
+        record.update(status='blocked', reasons=['잠금 파일(run.lock)이 남아 있습니다. 다른 실행이 진행 중이거나 비정상 '
+                                                 '종료됐습니다. 확인 후 --unlock으로 풀어 주세요.'])
+        store.save_result(record)
+        return record
+    try:
+        runs = store.history()
+        if any(run.get('date') == date for run in runs):
+            record.update(status='already_done', reasons=['오늘(한국 날짜) 실행 기록이 이미 있습니다.'])
+            return record
+        if any(run.get('status') == 'running' for run in runs):
+            record.update(status='blocked', reasons=['이전 실행이 끝나지 않은 채 남아 있습니다. 사용량 원장과 Blogger를 '
+                                                     '확인한 뒤 history.json에서 그 기록을 정리하세요.'])
+            store.save_result(record)
+            return record
+        problem = quota_problem(steps)
+        if problem:
+            record.update(status='quota_low', reasons=[problem])
+            store.save_result(record)
+            return record
+        used = [run['topic'] for run in runs if run.get('topic')]
+        topic, skipped, rest = pick_topic(store.queue(), used, blocked_words)
+        record['skipped'] = [dict(topic=t, reason=r) for t, r in skipped]
+        if topic is None:
+            store.set_queue([])
+            # 외부 호출이 없었으므로 오늘 실행으로 치지 않는다(주제를 넣고 다시 실행 가능).
+            record.update(status='no_topic', reasons=['대기열에 쓸 수 있는 주제가 없습니다. 주제를 추가해 주세요.'])
+            store.save_result(record)
+            return record
+        # 외부 호출 전에 '실행 중'을 먼저 남긴다. 도중에 프로그램이 죽으면 다음 실행이 멈추고 알린다.
+        record.update(topic=topic, status='running')
+        store.set_queue(rest)
+        store.set_history(runs + [dict(record)])
+        budget = Budget()
+        made = None
+        try:
+            made = produce(topic, steps, budget)
+            reasons = gate(made['draft'], topic, made['sources'], made['book'], made['opinions'], blocked_words)
+            record.update(status='needs_review' if reasons else 'passed', reasons=reasons,
+                          facts=made['facts'], commentary=commentary_count(made['book']),
+                          sources=len(made['sources']))
+        except AutoDailyError as error:
+            record.update(status='failed', reasons=[str(error)], code=error.code)
+        except Exception:
+            record.update(status='failed', reasons=['처리 중 예상하지 못한 오류가 났습니다. 다시 시도하지 않습니다.'],
+                          code='UNKNOWN')
+        record['used'] = dict(budget.used)
+        record['finished'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        store.set_history(runs + [dict(record)])
+        store.save_result(record, made['draft'] if made else '')
+        return record
+    finally:
+        store.release()
+
+
+def summary_text(record):
+    lines = [f"[{record['date']}] {STATUS_TEXT.get(record['status'], record['status'])}"]
+    if record.get('topic'):
+        lines.append('주제: ' + record['topic'])
+    if 'facts' in record:
+        lines.append(f"사실 문장 {record['facts']}개(AI 대조 대상) · 해설·소제목 {record['commentary']}개(대조 안 함) · "
+                     f"자료 {record['sources']}건")
+    if record.get('used'):
+        lines.append('사용: ' + ', '.join(f'{k} {v}회' for k, v in record['used'].items()))
+    lines += ['- ' + reason for reason in record.get('reasons', [])]
+    lines += [f"- 건너뛴 주제: {row['topic']} ({row['reason']})" for row in record.get('skipped', [])]
+    lines.append('공개 게시는 사람이 합니다. 자동 점검 통과는 사람 최종 검수를 대신하지 않습니다.')
+    return '\n'.join(lines) + '\n'
+
+
+# ---------------------------------------------------------------- 명령줄(가상 자료만)
+
+class DemoSteps:
+    """외부 연결 없이 흐름을 보여 주는 가상 단계. 실제 Tavily·Gemini·Claude를 부르지 않는다."""
+
+    def __init__(self):
+        from manual_sources import make_source
+        self._make = make_source
+
+    def search(self, topic):
+        return [dict(url='https://www.example.go.kr/demo/1', official=True),
+                dict(url='https://www.example.go.kr/demo/2', official=True)]
+
+    def collect(self, urls):
+        main = ('「가상청년수당」은 만 19세부터 34세까지의 청년을 대상으로 합니다. 「가상청년수당」 지원 금액은 월 10만 원이며 '
+                '최대 12개월 동안 지급합니다. 「가상청년수당」 신청은 2027년 1월 2일부터 1월 31일까지 온라인으로 받습니다. ') * 3
+        desk = '가상 기관은 정책 안내 상담 창구를 운영합니다. 상담은 평일 오전 9시부터 오후 6시까지 받습니다. ' * 8
+        return [self._make('「가상청년수당」 안내', '가상 기관', url=urls[0], published_at='2026-12-01', text=main),
+                self._make('가상 기관 상담 창구', '가상 기관', url=urls[1], published_at='2026-12-01', text=desk)]
+
+    def generate(self, topic, sources):
+        sid = sources[0]['source_id']
+        return (f'「가상청년수당」은 만 19세부터 34세까지의 청년을 대상으로 합니다 [자료 ID: {sid}].\n\n'
+                f'「가상청년수당」 지원 금액은 월 10만 원이며 최대 12개월 동안 지급합니다 [자료 ID: {sid}].')
+
+    def review(self, topic, draft, sources, book, sentence_ids):
+        return {sid: dict(entries=[dict(outcome='supports_in_context', reason='가상 대조', missing=[],
+                                        source_title='가상 자료', quotes=[])], conflicts=[])
+                for sid in sentence_ids}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='하루 1편 자동 초안 (2단계: 가상 자료로만 실행)')
+    parser.add_argument('--dir', help='대기열·이력·결과를 둘 폴더(생략하면 %%LOCALAPPDATA%%\\AIBlogAutomation\\auto-daily-v1)')
+    parser.add_argument('--add-topic', action='append', default=[], help='주제를 대기열 끝에 추가')
+    parser.add_argument('--show', action='store_true', help='대기열과 최근 실행 5건 보기')
+    parser.add_argument('--demo', action='store_true', help='가상 자료로 흐름 1회 실행(외부 호출 없음)')
+    parser.add_argument('--unlock', action='store_true', help='남은 잠금 파일 제거(실행 중인 것이 없는지 확인한 뒤)')
+    args = parser.parse_args(argv)
+    try:
+        store = Store(args.dir or default_folder())
+        for topic in args.add_topic:
+            store.add_topic(topic)
+        if args.unlock:
+            store.release()
+            print('잠금 파일을 지웠습니다.')
+        if args.show:
+            print('대기열:', *(f'  {i}. {t}' for i, t in enumerate(store.queue(), 1)), sep='\n')
+            for run in store.history()[-5:]:
+                print(f"{run['date']} {run.get('topic', '')} → {STATUS_TEXT.get(run['status'], run['status'])}")
+        if args.demo:
+            record = run_once(store, DemoSteps())
+            print(summary_text(record), end='')
+        elif not (args.add_topic or args.show or args.unlock):
+            print('실제 Tavily·Gemini·Claude·Blogger 연결은 아직 없습니다(다음 단계). --demo로 가상 실행만 할 수 있습니다.')
+            return 2
+    except AutoDailyError as error:
+        print(error)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
