@@ -2318,6 +2318,7 @@ def render_settings():
 
 # Appearance only (wide screen, tab title). Colors live in .streamlit/config.toml.
 st.set_page_config(page_title='AI 블로그 자동화', page_icon='📝', layout='wide')
+ui_style.block_translation(st)
 
 # Must precede widgets, version syncing, manual-save controls and readiness checks.
 if restore_incomplete(st.session_state):
