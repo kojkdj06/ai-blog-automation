@@ -95,7 +95,15 @@ class ProviderRegistryTests(unittest.TestCase):
                                          'GEMINI_API_KEY': 'g', 'CLAUDE_CODE_MAX_RETRIES': '10',
                                          'CLAUDE_CONFIG_DIR': '/c', 'HTTPS_PROXY': 'http://p'})
         self.assertEqual(env, {'PATH': '/bin', 'CLAUDE_CONFIG_DIR': '/c', 'CLAUDE_CODE_MAX_RETRIES': '0',
-                               'DISABLE_AUTOUPDATER': '1', 'DISABLE_TELEMETRY': '1'})
+                               'DISABLE_AUTOUPDATER': '1', 'DISABLE_TELEMETRY': '1',
+                               'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '1', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1'})
+
+    def test_personal_memory_files_are_never_sent(self):
+        # 사용자 환경에서 0으로 켜 두어도(자동 메모리 강제 켜기) CLI에는 항상 끈 값으로 넘어간다.
+        env = rp.CLAUDE_CLI.environment({'PATH': '/bin', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '0',
+                                         'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '0'})
+        self.assertEqual(env['CLAUDE_CODE_DISABLE_CLAUDE_MDS'], '1')
+        self.assertEqual(env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'], '1')
 
     def test_run_arguments_turn_off_tools_and_never_use_bare(self):
         args = rp.claude_run_args({'type': 'object'}, '지시')
@@ -164,6 +172,7 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
                          'CLAUDE_CODE_RETRY_WATCHDOG'):
                 self.assertNotIn(name, call['env'])
             self.assertEqual(call['env']['CLAUDE_CODE_MAX_RETRIES'], '0')
+            self.assertEqual(call['env']['CLAUDE_CODE_DISABLE_CLAUDE_MDS'], '1')
             self.assertNotIn('--bare', call['args'])
             self.assertEqual(os.listdir(call['cwd']) if os.path.exists(call['cwd']) else [], [])
         self.assertEqual(json.loads(calls[1]['stdin']), job['prepared']['input'])

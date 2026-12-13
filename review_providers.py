@@ -72,6 +72,8 @@ class Provider:
 #     oauth_token, api_key, api_key_helper, third_party 중 하나.
 #   https://code.claude.com/docs/en/headless  --bare는 구독 로그인을 쓰지 않음. --json-schema 결과는 structured_output.
 #   https://code.claude.com/docs/en/errors  CLAUDE_CODE_MAX_RETRIES로 재시도 횟수 조절(기본 10).
+#   https://code.claude.com/docs/en/env-vars  CLAUDE_CODE_DISABLE_CLAUDE_MDS=1: 사용자·프로젝트·자동 메모리 CLAUDE.md를
+#     context에 넣지 않음. CLAUDE_CODE_DISABLE_AUTO_MEMORY=1: 자동 메모리를 만들지도 읽지도 않음(2026-12-13 재확인).
 CLAUDE_TERMS = Terms(
     status=TERMS_GRAY, checked_on='2026-12-12',
     sources=('https://code.claude.com/docs/en/legal-and-compliance', 'https://www.anthropic.com/legal/consumer-terms',
@@ -87,7 +89,9 @@ CLAUDE_CLI = Provider(
     # CLAUDE_CONFIG_DIR: 사용자가 로그인 폴더를 따로 쓰는 경우. 로그인 방식은 실행 직전 auth status로 다시 확인한다.
     keep_env=('CLAUDE_CONFIG_DIR',),
     # 재시도 0회(앱 규칙: 자동 재시도 금지). 0이 '재시도 없음'으로 동작하는지는 실제 실행에서 확인 필요.
-    set_env=(('CLAUDE_CODE_MAX_RETRIES', '0'), ('DISABLE_AUTOUPDATER', '1'), ('DISABLE_TELEMETRY', '1')),
+    # CLAUDE.md·자동 메모리 끔: 동의 화면에 보여 준 내용 밖의 개인 메모(사용자 전역 CLAUDE.md 등)가 함께 나가지 않게.
+    set_env=(('CLAUDE_CODE_MAX_RETRIES', '0'), ('DISABLE_AUTOUPDATER', '1'), ('DISABLE_TELEMETRY', '1'),
+             ('CLAUDE_CODE_DISABLE_CLAUDE_MDS', '1'), ('CLAUDE_CODE_DISABLE_AUTO_MEMORY', '1')),
     forbidden_args=('--bare', '--dangerously-skip-permissions', '--allow-dangerously-skip-permissions',
                     '--continue', '--resume', '--add-dir', '--mcp-config', '--plugin-dir', '--settings'))
 

@@ -13,7 +13,7 @@
    공개 HTTPS로 수집했고 원본 추적이 '변경 없음'인 자료만. 연락처·주민번호 형식·키가 섞인 문맥은 뺀다.
 2. 받는 곳·문장 수·자료 수·글자 수와 보낼 내용 전체를 보여 준다. 동의 체크 → "동의하고 AI 의견 받기 (1회)".
 3. 실행 직전: 내용이 준비 때와 같은지 다시 계산 → 환경변수를 허용 목록만 남김(API 키·토큰·다른 공급자 설정 제거,
-   `CLAUDE_CODE_MAX_RETRIES=0`) → `claude auth status --json`이 `authMethod: claude.ai`일 때만 진행 → 원장 1건 예약.
+   `CLAUDE_CODE_MAX_RETRIES=0`, CLAUDE.md·자동 메모리 끔 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`·`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`) → `claude auth status --json`이 `authMethod: claude.ai`일 때만 진행 → 원장 1건 예약.
 4. 빈 임시 폴더에서 `claude -p --output-format json --json-schema … --system-prompt … --tools "" --strict-mcp-config
    --no-session-persistence --disable-slash-commands --model sonnet` 실행(질문은 표준 입력). `--bare` 금지.
 5. `structured_output`만 꺼내 기존 `semantic_review.parse_response`로 검사(인용이 보낸 원문 위치와 정확히 같아야 하고

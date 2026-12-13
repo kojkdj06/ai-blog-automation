@@ -117,6 +117,7 @@
    - 실행 파일: AI블로그-Gemini무료-Claude검토-실행.cmd(= Start-AIBlog.ps1 -ClaudeReview). 기존 실행 파일은 이 칸이 꺼진 그대로.
    - 테스트: tests/test_subscription_review.py 22개(가짜 claude 프로그램을 실제 하위 프로세스로 실행: API 키 제거·로그인 방식 차단·재시도 없음·인용 불일치 전체 거부·시간 초과·상한·동의 1회용·변조 차단·비공개 자료 제외·화면 흐름). test_network_guard 1곳 기대값 수정(실행기 param 줄에 -ClaudeReview 추가). 클라우드(Linux) Mock 전체 회귀 1105개 중 1104 OK·1 실패(그 기대값) → 수정 후 해당 파일 27개 OK, 새 파일 22개 OK. 사용자 데이터 전후 동일.
    - 미확인: 실제 claude.exe 실행(인자 수용, Windows 인자 전달, 재시도 0 동작, .cmd 설치 시 차단), 구독 사용량 소모량, Windows 회귀, 앱 화면. 보안·외부 연결 변경 → release 반영 전 Opus 독립 검토 필요.
+   - Opus 독립 검토(12/13, 보고서 project-files reviews/subscription-review-11d7276.md) 필수 1건 반영: CLI 환경에 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1·CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 고정(사용자 전역 CLAUDE.md·자동 메모리가 동의 화면 밖으로 전송되지 않게, 공식 env-vars 문서 재확인). Mock 전체 1107 PASS. 권장 개선 7건은 미반영(남은 과제). 남은 것: 집 PC 실제 1회 시험(승인), release 반영(승인).
 
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
