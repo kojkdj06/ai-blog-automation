@@ -1,9 +1,10 @@
-"""하루 1편 자동 초안 실행기 (2단계: 화면 없는 실행 흐름과 자동 점검 기준, 외부 연결 없음).
+"""하루 1편 자동 초안 실행기: 화면 없는 실행 흐름과 자동 점검 기준. 실제 단계는 auto_steps.py.
 
 흐름: 주제 대기열에서 1개 → 자료 찾기 → 원문 수집 → 원고 생성 → 근거 후보·자동 연결(로컬) → AI 대조 → 자동 점검.
-외부로 나가는 일(검색·수집·원고·대조)은 모두 호출자가 넘기는 `steps` 객체로만 한다. 이 단계에는 실제
-Tavily·Gemini·Claude·Blogger 연결이 없고, 명령줄도 가상 자료(--demo)로만 돈다. 실제 연결은 다음 단계에서
-Opus 독립 검토 뒤에 붙인다(docs/ROADMAP.md).
+외부로 나가는 일(검색·수집·원고·대조)은 모두 넘겨받은 `steps` 객체로만 한다. --demo는 가상 단계(DemoSteps),
+--run은 실제 단계(auto_steps.RealSteps)이며 --run은 자동 초안 실행 파일(scripts/Start-AIBlog-AutoDaily.ps1)이
+키·네트워크 차단을 준비하고, 사람이 주 1회 남긴 자동 실행 허용(permit.json)이 유효할 때만 외부 단계를 만든다.
+Blogger 업로드는 아직 없다(4단계).
 
 지키는 규칙
 - 한국 날짜로 하루 1편. 그날 이미 실행 기록이 있으면(실패 포함) 다시 하지 않는다. 밀린 날은 몰아서 만들지 않는다.
@@ -13,7 +14,7 @@ Opus 독립 검토 뒤에 붙인다(docs/ROADMAP.md).
   공개 게시는 사람이 한다. Blogger 업로드는 아직 연결하지 않았다(4단계).
 """
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,10 @@ MIN_SOURCES = 2
 # 시작 전 남은 양이 이번 예산의 몇 배 이상이어야 하는지(사람이 쓸 몫을 남김).
 RESERVE_FACTOR = 2
 DUPLICATE_OVERLAP = 0.6
+# 사람이 주 1회 남기는 자동 실행 허용(Gemini 무료 등급·결제 미연결, Tavily 무료 요금제 확인 포함). 실행 파일이 쓴다.
+PERMIT_FILE = 'permit.json'
+PERMIT_DAYS = 7
+BLOCKED_WORDS_FILE = 'blocked-words.txt'
 
 STATUS_TEXT = {
     'passed': '자동 점검 통과 · 비공개 초안 후보(Blogger 업로드는 아직 연결 안 됨)',
@@ -49,6 +54,7 @@ STATUS_TEXT = {
     'already_done': '오늘은 이미 실행함',
     'blocked': '이전 실행 기록을 확인해야 해서 시작하지 않음',
     'quota_low': '남은 사용량이 부족해 시작하지 않음',
+    'not_permitted': '주 1회 자동 실행 허용이 없거나 만료돼 시작하지 않음',
 }
 
 
@@ -138,6 +144,17 @@ class Store:
         except FileNotFoundError:
             pass
 
+    def blocked_words(self):
+        """자동 금지 단어(한 줄에 하나, # 줄은 설명). 근무지 관련 단어는 저장소가 아니라 이 PC 파일에만 둔다."""
+        path = self._path(BLOCKED_WORDS_FILE)
+        if not path.exists():
+            return ()
+        try:
+            lines = path.read_text(encoding='utf-8-sig').splitlines()
+        except (OSError, ValueError):
+            raise AutoDailyError('STORE', f'{BLOCKED_WORDS_FILE}을 읽지 못했습니다.') from None
+        return tuple(line.strip() for line in lines if line.strip() and not line.strip().startswith('#'))
+
     def save_result(self, record, draft=''):
         folder = self.folder / 'results'
         folder.mkdir(parents=True, exist_ok=True)
@@ -147,6 +164,36 @@ class Store:
             (folder / (stem + '-원고.txt')).write_text(draft, encoding='utf-8')
         (self.folder / '오늘의-자동-초안.txt').write_text(summary_text(record), encoding='utf-8')
         return folder / (stem + '.json')
+
+
+# ---------------------------------------------------------------- 주 1회 자동 실행 허용
+
+def permit_problem(folder, environ, now=None):
+    """자동 실행 허용이 유효하지 않은 이유(유효하면 ''). 외부 호출 없음.
+
+    permit.json = {"version": 1, "confirmed_at": 시각(시간대 포함), "days": 7,
+                   "gemini_key_sha256": …, "tavily_key_sha256": …}. 사람이 확인한 지 7일 안이고,
+    지금 실행 파일이 넣은 키가 그때 확인한 키와 같아야 한다(키를 바꾸면 다시 확인)."""
+    now = now or datetime.now(timezone.utc)
+    path = Path(folder) / PERMIT_FILE
+    if not path.is_file():
+        return '자동 실행 허용 기록이 없습니다. 자동 초안 허용 실행 파일로 주 1회 확인하세요.'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        stamp = datetime.fromisoformat(data['confirmed_at'])
+        if (type(data) is not dict or data.get('version') != 1 or data.get('days') != PERMIT_DAYS
+                or stamp.utcoffset() is None):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return '자동 실행 허용 기록의 형식이 올바르지 않습니다. 다시 확인하세요.'
+    if not stamp <= now < stamp + timedelta(days=PERMIT_DAYS):
+        return f'자동 실행 허용이 만료됐습니다({PERMIT_DAYS}일). 자동 초안 허용 실행 파일로 다시 확인하세요.'
+    for field, variable in (('gemini_key_sha256', 'GEMINI_FREE_KEY_SHA256'),
+                            ('tavily_key_sha256', 'TAVILY_FREE_KEY_SHA256')):
+        value = data.get(field)
+        if type(value) is not str or not re.fullmatch('[0-9a-f]{64}', value) or environ.get(variable) != value:
+            return '허용할 때 확인한 키와 지금 키가 다릅니다. 다시 확인하세요.'
+    return ''
 
 
 # ---------------------------------------------------------------- 주제 고르기(로컬만)
@@ -308,12 +355,18 @@ def produce(topic, steps, budget):
         raise AutoDailyError('EMPTY_DRAFT', '원고가 비어 있습니다.')
     book = auto_link(build_candidates(draft, usable, topic, method=CURRENT_METHOD))
     facts = fact_sentences(book)
-    opinions = {}
+    opinions, review_error = {}, ''
     for group in _chunks(facts, SENTENCES_PER_REVIEW)[:BUDGET['review']]:
         budget.spend('review')
-        result = steps.review(topic, draft, usable, book, [s['sentence_id'] for s in group])
+        try:
+            result = steps.review(topic, draft, usable, book, [s['sentence_id'] for s in group])
+        except AutoDailyError as error:
+            # 원고는 이미 만들어졌으므로 남기고, 대조는 여기서 멈춘다(재시도 없음). 자동 점검은 불통과가 된다.
+            review_error = f'AI 대조가 중간에 멈췄습니다: {error}'
+            break
         opinions.update({sid: item for sid, item in result.items() if sid in {s['sentence_id'] for s in group}})
-    return dict(draft=draft, sources=usable, book=book, opinions=opinions, facts=len(facts))
+    return dict(draft=draft, sources=usable, book=book, opinions=opinions, facts=len(facts),
+                review_error=review_error)
 
 
 def run_once(store, steps, *, now=None, blocked_words=()):
@@ -359,6 +412,8 @@ def run_once(store, steps, *, now=None, blocked_words=()):
         try:
             made = produce(topic, steps, budget)
             reasons = gate(made['draft'], topic, made['sources'], made['book'], made['opinions'], blocked_words)
+            if made['review_error']:
+                reasons.insert(0, made['review_error'])
             record.update(status='needs_review' if reasons else 'passed', reasons=reasons,
                           facts=made['facts'], commentary=commentary_count(made['book']),
                           sources=len(made['sources']))
@@ -422,13 +477,37 @@ class DemoSteps:
                 for sid in sentence_ids}
 
 
+def run_from_environment(store, *, environ=None, now=None, build=None):
+    """실제 1회 실행. 자동 초안 실행 파일(AIBLOG_AUTO_DAILY=1)에서만, 주 1회 허용이 유효할 때만 외부 단계를 만든다."""
+    environ = os.environ if environ is None else environ
+    if environ.get('AIBLOG_AUTO_DAILY') != '1':
+        print('실제 실행은 자동 초안 실행 파일로만 합니다(키·네트워크 차단을 실행 파일이 준비).')
+        return 2
+    problem = permit_problem(store.folder, environ, now)
+    if problem:
+        record = dict(id=str(uuid.uuid4()), date=today(now), topic='', status='not_permitted', reasons=[problem],
+                      skipped=[], used={})
+        store.save_result(record)
+        print(summary_text(record), end='')
+        return 0
+    if build is None:
+        import auto_steps
+        build = auto_steps.build
+    steps = build(Path(__file__).resolve().parent, environ=environ)
+    record = run_once(store, steps, now=now, blocked_words=store.blocked_words())
+    print(summary_text(record), end='')
+    return 0
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='하루 1편 자동 초안 (2단계: 가상 자료로만 실행)')
+    parser = argparse.ArgumentParser(description='하루 1편 자동 초안 (--demo: 가상 실행, --run: 자동 초안 실행 파일 전용)')
     parser.add_argument('--dir', help='대기열·이력·결과를 둘 폴더(생략하면 %%LOCALAPPDATA%%\\AIBlogAutomation\\auto-daily-v1)')
     parser.add_argument('--add-topic', action='append', default=[], help='주제를 대기열 끝에 추가')
     parser.add_argument('--show', action='store_true', help='대기열과 최근 실행 5건 보기')
     parser.add_argument('--demo', action='store_true', help='가상 자료로 흐름 1회 실행(외부 호출 없음)')
     parser.add_argument('--unlock', action='store_true', help='남은 잠금 파일 제거(실행 중인 것이 없는지 확인한 뒤)')
+    parser.add_argument('--run', action='store_true',
+                        help='실제 1회 실행(자동 초안 실행 파일 전용: 키·허용 확인·네트워크 차단을 실행 파일이 준비)')
     args = parser.parse_args(argv)
     try:
         store = Store(args.dir or default_folder())
@@ -441,11 +520,13 @@ def main(argv=None):
             print('대기열:', *(f'  {i}. {t}' for i, t in enumerate(store.queue(), 1)), sep='\n')
             for run in store.history()[-5:]:
                 print(f"{run['date']} {run.get('topic', '')} → {STATUS_TEXT.get(run['status'], run['status'])}")
+        if args.run:
+            return run_from_environment(store)
         if args.demo:
             record = run_once(store, DemoSteps())
             print(summary_text(record), end='')
         elif not (args.add_topic or args.show or args.unlock):
-            print('실제 Tavily·Gemini·Claude·Blogger 연결은 아직 없습니다(다음 단계). --demo로 가상 실행만 할 수 있습니다.')
+            parser.print_help()
             return 2
     except AutoDailyError as error:
         print(error)

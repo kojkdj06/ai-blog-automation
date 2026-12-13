@@ -129,6 +129,15 @@
    - tests/test_auto_daily.py 15개(통과 흐름·하루 1회·밀린 날·잠금·비정상 종료·실패 무재시도·자료 부족 시 원고 생성 안 함·대조 3회 상한·AI 확인 필요·수치 위조·주제 건너뜀·금지 단어·남은 양 부족·빈 대기열·손상 기록 보존·명령줄). 클라우드(Linux) Mock 전체 회귀 1129개 OK, 사용자 데이터 불변. Windows 회귀 미확인.
    - 다음(3단계, 승인·Opus 검토 필요): 실제 단계 연결(Tavily 승인·Gemini 전송·구독 대조를 화면 없이), Gemini 주 1회 자동 실행 허용 확인, 원장 남은 양 확인(remaining). 4단계: Blogger 갱신 토큰 DPAPI 저장·자동 초안 전송 조건(OAuth 테스트 상태는 7일 만료). 5단계: 집 PC 실제 1회. 6단계: 작업 스케줄러 등록.
 
+19. 하루 1편 자동 초안 3단계: 실제 단계 연결·주 1회 자동 실행 허용 (12/13, 브랜치 claude/project-thread-ce3uqx, 18번 위, push만·release 미반영): 사용자 결정 "2번은 추천대로". 실제 호출은 하지 않았음(테스트는 전부 가짜 단계).
+   - auto_steps.py(새 파일) RealSteps: 검색=tavily_free.availability→ensure_ledger→승인 1회→검색 1회(앱과 같은 원장), 수집=web_batch.collect_batch, 원고=default_generation_sources→prepare_generation(참고 메모 없음)→approve(public_confirmed=True)→send_generation 1회, 대조=subscription_review.prepare→execute(구독 CLI 경로 그대로)→store. 남은 양=Tavily·Gemini·구독 원장 읽기만, 미확정 기록이 있으면 0.
+   - 돈 규칙 변경(Opus 독립 검토 필수): 화면의 '동의하고 원고 생성'과 실행 파일의 '오늘 확인 y' 대신, 사람이 주 1회 남기는 허용(permit.json: 확인 시각·7일·Gemini/Tavily 키 SHA-256)이 유효하고 지금 키와 같을 때만 실제 단계를 만든다(auto_daily.permit_problem). 허용이 없거나 만료되면 외부 호출 0건, 그날 실행으로 치지 않음.
+   - 대조가 중간에 실패하면(한도·로그인 등) 원고는 남기고 '검토 필요'로 끝냄(재시도 없음).
+   - 자동 금지 단어: 이 PC의 auto-daily-v1\blocked-words.txt(저장소에 넣지 않음).
+   - 실행 파일: AI블로그-자동초안-주1회허용.cmd(scripts/Confirm-AIBlog-AutoDaily.ps1: 저장된 키 SHA만 읽고 3가지 y/n 후 permit.json 기록, 외부 호출 없음), AI블로그-자동초안-지금1회실행.cmd(scripts/Start-AIBlog-AutoDaily.ps1: 키를 프로세스 환경변수에만, ANTHROPIC_ 등 제거, network_guard 공개 IP·443만, Blogger 호스트 안 엶, AIBLOG_AUTO_DAILY=1로 auto_daily --run). PowerShell 구문 검사만 클라우드 pwsh로 통과, Windows 실행 미확인.
+   - tests/test_auto_steps.py 13개(허용 유효·만료·미래·시간대 없음·기간 변조·다른 키·손상, 실행 파일 없이 실행 불가, 허용 없으면 단계 생성 0, 금지 단어 파일, 대조 실패 시 원고 보존, 설정 없으면 남은 양 0, 검색 꺼짐이면 공급자 호출 0, 원고 동의 1·전송 1, Gemini 거부 시 전송 0, 공개 자료 없으면 전송 0, 구독 스위치 필요, 대조 1회 경로). 클라우드 Mock 전체 회귀 1142개: 1회차 1 ERROR(기존 간헐 화면 시간 초과로 추정, 종류 미확인), 재실행에서 ERROR 없음. 사용자 데이터 불변.
+   - 다음: Opus 독립 검토 → 4단계 Blogger 갱신 토큰 DPAPI·자동 초안 전송 조건 → 5단계 집 PC 실제 1회(승인).
+
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
    - Opus 독립 검토(12/06, df34696): release 반영 보류 권고. 회귀 1020 OK(skipped 5).
