@@ -188,3 +188,34 @@ def render_scope_choice(state, start, text):
                 action_button(st.form_submit_button, '안내 문장으로 확인', on_click=submit)
         elif selected != 'transition':
             st.caption('사실·수치·날짜·대상·조건 또는 판단하기 어려운 표현은 안내 문장으로 제외할 수 없습니다.')
+
+
+CARRIED = ' (문장 수정 전 결정 이어받음)'
+
+
+def carry_scope(state, previous, previous_book, edited_ids):
+    """4단계 '이 문장 고치기' 뒤, 고치지 않은 문장의 범위 결정(해설·안내 확인 등)을 새 원고에 다시 기록한다.
+
+    previous는 고치기 전 Scope다. 문장 글자가 같고 원고에 한 번만 나오는 문장만, 기존 set_scope 검사를 그대로
+    거쳐 기록한다(이유 끝에 '문장 수정 전 결정 이어받음'). 다시 기록한 수를 돌려준다. 외부 호출 없음."""
+    if not isinstance(previous, Scope) or not previous.overrides:
+        return 0
+    old = {row['start']: row for row in previous_book['sentences']}
+    texts = {}
+    for row in previous_book['sentences']:
+        texts[row['text']] = texts.get(row['text'], 0) + 1
+    fresh = {}
+    for start, _, text in spans(state.get('draft', '')):
+        fresh.setdefault(text, []).append(start)
+    done = 0
+    for start, (outcome, reason) in previous.overrides.items():
+        row = old.get(start)
+        if row is None or row['sentence_id'] in edited_ids or texts[row['text']] != 1:
+            continue
+        targets = fresh.get(row['text'], [])
+        if len(targets) != 1:
+            continue
+        kept = reason if reason.endswith(CARRIED) else (reason + CARRIED)[:MAX_REASON]
+        current = synchronize_scope(state)
+        done += set_scope(state, current.epoch, targets[0], outcome, kept)
+    return done
