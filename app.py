@@ -633,6 +633,59 @@ def apply_sentence_edit(widget_key, sentence_id, context):
     st.session_state['revision_success'] = '문장을 수정하고 이전 원고를 이력에 보존했습니다. 근거 후보 재탐색·재검증 후 작업을 저장하세요.'
 
 
+def relink_locally():
+    """근거 후보 재탐색 → 자동 연결 → 로컬 점검(4A). 모두 로컬, 외부 호출 없음. 원고 생성 직후 점검과 같은 순서."""
+    import semantic_session
+    state = st.session_state
+    state.pop('simple_edit_warning', None)
+    try:
+        find_candidates()
+        state['evidence_candidates'] = auto_link(state['evidence_candidates'])
+        semantic_session.synchronize(state)
+        semantic_session.action(state, data_dir.parent, 'local')
+    except Exception:
+        state['simple_edit_warning'] = ('근거 연결이나 로컬 점검 일부를 마치지 못했습니다. '
+                                        '"근거 다시 연결"을 다시 누르거나 고급 메뉴 "사실 검토"에서 확인하세요.')
+
+
+@guard_restore_callback
+def relink_from_simple():
+    relink_locally()
+
+
+@guard_restore_callback
+def apply_inline_edit(widget_key, sentence_id, context):
+    """4단계 화면에서 문장 하나를 고친다: 수정 이력 기록 → 근거 다시 연결·로컬 점검(외부 호출 0).
+
+    검수 규칙은 그대로다: 원고가 바뀌므로 최종 검수 판정은 새로 시작한다."""
+    import inline_edit
+    state = st.session_state
+    state.pop('simple_edit_error', None)
+    book = current_candidates()
+    if book is None or book['context_revision'] != context:
+        state['simple_edit_error'] = '원고나 자료가 바뀌었습니다. "근거 다시 연결"을 누른 뒤 다시 고치세요.'
+        return
+    sentence = next((s for s in book['sentences'] if s['sentence_id'] == sentence_id), None)
+    if sentence is None:
+        state['simple_edit_error'] = '현재 원고에서 고칠 문장을 찾지 못했습니다.'
+        return
+    try:
+        replacement = inline_edit.rebuild(sentence['text'], state.get(widget_key))
+        after, entry = edit_sentence(state['draft'], sentence, replacement, context,
+                                     book['selections'].get(sentence_id, ''))
+    except ValueError as error:
+        state['simple_edit_error'] = str(error)
+        return
+    number = next(n for n, s in enumerate(book['sentences'], 1) if s['sentence_id'] == sentence_id)
+    state['draft_revision_history'] = state.get('draft_revision_history', []) + [entry]
+    state['draft'] = after
+    invalidate_manual_review()
+    relink_locally()
+    state['simple_edit_last'] = sentence['start']
+    state['simple_edit_notice'] = (f'문장 {number}을 고치고 수정 이력에 남겼습니다. 근거 연결과 로컬 점검을 다시 했습니다'
+                                   '(외부 호출 없음). 원고가 바뀌어 검수 판정은 처음부터 다시 합니다.')
+
+
 def render_sentence_revision(sentence, book):
     selected_id = book['selections'].get(sentence['sentence_id'], '')
     selected = next((c for c in sentence['candidates'] if c['candidate_id'] == selected_id), None)
@@ -948,7 +1001,8 @@ def restore_selected_candidate():
                          'recovery_apply_error', 'web_preview', 'web_url', 'web_title', 'web_publisher',
                          'web_text', 'web_enabled', 'web_confirm', 'web_confirmed_fingerprint',
                          'web_error', 'web_notice', 'find_results', 'find_epoch', 'find_error', 'find_notice') or key in AI_GENERATION_SESSION_KEYS or
-              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_', 'find_pick_'))]
+              key.startswith(('manual_new_', 'manual_edit_', 'sentence_revision_', 'candidate_choice_', 'find_pick_',
+                              'simple_edit_'))]
     remove.extend(key for key in (REVIEW, 'topic_pending', 'topic_notice') if key not in prepared)
     updates = dict(prepared, topic_committed=prepared['topic'], topic_epoch=new_id,
         recovery_contexts=contexts, recovery_loaded_manual=False,
@@ -1952,7 +2006,7 @@ def render_draft(semantic=None):
 
     bind(st.text_input, "원고 제목", key="draft_title", disabled=pending)
     bind(st.text_area, "원고", key="draft", height=300, disabled=pending)
-    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 문장별 근거 후보 확인의 '문장 수정 반영' 기능을 이용하세요.")
+    st.caption("전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 검수·게시용 원고 화면의 문장별 '이 문장 고치기'를 이용하세요.")
     st.subheader('문장 수정 이력')
     history = st.session_state.get('draft_revision_history', [])
     if not history:
@@ -2387,7 +2441,8 @@ if visible('quality') and not review_block:
 if visible('final_simple') and not review_block:
     from simple_review import render as render_simple_review
     with ui_style.card(st, 'final_simple'):
-        render_simple_review(state, final, semantic[0], semantic[2], root=data_dir.parent)
+        render_simple_review(state, final, semantic[0], semantic[2], root=data_dir.parent,
+                             edit=apply_inline_edit, relink=relink_from_simple)
 if visible('final') and not review_block:
     render_final_review(state, semantic[0], semantic[2], prepared_view=final,
                         root=data_dir.parent, quality_summary=summarize_quality(quality))

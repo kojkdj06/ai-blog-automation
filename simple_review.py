@@ -229,7 +229,7 @@ def progress(state, session, issues):
     if not sources:
         todo.append('등록 원문이 없습니다.')
     if rows is None:
-        todo.append('사실 검토(고급)에서 근거 후보 탐색을 먼저 실행하세요.')
+        todo.append('② "근거 다시 연결"을 먼저 누르세요.')
         rows = []
     unchecked = [s for s in sources if data['sources'].get(s['source_id']) is not True]
     if unchecked:
@@ -369,8 +369,33 @@ def commit(state, epoch, local=None, meaning=None):
     return True, 'recorded'
 
 
-def render(state, prepared_view, local=None, meaning=None, *, root=None):
-    """간편 화면. prepared_view는 final_review.refresh_view(state, local, meaning) 결과."""
+def _render_edit(state, row, verdict, edit):
+    """문장 줄 아래 '이 문장 고치기' 칸. 저장하면 수정 이력이 남고 근거를 다시 연결한다(로컬)."""
+    import streamlit as st
+    import inline_edit
+    from workspace_ui import action_button, widget_key
+
+    sentence = row['sentence']
+    book = state.get('evidence_candidates') or {}
+    shown, marks = inline_edit.editable(sentence['text'])
+    just_edited = state.get('simple_edit_last') == sentence['start']
+    with st.expander('이 문장 고치기' + (' · 방금 고친 문장' if just_edited else ''),
+                     expanded=bool(verdict and verdict[1] == FIX)):
+        if marks:
+            st.caption('인용 표기 ' + ' '.join(marks) + '는 저장할 때 같은 자리에 그대로 붙습니다. 본문만 고치세요.')
+        key = widget_key(state, 'simple_edit_' + str(state.get('candidate_widget_epoch', '')) + '_' + sentence['sentence_id'])
+        with st.form(key + '_form'):
+            st.text_area('고칠 문장', value=shown, key=key)
+            st.caption('저장하면 이전 원고가 수정 이력에 남고, 근거 연결과 로컬 점검을 다시 합니다(외부 호출 없음). '
+                       '원고가 바뀌므로 판정은 처음부터 다시 합니다.')
+            action_button(st.form_submit_button, '수정 저장', on_click=edit,
+                          args=(key, sentence['sentence_id'], book.get('context_revision', '')))
+
+
+def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=None, relink=None):
+    """간편 화면. prepared_view는 final_review.refresh_view(state, local, meaning) 결과.
+
+    edit(widget_key, sentence_id, context)는 문장 바로 고치기, relink()는 근거 다시 연결(둘 다 로컬) 콜백이다."""
     import streamlit as st
     from final_review import REASONS
     from review_comparison import render_pair
@@ -394,6 +419,10 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None):
         st.error('수정이 필요하다고 기록했습니다. 원고를 고친 뒤 다시 검수하세요.\n' + '\n'.join(reasons))
     if state.get('simple_review_message'):
         st.warning(state.pop('simple_review_message'))
+    for key, show in (('simple_edit_notice', st.success), ('simple_edit_warning', st.warning),
+                      ('simple_edit_error', st.error)):
+        if state.get(key):
+            show(state.pop(key))
     issues = prepared_view[3][3]
     failed = failed_items(session)
     if failed:
@@ -439,7 +468,10 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None):
         if explained:
             st.caption(f'해설·안내로 확인된 문장 {explained}개는 대조에서 제외했습니다.')
         if rows is None:
-            st.info('사실 검토(고급) 화면에서 "근거 후보 탐색"을 먼저 실행하세요.')
+            st.info('원고나 자료가 바뀌어 문장별 근거 연결을 다시 해야 합니다. 아래 버튼은 이 PC 안에서만 계산합니다'
+                    '(외부 호출 없음). 3. 원고 만들기 화면에서 원고를 직접 고친 경우에도 이 버튼을 누르세요.')
+            if relink is not None:
+                action_button(st.button, '근거 다시 연결', key='simple_relink', type='primary', on_click=relink)
             rows = []
         elif rows:
             subscription_review.render_panel(state, rows, root, guard=guard)  # 구독 AI가 켜졌을 때만 보임
@@ -483,6 +515,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None):
                                on_click=guard(set_row, state, epoch, sid, chosen, FIX, local, meaning))
                 if verdict:
                     cols[2].caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요'))
+                if edit is not None:
+                    _render_edit(state, row, verdict, edit)
         if sources:
             with st.expander('원문 전체에서 찾아보기'):
                 names = {s['source_id']: f"{n}. {s['title']}" for n, s in enumerate(sources, 1)}
