@@ -2,6 +2,8 @@
 
 - 화면의 줄별 판정(출처 확인, 문장 일치/수정 필요, 상충, 개인정보, 원고)은 현재 검수 세션(epoch)에만
   묶인 임시 값이다. 원고·자료·근거 선택·문장 분류가 바뀌면 세션 epoch가 바뀌어 모두 무효가 된다.
+  예외: 이 화면의 '이 문장 고치기'로 한 문장만 고친 경우, 바뀌지 않은 문장의 판정과 출처 확인만 조건을 따져
+  새 세션으로 이어받는다(carry_over). 이어받은 판정은 완료 기록에 따로 표시된다.
 - "최종 검수 완료"를 눌러야 기존 형식으로 기록한다. 모두 일치면 근거 문구가 붙은 독립 검토(manual)와
   확인(confirmed), 하나라도 수정 필요·상충이면 오류(issue) 기록이 되어 반려된다.
 - 자동 통과 없음: 모든 판정은 사람이 누른 값이다. 근거 후보 선택(evidence_candidates)은 바꾸지 않는다.
@@ -166,6 +168,49 @@ def set_source(state, epoch, source_id, checked):
     return True
 
 
+def carry_over(state, previous_book, previous, edited_ids, previous_scope=None):
+    """4단계에서 문장 하나를 고친 뒤, 바뀌지 않은 문장의 판정을 새 검수 세션으로 이어받는다. 이어받은 수를 돌려준다.
+
+    이어받는 조건(모두): 판정이 있던 문장의 글자가 고친 뒤에도 같고 원고에 한 번만 나옴, 고친 문장이나 그 바로
+    앞뒤 문장이 아님(문맥이 기대는 문장), 앱이 고른 근거가 같음. 판정 때 본 비교 구절과 앱 의심 사항이 지금과
+    다르면 _valid_verdict가 그 판정을 무효로 본다(다시 판정). 출처 확인은 자료가 그대로라 이어받고,
+    자료 간 상충·개인정보·원고 전체 읽음은 원고가 바뀌었으니 다시 받는다. 완료 기록에 이어받은 수를 남긴다.
+    해설·안내 확인 같은 문장 범위 결정(previous_scope)은 판정보다 먼저 다시 기록한다. 그 기록이 검수 세션을
+    바꾸므로 순서가 반대면 이어받은 판정이 지워진다."""
+    from inline_edit import unique_texts
+    from review_scope import carry_scope
+    carry_scope(state, previous_scope, previous_book, edited_ids)
+    session = synchronize(state)
+    book = _book(state)
+    if session is None or book is None or not isinstance(previous, dict):
+        return 0
+    old = previous_book['sentences']
+    edited = {index for index, sentence in enumerate(old) if sentence['sentence_id'] in edited_ids}
+    near = {index + step for index in edited for step in (-1, 0, 1)}
+    unique_old = unique_texts(old)
+    fresh = unique_texts(book['sentences'])
+    rows = {}
+    for index, sentence in enumerate(old):
+        verdict = previous.get('rows', {}).get(sentence['sentence_id'])
+        target = fresh.get(sentence['text'])
+        if (verdict is None or index in near or unique_old.get(sentence['text']) is not sentence
+                or target is None):
+            continue
+        if previous_book['selections'].get(sentence['sentence_id'], '') != book['selections'].get(target['sentence_id'], ''):
+            continue
+        rows[target['sentence_id']] = tuple(verdict)
+    sources = {row['source_id'] for row in state.get('manual_sources', [])}
+    data = _current(state, session)
+    data['rows'] = rows
+    data['carried'] = sorted(rows)
+    data['sources'] = {sid: value for sid, value in previous.get('sources', {}).items() if sid in sources}
+    return len(rows)
+
+
+def _forget_carried(data, sentence_id):
+    data['carried'] = [sid for sid in data.get('carried', ()) if sid != sentence_id]
+
+
 def set_row(state, epoch, sentence_id, option_id, outcome, local=None, meaning=None):
     """판정과 함께 지금의 앱 의심 사항을 기록한다. 의심 사항이 바뀌면 판정은 무효가 된다."""
     session = _session(state, epoch)
@@ -176,6 +221,7 @@ def set_row(state, epoch, sentence_id, option_id, outcome, local=None, meaning=N
     if row is None or option_id not in {o[0] for o in row['options']}:
         return False
     data = _current(state, session)
+    _forget_carried(data, sentence_id)
     rows = dict(data['rows'])
     if outcome is None:
         rows.pop(sentence_id, None)
@@ -191,6 +237,7 @@ def clear_row(state, epoch, sentence_id):
     if session is None:
         return False
     data = _current(state, session)
+    _forget_carried(data, sentence_id)
     data['rows'] = {key: value for key, value in data['rows'].items() if key != sentence_id}
     return True
 
@@ -282,17 +329,20 @@ def _source_name(state, source_id):
     return _clip(source['title'], 24) if source else '자료'
 
 
-def _line(state, row, verdict):
+def _line(state, row, verdict, carried=()):
     option = next(o for o in row['options'] if o[0] == verdict[0])
     where = (_source_name(state, option[4]) + (' 원문 전체' if option[3] == 'full' else
                                                ' ‘' + _clip(option[2], 30) + '’'))
     warned = f' (앱 경고 {len(verdict[2])}건 확인 후 판정)' if verdict[2] else ''
-    return f'문장 {row["number"]}: ' + ('일치' if verdict[1] == MATCH else '수정 필요') + warned + ' — ' + where
+    kept = ' (문장 수정 전 판정 이어받음)' if row['sentence']['sentence_id'] in carried else ''
+    return f'문장 {row["number"]}: ' + ('일치' if verdict[1] == MATCH else '수정 필요') + warned + kept + ' — ' + where
 
 
-def _warned_note(rows, judged):
+def _warned_note(rows, judged, carried=()):
     count = sum(bool(judged[sid][2]) for sid in rows)
-    return f' · 앱 경고가 있던 문장 {count}건 포함' if count else ''
+    kept = sum(sid in carried for sid in rows)
+    return ((f' · 앱 경고가 있던 문장 {count}건 포함' if count else '')
+            + (f' · 문장 수정 전 판정 이어받음 {kept}건' if kept else ''))
 
 
 def _basis(header, lines):
@@ -320,13 +370,15 @@ def commit(state, epoch, local=None, meaning=None):
     data = _current(state, session)
     rows = {row['sentence']['sentence_id']: row for row in fact_rows(state, issues)}
     sources = state.get('manual_sources', [])
+    carried = set(data.get('carried', ())) & set(judged)
 
     if fixes or data['conflicts'] == CONFLICT:
         records = {}
         if fixes:
-            lines = [_line(state, row, judged[row['sentence']['sentence_id']]) + ' · ' + _clip(row['sentence']['text'], 40)
+            lines = [_line(state, row, judged[row['sentence']['sentence_id']], carried) + ' · ' + _clip(row['sentence']['text'], 40)
                      for row in fixes]
-            basis = _basis(f'간편 검수 · 수정 필요 문장 {len(fixes)}건', lines)
+            basis = _basis(f'간편 검수 · 수정 필요 문장 {len(fixes)}건'
+                           + _warned_note([row['sentence']['sentence_id'] for row in fixes], judged, carried), lines)
             for item in {'source'} | set().union(*(row['topics'] for row in fixes)):
                 records[item] = basis
         if data['conflicts'] == CONFLICT:
@@ -337,11 +389,11 @@ def commit(state, epoch, local=None, meaning=None):
         return True, 'rejected'
 
     def lines_for(item):
-        return [_line(state, row, judged[sid]) for sid, row in rows.items()
+        return [_line(state, row, judged[sid], carried) for sid, row in rows.items()
                 if item == 'source' or item in row['topics']]
 
     def note_for(item):
-        return _warned_note([sid for sid, row in rows.items() if item == 'source' or item in row['topics']], judged)
+        return _warned_note([sid for sid, row in rows.items() if item == 'source' or item in row['topics']], judged, carried)
 
     count = len(rows)
     records = {
@@ -387,7 +439,7 @@ def _render_edit(state, row, verdict, edit):
         with st.form(key + '_form'):
             st.text_area('고칠 문장', value=shown, key=key)
             st.caption('저장하면 이전 원고가 수정 이력에 남고, 근거 연결과 로컬 점검을 다시 합니다(외부 호출 없음). '
-                       '원고가 바뀌므로 판정은 처음부터 다시 합니다.')
+                       '바뀌지 않은 문장의 판정은 이어받고, 이 문장과 바로 앞뒤 문장은 다시 판정합니다.')
             action_button(st.form_submit_button, '수정 저장', on_click=edit,
                           args=(key, sentence['sentence_id'], book.get('context_revision', '')))
 
@@ -514,7 +566,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                                type='primary' if verdict and verdict[1] == FIX else 'secondary',
                                on_click=guard(set_row, state, epoch, sid, chosen, FIX, local, meaning))
                 if verdict:
-                    cols[2].caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요'))
+                    kept = ' · 문장 수정 전 판정 이어받음' if sid in data.get('carried', ()) else ''
+                    cols[2].caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요') + kept)
                 if edit is not None:
                     _render_edit(state, row, verdict, edit)
         if sources:
