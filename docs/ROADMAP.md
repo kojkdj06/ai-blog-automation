@@ -113,6 +113,7 @@
    - 수정: ui_style.block_translation(st)를 set_page_config 바로 뒤에서 호출(복구 화면 포함 모든 화면). 고정 스크립트가 html lang="ko", translate="no", class notranslate, body translate="no", meta google=notranslate를 넣음. 입력값 읽기·외부 전송 없음. st.html(unsafe_allow_javascript=True)는 이 고정 문자열에만 사용.
    - 테스트: test_screen_theme에 1개 추가. 클라우드 Mock 전체 1132개 중 1093 OK + 39개(Blogger 선택 패키지 미설치로 오류) 패키지 설치 후 해당 3개 파일 46개 재실행 OK, 사용자 데이터 전후 동일. 클라우드 Chromium으로 실제 앱 실행 시 html lang=ko·translate=no·meta 들어감 확인, 빈 줄 생기지 않음(높이 0).
    - 미확인: 집 PC 실제 브라우저(Chrome/Edge)에서 번역이 실제로 멈추는지, Windows 회귀. 이미 "영어 항상 번역"이 켜져 있으면 한 번 '원본 보기'가 필요할 수 있음(추정).
+   - release 반영(12/14): 18번(4단계 문장 고치기)은 빼고 이 수정만 release 296b265 위에 cherry-pick(40ff7bf), 로컬 release에 --ff-only 반영, push 안 함, v310 미갱신. 집 PC 브라우저 사용자 확인 정상. 집 PC Windows Mock 전체 1085개 중 통과 1080·실패 0·skipped 5, 사용자 데이터 동일.
 
 ## 다음 작업 (우선순위 순)
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
