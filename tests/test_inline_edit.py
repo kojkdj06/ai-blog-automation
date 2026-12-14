@@ -99,8 +99,9 @@ class CarryOverTests(unittest.TestCase):
                 self.assertEqual(book['selections'].get(sentence['sentence_id']), old_choice[sentence['text']])
 
     def test_only_far_unchanged_verdicts_carry_and_the_rest_must_be_judged_again(self):
-        _, carried = edit_like_app(self.state, self.target)
-        near = {self.target - 1, self.target, self.target + 1}
+        old = self.state['evidence_candidates']['sentences']
+        edited, carried = edit_like_app(self.state, self.target)
+        near = {index + 1 for index in inline_edit.recheck_indices(old, {edited})}
         expected = [row for row in self.before.values() if row['number'] not in near]
         self.assertEqual(carried, len(expected))
         self.assertTrue(carried)
@@ -121,7 +122,7 @@ class CarryOverTests(unittest.TestCase):
         self.assertEqual(status(self.state), 'hold')
 
     def test_finishing_after_carry_records_carried_count(self):
-        _, carried = edit_like_app(self.state, self.target)
+        _, carried = edit_like_app(self.state, 8)  # 이어받은 3~6번 줄이 기록 앞부분(500자 이내)에 오게
         epoch = fr.synchronize(self.state).epoch
         data = self.state[sr.STATE]
         for row in sr.fact_rows(self.state, issues_of(self.state)):
@@ -150,6 +151,35 @@ class CarryOverTests(unittest.TestCase):
                 self.assertTrue(reason.endswith('(문장 수정 전 결정 이어받음)'))
         _, _, judged = sr.progress(self.state, fr.synchronize(self.state), issues_of(self.state))
         self.assertEqual(len(judged), carried)
+
+    def test_sentences_later_in_the_same_subheading_are_judged_again(self):
+        """독립 검토 재현: 9번에 다른 기관 문장을 덧붙이면, 몇 문장 뒤(11·12번)도 그 기관 이야기로 읽힐 수 있다.
+
+        고친 문장 바로 앞(8번)부터 같은 소제목 끝까지 다시 판정하고, 다른 소제목(3~7번)만 이어받는다."""
+        numbers = {row['number'] for row in self.before.values()}
+        self.assertTrue({3, 4, 5, 6, 7, 8, 9, 10, 11, 12} <= numbers)
+        old = [s['text'] for s in self.state['evidence_candidates']['sentences']]
+        _, carried = edit_like_app(self.state, 9, '. 한편 부산시도 비슷한 도구를 도입했습니다.')
+        self.assertEqual(carried, 5)
+        _, _, judged = sr.progress(self.state, fr.synchronize(self.state), issues_of(self.state))
+        kept = {s['text'] for s in self.state['evidence_candidates']['sentences'] if s['sentence_id'] in judged}
+        self.assertEqual(kept, set(old[2:7]))  # 3~7번
+        for number in (8, 10, 11, 12):
+            self.assertNotIn(old[number - 1], kept)
+
+    def test_recheck_runs_to_the_end_without_a_later_subheading(self):
+        rows = [dict(sentence_id=str(n), text=t) for n, t in
+                enumerate(['가.', '## 소제목 나.', '다.', '라.', '## 다음 마.', '바.'])]
+        self.assertEqual(inline_edit.recheck_indices(rows, {'2'}), {1, 2, 3})
+        self.assertEqual(inline_edit.recheck_indices(rows, {'5'}), {4, 5})
+        self.assertEqual(inline_edit.recheck_indices(rows, {'0'}), {0})
+        self.assertEqual(inline_edit.recheck_indices(rows[2:4], {'2'}), {0, 1})
+
+    def test_commentary_next_to_the_edit_stays_confirmed(self):
+        """해설 확인은 고친 문장 외에는 이어받는다. 범위 안이라고 다시 물으면 '해설로 확인'이 검수 세션을 새로 시작해
+        이어받은 판정이 모두 지워지기 때문이다. 해설 확인은 숫자·인용·고유명 없는 문장만 다시 기록된다(set_scope)."""
+        edit_like_app(self.state, 12)
+        self.assertEqual(commentary_candidates(self.state, spans(self.state['draft'])), [])
 
     def test_new_app_finding_on_a_carried_sentence_needs_a_new_verdict(self):
         _, carried = edit_like_app(self.state, self.target)
