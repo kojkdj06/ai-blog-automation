@@ -93,3 +93,25 @@ def carry_selections(previous, book, edited_ids):
     if not result['auto_links']:
         result.pop('auto_links')
     return result
+
+
+def _starts_section(text):
+    return text.lstrip().startswith('#')
+
+
+def recheck_indices(sentences, edited_ids):
+    """다시 판정할 문장 위치: 고친 문장의 바로 앞 1문장 + 고친 문장부터 같은 소제목(# 줄)이 끝날 때까지.
+
+    문장은 몇 문장 앞의 주어(사업·기관)에 기대는 일이 많아 뒤쪽을 소제목 끝까지 넓힌다. 원고가 줄바꿈 없이 한
+    덩어리일 수 있어 문단이 아니라 소제목을 기준으로 삼는다. 뒤에 소제목이 없으면 원고 끝까지다."""
+    marked = set()
+    for index, sentence in enumerate(sentences):
+        if sentence['sentence_id'] not in edited_ids:
+            continue
+        marked.add(index - 1)
+        marked.add(index)
+        for later in range(index + 1, len(sentences)):
+            if _starts_section(sentences[later]['text']):
+                break
+            marked.add(later)
+    return {index for index in marked if index >= 0}

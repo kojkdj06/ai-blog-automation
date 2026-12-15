@@ -695,11 +695,13 @@ def apply_inline_edit(widget_key, sentence_id, context):
     state['draft'] = after
     invalidate_manual_review()
     relink_locally(book, {sentence_id})
-    carried = simple_review.carry_over(state, book, previous, {sentence_id}, scope) if previous else 0
+    # 근거 연결·로컬 점검이 일부라도 실패했으면 이어받지 않는다(모두 다시 판정).
+    carried = (simple_review.carry_over(state, book, previous, {sentence_id}, scope)
+               if previous and not state.get('simple_edit_warning') else 0)
     state['simple_edit_last'] = sentence['start']
     state['simple_edit_notice'] = (f'문장 {number}을 고치고 수정 이력에 남겼습니다. 근거 연결과 로컬 점검을 다시 했습니다'
                                    '(외부 호출 없음). ' + (
-                                       f'바뀌지 않은 문장 {carried}개의 판정은 이어받았습니다. 고친 문장과 바로 앞뒤 문장, '
+                                       f'바뀌지 않은 문장 {carried}개의 판정은 이어받았습니다. 고친 문장의 바로 앞 문장과 같은 소제목 끝까지의 문장, '
                                        '자료 간 상충, 개인정보·원고 전체 확인은 다시 하세요.' if carried else
                                        '문장 판정은 다시 해 주세요.'))
 
