@@ -420,6 +420,25 @@ def commit(state, epoch, local=None, meaning=None):
     return True, 'recorded'
 
 
+NO_SOURCE_ROW = '비교할 등록 원문이 없습니다. 왼쪽 메뉴 "2. 자료 모으기"에서 원문을 등록한 뒤 이 화면의 "근거 다시 연결"을 누르세요.'
+NO_SOURCE_STEPS = (
+    '등록 원문이 없어 문장별 대조와 "이 문장 고치기"를 할 수 없습니다. 아래 순서로 하세요.\n'
+    '1. 왼쪽 메뉴 "2. 자료 모으기"에서 "자료 찾기" → "선택 자료 수집"으로 원문을 등록합니다. '
+    '원문을 직접 붙여 넣을 때는 같은 화면의 "실제 자료 직접 등록"에서 "자료 등록"을 누릅니다.\n'
+    '2. 원고가 없거나 원문 없이 만든 원고라면 왼쪽 메뉴 "3. 원고 만들기"에서 원고를 다시 만듭니다.\n'
+    '3. 이 화면으로 돌아와 "근거 다시 연결"을 누르면 문장마다 "일치"·"수정 필요"·"이 문장 고치기"가 나옵니다.')
+NO_DRAFT_STEPS = '원고가 비어 있습니다. 왼쪽 메뉴 "3. 원고 만들기"에서 원고를 만든 뒤 이 화면으로 돌아오세요.'
+
+
+def missing_input_guide(state):
+    """4단계 맨 위 안내. 등록 원문이 없거나 원고가 비었을 때 해야 할 순서를 알려 준다(표시만, 판정·기록 불변)."""
+    if not state.get('manual_sources'):
+        return NO_SOURCE_STEPS
+    if not state.get('draft', '').strip():
+        return NO_DRAFT_STEPS
+    return ''
+
+
 def _render_edit(state, row, verdict, edit):
     """문장 줄 아래 '이 문장 고치기' 칸. 저장하면 수정 이력이 남고 근거를 다시 연결한다(로컬)."""
     import streamlit as st
@@ -453,6 +472,9 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
     from workspace_ui import VISIT, action_button, guarded, widget_key
 
     st.subheader('최종 검수(간편)')
+    guide = missing_input_guide(state)
+    if guide:
+        st.warning(guide)
     if prepared_view is None:
         st.warning('복구 확인이 끝나지 않아 검수할 수 없습니다.')
         return
@@ -542,7 +564,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                 ids = list(labels)
                 if not ids:
                     st.text(row['sentence']['text'])
-                    st.warning('비교할 등록 원문이 없습니다. 자료 수집에서 원문을 등록하세요.')
+                    st.warning(NO_SOURCE_ROW)
                     continue
                 chosen = st.selectbox('비교할 원문 구절', ids, index=ids.index(current), format_func=labels.get,
                                       key=choice_key, on_change=guard(clear_row, state, epoch, sid))

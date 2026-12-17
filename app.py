@@ -699,7 +699,7 @@ def apply_inline_edit(widget_key, sentence_id, context):
     carried = (simple_review.carry_over(state, book, previous, {sentence_id}, scope)
                if previous and not state.get('simple_edit_warning') else 0)
     state['simple_edit_last'] = sentence['start']
-    state['simple_edit_notice'] = (f'문장 {number}을 고치고 수정 이력에 남겼습니다. 근거 연결과 로컬 점검을 다시 했습니다'
+    state['simple_edit_notice'] = (f'{number}번 문장을 고치고 수정 이력에 남겼습니다. 근거 연결과 로컬 점검을 다시 했습니다'
                                    '(외부 호출 없음). ' + (
                                        f'바뀌지 않은 문장 {carried}개의 판정은 이어받았습니다. 고친 문장의 바로 앞 문장과 같은 소제목 끝까지의 문장, '
                                        '자료 간 상충, 개인정보·원고 전체 확인은 다시 하세요.' if carried else
