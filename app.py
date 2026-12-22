@@ -36,6 +36,7 @@ from openai_writer import prepare_draft_request, send_draft_request, OpenAIWrite
 import openai_work
 import gemini_operating as gemini
 from ai_mode import gemini_free_enabled, legacy_openai_enabled
+import card_image
 import publication
 import tavily_free
 import web_batch
@@ -72,6 +73,7 @@ AI_GENERATION_SESSION_KEYS = (
     'ai_generation_auto_offered', 'ai_generation_auto_prepared',
 )
 AI_GENERATION_MODE = 'OpenAI (실제 API)' if legacy_openai_enabled() else gemini.GENERATION_MODE
+NO_TOPIC = '블로그 주제가 비어 있습니다. 왼쪽 메뉴 "1. 주제 정하기"에서 주제를 입력한 뒤 다시 누르세요.'
 NO_SOURCES_REGISTERED = ('등록된 자료가 없습니다. "2. 자료 모으기"에서 "자료 찾기" → "선택 자료 수집"(또는 URL을 넣고 '
                          '"웹 원문 일괄 수집·등록")을 먼저 하세요. 검색 결과만으로는 원고를 만들 수 없습니다.')
 NO_SOURCE_SELECTED = '실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.'
@@ -2003,7 +2005,7 @@ def render_draft(semantic=None):
                     st.info('등록된 사용자 원문이 없어 기존 Mock 예시를 생성합니다. 참고 메모·URL은 수집하거나 검증하지 않습니다.')
                     generated = generate_draft(topic, references, sources)
             except ValueError:
-                st.error('생성 입력을 확인하세요. 주제는 필수이며 500자, 참고 메모는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
+                st.error(NO_TOPIC if not topic.strip() else '생성 입력을 확인하세요. 주제는 필수이며 500자, 참고 메모는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
             else:
                 if not owns_response(st.session_state, owner):
                     return
@@ -2290,6 +2292,43 @@ def refresh_workspace():
     return semantic, final, quality
 
 
+def make_card_image(final):
+    state = st.session_state
+    try:
+        day = publication.today()
+        state['card_image'] = dict(version=draft_version(), final=final[0].revision, day=day.isoformat(),
+                                   png=card_image.build(state.get('draft_title', ''), day))
+        state.pop('card_image_error', None)
+    except card_image.CardImageError as error:
+        state.pop('card_image', None)
+        state['card_image_error'] = str(error)
+
+
+def render_card_image(final):
+    """제목 카드 PNG 미리보기·내려받기. 이 PC에서만 만들고 data 폴더·외부로 보내지 않는다."""
+    state = st.session_state
+    st.subheader('대표 이미지 만들기')
+    approved = bool(final) and final[4] == 'approved'
+    st.caption('원고 제목·블로그 이름·작성 기준일만 넣은 카드 이미지입니다. 외부로 보내지 않습니다.' if approved
+               else '최종 검수가 완료된 원고에서만 만들 수 있습니다.')
+    action_button(st.button, '대표 이미지 만들기', key='card_image_make', disabled=not approved,
+                  on_click=make_card_image, args=(final,))
+    if not approved:
+        return
+    if state.get('card_image_error'):
+        st.error(state['card_image_error'])
+    saved = state.get('card_image')
+    if not saved:
+        return
+    if saved['version'] != draft_version() or saved['final'] != final[0].revision:
+        st.caption('원고가 바뀌어 이전 대표 이미지를 숨겼습니다. 다시 만드세요.')
+        return
+    st.image(saved['png'])
+    action_button(st.download_button, '이미지 내려받기', key='card_image_download', data=saved['png'],
+                  file_name=f"title-card-{saved['day']}.png", mime='image/png')
+    st.caption('Blogger 글쓰기 화면에서 이미지 삽입 → 컴퓨터에서 업로드로 본문 맨 위에 넣으세요.')
+
+
 def make_publication_copy(final):
     state = st.session_state
     try:
@@ -2469,6 +2508,7 @@ if visible('final') and not review_block:
                         root=data_dir.parent, quality_summary=summarize_quality(quality))
 if (visible('final_simple') or visible('final')) and not review_block:
     render_publication_copy(final)
+    render_card_image(final)
 if visible('blogger') and not review_block:
     blogger_status, blogger_next = render_blogger(state, data_dir.parent)
 elif overview is not None:
