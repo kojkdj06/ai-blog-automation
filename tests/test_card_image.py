@@ -44,9 +44,9 @@ class CardImageTests(unittest.TestCase):
         self.assertEqual(small, ['정부·서울시 사례로 본 공공부문 AI 활용'])
         self.assertEqual(card_image.layout('2026-2027 계획')[2], [])  # 띄어 쓴 줄표만 부제로 본다
         long_main = '가나다 라마바 사아자 차카타 파하가 나다라 마바사 아자차 카타파 하가나 — 부제'
-        size, lines, small = card_image.layout(long_main)  # 제목이 길면 나누지 않고 기존 방식
+        _, lines, small = card_image.layout(long_main)  # 제목이 길면 나누지 않고 기존 방식
         self.assertEqual((small, ' '.join(lines)), ([], long_main))
-        self.assertLess(size, card_image.TITLE_SIZES[0])
+        self.assertEqual(len(lines), card_image.MAX_LINES)
 
     def test_refuses_empty_too_long_unsupported_and_missing_font(self):
         for title in ('', '  ', None, '가나다라 ' * 40, '가' * 60, '제목 \U0001f600'):
