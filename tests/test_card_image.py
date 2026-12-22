@@ -31,12 +31,22 @@ class CardImageTests(unittest.TestCase):
     def test_real_titles_fit_without_losing_words(self):
         for title in ('짧은 제목', SECOND, LONG):
             with self.subTest(title=title):
-                size, lines = card_image.layout(title)
+                size, lines, small = card_image.layout(title)
                 self.assertLessEqual(len(lines), card_image.MAX_LINES)
-                self.assertEqual(' '.join(lines), title)
+                self.assertEqual(' '.join(lines + small), title.replace(' — ', ' '))
                 font = card_image._font(card_image.FONT_PATH, size)
                 self.assertTrue(all(font.getlength(line) <= 1200 - 2 * card_image.MARGIN for line in lines))
-        self.assertGreater(card_image.layout('짧은 제목')[0], card_image.layout(LONG)[0])
+
+    def test_dash_title_is_split_into_same_size_title_and_smaller_subtitle(self):
+        size, lines, small = card_image.layout(LONG)
+        self.assertEqual(size, card_image.layout(SECOND)[0])  # 카드끼리 제목 크기가 같다
+        self.assertEqual(' '.join(lines), '공무원이 생성형 AI로 업무 도구를 직접 만든다')
+        self.assertEqual(small, ['정부·서울시 사례로 본 공공부문 AI 활용'])
+        self.assertEqual(card_image.layout('2026-2027 계획')[2], [])  # 띄어 쓴 줄표만 부제로 본다
+        long_main = '가나다 라마바 사아자 차카타 파하가 나다라 마바사 아자차 카타파 하가나 — 부제'
+        size, lines, small = card_image.layout(long_main)  # 제목이 길면 나누지 않고 기존 방식
+        self.assertEqual((small, ' '.join(lines)), ([], long_main))
+        self.assertLess(size, card_image.TITLE_SIZES[0])
 
     def test_refuses_empty_too_long_unsupported_and_missing_font(self):
         for title in ('', '  ', None, '가나다라 ' * 40, '가' * 60, '제목 \U0001f600'):

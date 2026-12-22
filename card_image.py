@@ -6,6 +6,7 @@ from datetime import date
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
+import re
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -15,6 +16,9 @@ FONT_PATH = Path(__file__).resolve().parent / 'fonts' / 'NotoSansKR-Bold.otf'
 MARGIN = 90
 MAX_LINES = 3
 TITLE_SIZES = range(80, 43, -4)
+SUBTITLE_SIZE = 46
+SUBTITLE_GAP = 14
+_DASH = re.compile(r'\s+[—–-]\s+')  # '제목 — 부제'
 LINE_HEIGHT = 1.35
 FOOTER_SIZE = 32
 TOP, BOTTOM = (30, 58, 138), (37, 99, 235)  # 앱 테마의 파랑 두 색
@@ -68,17 +72,32 @@ def _balanced(words, font, width):
     return best
 
 
+def _with_subtitle(title, path, width):
+    """'제목 — 부제'이면 제목은 큰 글자 2줄, 부제는 작은 글자 2줄 이내로 나눈다. 안 되면 None."""
+    parts = _DASH.split(title.strip(), maxsplit=1)
+    if len(parts) != 2 or not all(part.strip() for part in parts):
+        return None
+    size = TITLE_SIZES[0]
+    main = _balanced(parts[0].split(), _font(path, size), width)
+    small = _balanced(parts[1].split(), _font(path, SUBTITLE_SIZE), width)
+    return (size, main, small) if main and small and len(main) <= 2 and len(small) <= 2 else None
+
+
 def layout(title, font_path=None):
-    """(글자 크기, 줄 목록). 3줄에 들어갈 때까지 글자를 줄이고, 그래도 넘치면 만들지 않는다."""
+    """(제목 글자 크기, 제목 줄, 부제 줄). 제목이 3줄에 들어갈 때까지 글자를 줄이고, 그래도 넘치면 만들지 않는다."""
     words = title.split() if type(title) is str else []
     if not words:
         raise CardImageError('대표 이미지에 넣을 제목이 없습니다. 원고 제목을 확인하세요.')
     path = font_path or FONT_PATH
     _check_glyphs(''.join(words), _font(path, TITLE_SIZES[-1]))
+    width = SIZE[0] - 2 * MARGIN
+    split = _with_subtitle(title, path, width)
+    if split:
+        return split
     for size in TITLE_SIZES:
-        lines = _balanced(words, _font(path, size), SIZE[0] - 2 * MARGIN)
+        lines = _balanced(words, _font(path, size), width)
         if lines and len(lines) <= MAX_LINES:
-            return size, lines
+            return size, lines, []
     raise CardImageError('제목이 길어 카드 3줄에 들어가지 않습니다. 원고 제목을 줄인 뒤 다시 만드세요.')
 
 
@@ -87,7 +106,7 @@ def build(title, day, font_path=None):
     if type(day) is not date:
         raise CardImageError('작성 기준일이 올바르지 않습니다.')
     path = font_path or FONT_PATH
-    size, lines = layout(title, path)
+    size, lines, small = layout(title, path)
     width, height = SIZE
     column = Image.new('RGB', (1, height))
     for y in range(height):
@@ -96,10 +115,16 @@ def build(title, day, font_path=None):
     draw = ImageDraw.Draw(image)
     step = round(size * LINE_HEIGHT)
     footer_y = height - 95
-    top = 60 + (footer_y - 40 - 60 - step * len(lines)) // 2
-    draw.rectangle((MARGIN - 34, top + 8, MARGIN - 24, top + step * len(lines) - 8), fill=(147, 197, 253))
+    small_step = round(SUBTITLE_SIZE * LINE_HEIGHT)
+    small_top = step * len(lines) + SUBTITLE_GAP
+    block = small_top + small_step * len(small) if small else step * len(lines)
+    top = 60 + (footer_y - 40 - 60 - block) // 2
+    draw.rectangle((MARGIN - 34, top + 8, MARGIN - 24, top + block - 8), fill=(147, 197, 253))
     for index, line in enumerate(lines):
         draw.text((MARGIN, top + step * index + step // 2), line, font=_font(path, size), fill='white', anchor='lm')
+    for index, line in enumerate(small):
+        draw.text((MARGIN, top + small_top + small_step * index + small_step // 2), line,
+                  font=_font(path, SUBTITLE_SIZE), fill=(191, 219, 254), anchor='lm')
     draw.line((MARGIN, footer_y - 36, width - MARGIN, footer_y - 36), fill=(147, 197, 253), width=2)
     draw.text((MARGIN, footer_y + 10), f'{BLOG_NAME} · 작성 기준일 {day:%Y.%m.%d}', font=_font(path, FOOTER_SIZE),
               fill=(219, 234, 254), anchor='lm')
