@@ -6,6 +6,7 @@
 """
 from pathlib import Path
 import re
+import socket
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,6 @@ from streamlit.testing.v1 import AppTest
 
 from app_test_support import app_source
 import simple_review as sr
-from test_simplify_2 import NoNetworkMixin
 from workspace_ui import PAGES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +47,21 @@ class GuideTextTests(unittest.TestCase):
         self.assertNotIn('자료 수집에서 원문을 등록하세요', code)  # 옛 메뉴 이름
 
 
-class FlowTests(NoNetworkMixin, unittest.TestCase):
+class FlowTests(unittest.TestCase):
+    def block_network(self):
+        real_connect = socket.socket.connect
+
+        def local_only(sock, address):
+            # Windows의 asyncio는 화면을 띄울 때 PC 내부(127.0.0.1) 소켓 쌍을 쓴다. 외부 연결만 막는다.
+            if isinstance(address, tuple) and address[0] in ('127.0.0.1', '::1'):
+                return real_connect(sock, address)
+            raise AssertionError('network access attempted')
+
+        def refuse(*args, **kwargs):
+            raise AssertionError('network access attempted')
+        self.enterContext(patch('socket.socket.connect', local_only))
+        self.enterContext(patch('socket.getaddrinfo', refuse))
+
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -92,6 +106,10 @@ class FlowTests(NoNetworkMixin, unittest.TestCase):
     def open_review_and_relink(self):
         self.go('final_simple')
         self.click('근거 다시 연결')
+
+    def test_external_connections_stay_blocked(self):
+        with socket.socket() as sock, self.assertRaisesRegex(AssertionError, 'network access attempted'):
+            sock.connect(('192.0.2.1', 443))
 
     def test_draft_without_source_shows_steps_and_no_edit_boxes(self):
         self.make_draft()
