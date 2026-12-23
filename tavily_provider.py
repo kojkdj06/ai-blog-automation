@@ -5,7 +5,6 @@ import json
 import os
 import re
 import socket
-from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime
 from urllib import request, error
@@ -162,19 +161,13 @@ class TavilyProvider:
             raise ApprovalError('현재 작업에 대한 명시적 승인이 필요합니다.')
         self.ledger.issue(approval_id, approval_binding(search_payload(topic), work_id, key, work_version))
 
-    def search(self, topic, scenario=None, *, work_id=None, approval_id=None, work_version=None, dispatch_guard=None):
+    def search(self, topic, scenario=None, *, work_id=None, approval_id=None, work_version=None):
         key = self._credentials(topic)
         if not work_id or not approval_id:
             raise ApprovalError('실제 검색을 승인한 후 실행하세요.')
         payload = search_payload(topic)
         binding = approval_binding(payload, work_id, key, work_version)
-        with (dispatch_guard() if dispatch_guard else nullcontext(True)) as allowed:
-            if allowed:
-                attempt_id = self.ledger.reserve(1, approval_id=approval_id, binding=binding)
-            else:
-                self.ledger.cancel_approval(approval_id, binding)
-        if not allowed:
-            raise TavilyError('stopped', '계획이 중단되어 호출을 시작하지 않았습니다. 검색하려면 새 승인이 필요합니다.')
+        attempt_id = self.ledger.reserve(1, approval_id=approval_id, binding=binding)
         try:
             if self.transport is not None:
                 data=self.transport(payload,key,10)

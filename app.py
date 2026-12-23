@@ -14,7 +14,6 @@ from semantic_session import render as render_semantic_review, render_records, r
 from blogger_ui import (render as render_blogger, reset_work as reset_blogger_work,
                         refresh as refresh_blogger, summary as summarize_blogger)
 from collections import Counter
-from contextlib import nullcontext
 from dataclasses import replace
 import json
 import os
@@ -441,7 +440,7 @@ def run_local_checks():
 
 
 @guard_restore_callback
-def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=None):
+def execute_generation_request(prepared):
     state = st.session_state
     if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE
             or state.get('ai_generation_attempt', {}).get('phase') == 'running'):
@@ -480,53 +479,43 @@ def execute_generation_request(prepared, *, result_guard=None, dispatch_guard=No
     attempt = dict(id=prepared[0], phase='running')
     state['ai_generation_attempt'] = attempt
     try:
-        generated = (send_draft_request(body, allow_network=True, permit=permit, dispatch_guard=dispatch_guard)
-                     if legacy else gemini.send_generation(body, permit, dispatch_guard=dispatch_guard))
-        with result_guard() if result_guard else nullcontext(True) as active:
-            if not active:
-                if state.get('ai_generation_attempt') == attempt:
-                    state['ai_generation_attempt'] = dict(attempt, phase='discarded')
-                return
-            if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
-                return
-            if (current_generation_request()[1] != binding
-                    or (legacy and openai_work.refresh(state) != permit.approval)):
-                raise OpenAIWriterError('요청 중 입력 또는 작업이 바뀌어 생성 결과를 반영하지 않았습니다.')
-            next_approval = None
-            try:
-                if legacy:
-                    next_approval = openai_work.accept_generated(state, permit, topic, generated)
-            except openai_work.BudgetError as failure:
-                state['ai_generation_error'] = str(failure)
-            updates = dict(draft=generated, draft_title=topic,
-                           ai_generation_attempt=dict(attempt, phase='completed'), **manual_review_reset())
-            if draft_pending(state):
-                updates.update({REVIEW: {**state[REVIEW], 'draft_pending': False}})
-            if next_approval:
-                updates[openai_work.APPROVAL_KEY] = next_approval
-            apply_session_patch(state, updates, ['ai_generation_review_needed'])
-            run_local_checks()
+        generated = (send_draft_request(body, allow_network=True, permit=permit) if legacy
+                     else gemini.send_generation(body, permit))
+        if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
+            return
+        if (current_generation_request()[1] != binding
+                or (legacy and openai_work.refresh(state) != permit.approval)):
+            raise OpenAIWriterError('요청 중 입력 또는 작업이 바뀌어 생성 결과를 반영하지 않았습니다.')
+        next_approval = None
+        try:
+            if legacy:
+                next_approval = openai_work.accept_generated(state, permit, topic, generated)
+        except openai_work.BudgetError as failure:
+            state['ai_generation_error'] = str(failure)
+        updates = dict(draft=generated, draft_title=topic,
+                       ai_generation_attempt=dict(attempt, phase='completed'), **manual_review_reset())
+        if draft_pending(state):
+            updates.update({REVIEW: {**state[REVIEW], 'draft_pending': False}})
+        if next_approval:
+            updates[openai_work.APPROVAL_KEY] = next_approval
+        apply_session_patch(state, updates, ['ai_generation_review_needed'])
+        run_local_checks()
     except Exception as error:
-        with result_guard() if result_guard else nullcontext(True) as active:
-            if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
-                return
-            state['ai_generation_attempt'] = dict(attempt, phase='uncertain' if active else 'discarded')
-            if not active:
-                return
-            if isinstance(error, (OpenAIWriterError, openai_work.BudgetError, gemini.GeminiError)):
-                state['ai_generation_error'] = str(error)
-                if isinstance(error, gemini.GeminiDiagnosticError) and error.details:
-                    # Fixed codes and counts only (no ids, text or keys), so the next failure can be diagnosed.
-                    state['ai_generation_error'] += ' · 진단: ' + json.dumps(error.details, ensure_ascii=False)
-            else:
-                state['ai_generation_error'] = 'AI 요청 또는 원고 반영 결과를 확인하지 못했습니다.'
+        if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
+            return
+        state['ai_generation_attempt'] = dict(attempt, phase='uncertain')
+        if isinstance(error, (OpenAIWriterError, openai_work.BudgetError, gemini.GeminiError)):
+            state['ai_generation_error'] = str(error)
+            if isinstance(error, gemini.GeminiDiagnosticError) and error.details:
+                # Fixed codes and counts only (no ids, text or keys), so the next failure can be diagnosed.
+                state['ai_generation_error'] += ' · 진단: ' + json.dumps(error.details, ensure_ascii=False)
+        else:
+            state['ai_generation_error'] = 'AI 요청 또는 원고 반영 결과를 확인하지 못했습니다.'
 
 
 def one_click_generation():
-    """Single consent+generate button, except while the conditional integrated run is waiting for its
-    own two-step consent (it drives execute_generation_request itself)."""
-    state = st.session_state
-    return not legacy_openai_enabled() and not state.get('workflow_source')
+    """Single consent+generate button of the free mode."""
+    return not legacy_openai_enabled()
 
 
 def render_generation_request():
@@ -1169,20 +1158,6 @@ def recovery_snapshot(store, work_id, created_at):
         draft_title=state.get('draft_title', ''), draft=state.get('draft', ''),
         recovery_work_id=work_id, created_at=created_at,
         metadata=metadata(work_id=work_id), max_bytes=store.max_bytes)
-
-
-def preserve_failed_workflow():
-    state = st.session_state
-    if restore_incomplete(state) or transition_pending(state) or draft_pending(state):
-        return False
-    try:
-        ensure_document_states()
-        store = RecoveryStore(data_dir.parent)
-        work = recovery_snapshot(store, str(uuid.uuid4()), datetime.now(ZoneInfo('Asia/Seoul')).isoformat())
-        store.save(work, expected_sha256=None)
-        return True
-    except (OSError, ValueError):
-        return False
 
 
 def autosave_new_work():
@@ -2561,10 +2536,6 @@ if visible('home'):
     home_stamp = work_stamp()
     with ui_style.card(st, 'home'):
         render_home_controls()
-    from conditional_run import render as render_conditional_run
-    from semantic_session import action as semantic_action
-    render_conditional_run(st, data_dir.parent, execute_generation_request, semantic_action,
-                           preserve_failure=None if legacy_openai_enabled() else preserve_failed_workflow)
     clear_stale_tavily_approval(state)
     if home_stamp != work_stamp():
         semantic, final, quality = refresh_workspace()

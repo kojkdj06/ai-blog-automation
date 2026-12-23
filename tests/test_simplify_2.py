@@ -517,14 +517,6 @@ class OneClickAndAutoCheckTests(SimplifyAppBase):
         self.assertTrue(any('자동 점검 일부를' in w.value for w in app.warning))
         self.assertFalse(app.exception)
 
-    def test_conditional_run_keeps_its_two_step_consent(self):
-        app = self.start([self.source])
-        app.session_state['workflow_source'] = self.source['source_id']
-        app.run()
-        self.assertIsNone(self.button(app, '동의하고 원고 생성'))
-        self.assertIsNotNone(self.button(app, '실제 AI 원고 생성'))
-        self.assertTrue(any((c.key or '').startswith('ai_generation_consent_') for c in app.checkbox))
-
 
 if __name__ == '__main__':
     unittest.main()

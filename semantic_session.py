@@ -1,7 +1,6 @@
 from workspace_ui import action_button, bind
 """Live review controls and explicit archival into the current work."""
 from work_topic import draft_pending, transition_pending, request_owner, owns_response
-from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
@@ -159,7 +158,7 @@ def _archive(state, root, token):
         state['semantic_archive_error'] = '현재 AI 결과 또는 입력·원본 상태를 다시 확인하세요.'
 
 
-def action(state,root,name,token=None, *, widget_epoch=None, result_guard=None, dispatch_guard=None):
+def action(state,root,name,token=None, *, widget_epoch=None):
     """Callbacks run before Streamlit's script; repeat recovery/owner gates here."""
     import streamlit as st
     if transition_pending(state) or draft_pending(state):
@@ -262,25 +261,18 @@ def action(state,root,name,token=None, *, widget_epoch=None, result_guard=None, 
                 selections,radius=options(state)
                 result=run_review(state['semantic_review'],state.get('draft',''),state.get('manual_sources',[]),
                                   state.get('draft_title',''),selections=selections,context_radius=radius,
-                                  allow_network=True,consent_revision=current['request_revision'],provenance_root=root,permit=permit,
-                                  dispatch_guard=dispatch_guard)
+                                  allow_network=True,consent_revision=current['request_revision'],provenance_root=root,permit=permit)
             else:
-                result = gemini.send_review(current, state.pop('semantic_budget_permit', None),
-                                            dispatch_guard=dispatch_guard)
-            with result_guard() if result_guard else nullcontext(True) as active:
-                if not active:
-                    if state.get('semantic_attempt') == attempt:
-                        state['semantic_attempt'] = {'phase': 'discarded'}
-                    return
-                if (not owns_response(state, owner) or draft_pending(state)
-                        or state.get('semantic_attempt') != attempt or binding != _review_binding(state)):
-                    return
-                if permit is not None and openai_work.refresh(state) != permit.approval:
-                    raise OpenAIReviewError('검토 중 작업 또는 승인 범위가 변경되어 결과를 사용하지 않습니다.')
-                latest=prepare_current(state,root)
-                state['semantic_result']=validate_result(result,latest)
-                _resolve_review_failure(state, binding, result_validated=True)
-                state['semantic_attempt']={'phase':'succeeded','revision':current['request_revision']}
+                result = gemini.send_review(current, state.pop('semantic_budget_permit', None))
+            if (not owns_response(state, owner) or draft_pending(state)
+                    or state.get('semantic_attempt') != attempt or binding != _review_binding(state)):
+                return
+            if permit is not None and openai_work.refresh(state) != permit.approval:
+                raise OpenAIReviewError('검토 중 작업 또는 승인 범위가 변경되어 결과를 사용하지 않습니다.')
+            latest=prepare_current(state,root)
+            state['semantic_result']=validate_result(result,latest)
+            _resolve_review_failure(state, binding, result_validated=True)
+            state['semantic_attempt']={'phase':'succeeded','revision':current['request_revision']}
         elif name=='ack':
             stage = 'result'
             result=validate_result(state['semantic_result'],current)
@@ -289,20 +281,15 @@ def action(state,root,name,token=None, *, widget_epoch=None, result_guard=None, 
                 state['semantic_ack_at']=datetime.now(timezone.utc).isoformat()
                 state['semantic_ack_record_id']=str(uuid.uuid4())
     except Exception as failure:
-        with result_guard() if result_guard else nullcontext(True) as active:
-            if not active:
-                if attempt is not None and state.get('semantic_attempt') == attempt:
-                    state['semantic_attempt'] = {'phase': 'discarded'}
-                return
-            if not owns_response(state, owner) or (attempt is not None and state.get('semantic_attempt') != attempt):
-                return
-            if attempt is not None:
-                state['semantic_attempt'] = {'phase': 'failed'}
-            detail = (str(failure) if isinstance(failure, (OpenAIReviewError, gemini.GeminiError)) else
-                      '검토를 중단했습니다. 모델 설정·원본 추적·입력 변경·응답 오류를 확인하세요. 자동 재시도하지 않습니다.')
-            if isinstance(failure, gemini.GeminiDiagnosticError) and failure.details:
-                detail += '\n' + json.dumps(failure.details, ensure_ascii=False, indent=2)
-            _fail_review(state, binding, stage, detail)
+        if not owns_response(state, owner) or (attempt is not None and state.get('semantic_attempt') != attempt):
+            return
+        if attempt is not None:
+            state['semantic_attempt'] = {'phase': 'failed'}
+        detail = (str(failure) if isinstance(failure, (OpenAIReviewError, gemini.GeminiError)) else
+                  '검토를 중단했습니다. 모델 설정·원본 추적·입력 변경·응답 오류를 확인하세요. 자동 재시도하지 않습니다.')
+        if isinstance(failure, gemini.GeminiDiagnosticError) and failure.details:
+            detail += '\n' + json.dumps(failure.details, ensure_ascii=False, indent=2)
+        _fail_review(state, binding, stage, detail)
 
 
 def refresh_view(state, root):

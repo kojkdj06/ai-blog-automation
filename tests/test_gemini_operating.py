@@ -1,7 +1,7 @@
 """Offline free-mode tests using only synthetic inputs and simulated transports."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, nullcontext
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import io
@@ -25,7 +25,6 @@ import gemini_usage as usage
 from gemini_wire import ENDPOINT, GeminiHTTPBody, encoded
 from openai_transport import OpenAITransportError, post_response
 from openai_writer import OpenAIWriterError, send_draft_request
-from recovery import RecoveryStore
 import semantic_session as session
 from tavily_provider import TavilyError, live_search
 from test_semantic_review import DRAFT, response_data
@@ -95,8 +94,6 @@ class FreeGeminiTests(unittest.TestCase):
                 gemini.approve(body, 'never', public_confirmed=False)
             with self.assertRaises(gemini.GeminiError):
                 gemini.send_generation(self.body('달라진 공개 주제'), consent)
-            with self.assertRaises(gemini.GeminiError):
-                gemini.send_generation(body, consent, dispatch_guard=lambda: nullcontext(False))
             post.assert_not_called()
         self.assertEqual(self.rows(), [])
 
@@ -538,22 +535,3 @@ class FreeGeminiTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state['draft'], self.draft)
         self.assertFalse(app.session_state['approval'])
-
-    def test_stopped_workflow_snapshot_keeps_manual_save_untouched(self):
-        probe = """
-if st.button('가상 중단 복구 저장'):
-    st.session_state['test_saved_after_halt'] = preserve_failed_workflow()
-"""
-        app = prepared_app(app_source(self.root) + probe, topic='가상 주제', draft='기존 원고')
-        next(item for item in app.button if item.label == '새 작업 저장').click().run()
-        file = self.root / 'data' / app.selectbox(key='selected_file').value
-        previous = file.read_bytes()
-        app.session_state['draft'] = '중단 시점의 편집 내용'
-        app.run()
-        next(item for item in app.button if item.label == '가상 중단 복구 저장').click().run()
-        self.assertFalse(app.exception)
-        self.assertTrue(app.session_state['test_saved_after_halt'])
-        self.assertEqual(file.read_bytes(), previous)
-        store = RecoveryStore(self.root)
-        self.assertIn('중단 시점의 편집 내용', [
-            store.load(candidate.work_id).work['원고'] for candidate in store.discover().candidates])

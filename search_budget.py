@@ -102,15 +102,6 @@ class CreditLedger:
             db.execute('INSERT INTO tavily_attempts_v1(approval_id,period,binding) VALUES(?,?,?)',
                        (approval_id, self.period, binding))
 
-    def cancel_approval(self, approval_id, binding):
-        with self.transaction() as db:
-            db.execute('BEGIN IMMEDIATE')
-            self._require_attempts(db)
-            # Keep the issued ID occupied without creating a billable attempt.
-            db.execute("UPDATE tavily_attempts_v1 SET binding='' "
-                       "WHERE approval_id=? AND binding=? AND period=? AND attempt_id IS NULL",
-                       (approval_id, binding, self.period))
-
     def _require_attempts(self, db):
         if not self._attempts_present(db):
             raise BudgetError('v2.7 승인 기록이 없습니다. 기존 원장 백업 및 마이그레이션이 필요합니다.')

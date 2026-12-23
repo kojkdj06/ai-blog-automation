@@ -177,7 +177,7 @@ def run(method, body, topic, rows, target):
 
     try:
         consent = gemini.approve(body, request_id, public_confirmed=True)
-        draft, sentences = gemini._dispatch('generation', body, consent, dispatch_guard=None, parse=parse)
+        draft, sentences = gemini._dispatch('generation', body, consent, parse=parse)
         result.update(draft=draft, sentences=sentences, measures=measure(draft, topic, rows, sentences))
     except GeminiError as error:
         result['error'] = str(error)

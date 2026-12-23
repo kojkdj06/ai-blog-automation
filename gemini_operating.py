@@ -1,6 +1,6 @@
 """Free Gemini generation and semantic review for verified public sources."""
 
-from contextlib import nullcontext, suppress
+from contextlib import suppress
 from dataclasses import dataclass
 import errno
 from hashlib import sha256
@@ -378,7 +378,7 @@ def approve(body, request_id, *, public_confirmed):
     return Consent(request_id, request_hash(body), _policy(confirmed))
 
 
-def _dispatch(kind, body, consent, *, dispatch_guard, parse):
+def _dispatch(kind, body, consent, *, parse):
     confirmed = configuration()
     digest = request_hash(body)
     if not isinstance(consent, Consent) or consent.digest != digest or consent.policy != _policy(confirmed):
@@ -386,11 +386,8 @@ def _dispatch(kind, body, consent, *, dispatch_guard, parse):
     request_id = consent.request_id
     path = ledger_path()
     input_reserve = _input_reservation(body, kind)
-    with dispatch_guard() if dispatch_guard else nullcontext(True) as allowed:
-        if not allowed:
-            raise GeminiError('작업이 중단되어 Gemini 요청을 전송하지 않았습니다.')
-        reserve(path, confirmed, purpose=kind, request_id=request_id, digest=digest,
-                input_reserve=input_reserve, output_reserve=LIMITS[kind])
+    reserve(path, confirmed, purpose=kind, request_id=request_id, digest=digest,
+            input_reserve=input_reserve, output_reserve=LIMITS[kind])
     metadata = {'request_sha256': digest} if kind == 'review' else {}
 
     def failure(code, stage, state, *, usage=None, details=None):
@@ -514,18 +511,17 @@ def _parse_draft(text, allowed):
     return draft.strip()
 
 
-def send_generation(body, consent, *, dispatch_guard=None):
+def send_generation(body, consent):
     data = json.loads(json.loads(body)['contents'][0]['parts'][0]['text'])
     allowed = {row['source_id'] for row in data['evidence_excerpts']}
-    return _dispatch('generation', body, consent, dispatch_guard=dispatch_guard,
-                     parse=lambda text: _parse_draft(text, allowed))
+    return _dispatch('generation', body, consent, parse=lambda text: _parse_draft(text, allowed))
 
 
-def send_review(prepared, consent, *, dispatch_guard=None):
+def send_review(prepared, consent):
     def parse(text):
         return parse_response(semantic_envelope(text), prepared)
 
     if not prepared['input']['claims']:
         return parse(json.dumps(dict(version=1, input_revision=prepared['input']['input_revision'],
                                      assessments=[], source_relations=[])))
-    return _dispatch('review', prepared['wire'], consent, dispatch_guard=dispatch_guard, parse=parse)
+    return _dispatch('review', prepared['wire'], consent, parse=parse)
