@@ -70,8 +70,8 @@ class GuideMenuTests(unittest.TestCase):
     def test_advanced_switch_adds_screens_and_hiding_it_returns_to_step_one(self):
         self.app.sidebar.toggle(key=ADVANCED).set_value(True).run()
         self.assertEqual(self.menu().options, [PAGES[page] for page in BASIC_PAGES + ADVANCED_PAGES])
-        self.menu().set_value('quality').run()
-        self.assertIn('로컬 품질 점검 시작', [item.label for item in self.app.button])
+        self.menu().set_value('facts').run()
+        self.assertIn('원고 재검증', [item.label for item in self.app.button])
         self.app.sidebar.toggle(key=ADVANCED).set_value(False).run()
         self.assertFalse(self.app.exception)
         self.assertEqual(self.state[PAGE], 'home')
@@ -118,7 +118,7 @@ class GuideMenuTests(unittest.TestCase):
         self.menu().set_value('guide').run()
         self.assertEqual(self.help_boxes(), [])
         self.app.sidebar.toggle(key=ADVANCED).set_value(True).run()
-        self.menu().set_value('quality').run()
+        self.menu().set_value('facts').run()
         self.assertFalse(self.app.exception)
         self.assertEqual(self.help_boxes(), [])
 

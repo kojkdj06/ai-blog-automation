@@ -8,7 +8,6 @@ PAGES = {
     'sources': '2. 자료 모으기',
     'draft': '3. 원고 만들기',
     'facts': '사실 검토',
-    'quality': '품질 평가',
     'final_simple': '4. 검수·게시용 원고',
     'final': '최종 검수(고급)',
     'blogger': 'Blogger 비공개 초안 저장',
@@ -17,7 +16,7 @@ PAGES = {
 }
 # Everyday steps stay visible; the rest appear only with the advanced switch.
 BASIC_PAGES = ('guide', 'home', 'sources', 'draft', 'final_simple')
-ADVANCED_PAGES = ('facts', 'quality', 'final', 'blogger', 'settings')
+ADVANCED_PAGES = ('facts', 'final', 'blogger', 'settings')
 NEXT_STEP = {'guide': 'home', 'home': 'sources', 'sources': 'draft', 'draft': 'final_simple'}
 PAGE = 'workspace_page'
 ADVANCED = 'workspace_advanced'
@@ -48,7 +47,7 @@ def navigation():
         new_visit(state)
     menu = st.sidebar.container()
     advanced = st.sidebar.toggle('고급 메뉴 보기', key=ADVANCED, on_change=_advanced_changed, args=(state,))
-    st.sidebar.caption('사실 검토·품질 평가·최종 검수(고급)·Blogger·환경 설정 화면이 추가로 보입니다.')
+    st.sidebar.caption('사실 검토·최종 검수(고급)·Blogger·환경 설정 화면이 추가로 보입니다.')
     pages = BASIC_PAGES + (ADVANCED_PAGES if advanced else ())
     selected = menu.radio('작업 화면', pages, format_func=PAGES.get, key=PAGE,
                           on_change=new_visit, args=(state,))

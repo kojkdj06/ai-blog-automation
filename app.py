@@ -5,8 +5,6 @@ import guide_ui
 import step_bar
 import ui_style
 from review_comparison import render_pair, render_source, sentence_priority
-from content_quality import (render as render_content_quality, reset as reset_content_quality,
-                             refresh_view as refresh_quality, summary as summarize_quality)
 from final_review import (render as render_final_review, reset as reset_final_review,
                           refresh_view as refresh_final, review_revision)
 import final_review_record as review_record
@@ -276,7 +274,6 @@ def load_selected_file():
         st.session_state.pop(key, None)
     reset_semantic_review(st.session_state)
     reset_final_review(st.session_state)
-    reset_content_quality(st.session_state)
     reset_blogger_work(st.session_state)
     if VISIT in st.session_state:
         new_visit(st.session_state)
@@ -413,9 +410,8 @@ def prepare_generation_request():
 
 
 def run_local_checks():
-    """After a generation: evidence candidates -> 4A local review -> quality start. Local only: the
-    Gemini/OpenAI meaning review is never run here. A failure here never undoes the generated draft."""
-    import content_quality
+    """After a generation: evidence candidates -> 4A local review. Local only: the Gemini/OpenAI meaning
+    review is never run here. A failure here never undoes the generated draft."""
     import semantic_session
     state = st.session_state
     state.pop('auto_check_error', None)
@@ -431,10 +427,6 @@ def run_local_checks():
         if state.get('semantic_review') is None:
             raise RuntimeError('local review missing')
         state['auto_check_order'].append('local_review')
-        current = content_quality.synchronize(state)
-        if current is not None:
-            content_quality.apply_action(state, data_dir.parent, current[0].epoch, 'start')
-        state['auto_check_order'].append('quality')
     except Exception:
         state['auto_check_error'] = '자동 점검 일부를 실행하지 못했습니다. 4. 근거 확인 화면에서 직접 실행하세요.'
 
@@ -1049,7 +1041,6 @@ def restore_selected_candidate():
     st.session_state['topic_epoch'] = str(uuid.uuid4())
     reset_blogger_work(st.session_state)
     reset_final_review(st.session_state)
-    reset_content_quality(st.session_state)
     clear_generation_request()
     st.session_state.pop('ai_generation_error', None)
     for key in semantic_restore_keys(st.session_state):
@@ -1329,7 +1320,6 @@ def revoke_topic_permissions(state):
     reset_web_preview()
     reset_semantic_review(state)
     reset_final_review(state)
-    reset_content_quality(state)
     reset_blogger_work(state)
 
 
@@ -1445,7 +1435,6 @@ def review_topic_material(owner, group, keys, action):
         return
     invalidate_generation_selection()
     reset_final_review(state)
-    reset_content_quality(state)
     apply_session_patch(state, updates, ['topic_notice'])
 
 
@@ -2326,9 +2315,8 @@ def refresh_workspace():
     root = data_dir.parent
     semantic = refresh_semantic(state, root)
     final = refresh_final(state, semantic[0], semantic[2])
-    quality = refresh_quality(state, root)
     refresh_blogger(state, final)
-    return semantic, final, quality
+    return semantic, final
 
 
 def work_saved():
@@ -2437,7 +2425,7 @@ def render_publication_copy(final):
     st.code(result.html, language='html')
 
 
-def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
+def render_dashboard(overview, semantic, final, blogger, blogger_next):
     state = st.session_state
     source_count = len(state.get('manual_sources', []))
     has_draft = bool(state.get('draft', '').strip())
@@ -2445,7 +2433,6 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
     facts = 'AI 비교 결과 있음 · 사람 확인 필요' if semantic[2] else (
         '4A 로컬 검토 있음' if semantic[0] else f'선택 근거 {len(checked)}건' if checked else '미검토')
     final_status = {'approved': '검수 완료', 'hold': '보류', 'rejected': '반려'}.get(final[4]) if final else '확인 불가'
-    quality_status = quality[2] if quality else '확인 불가'
     editing = state.get('editing_work')
     saved = work_saved()
     with overview.container(key='card_overview'):
@@ -2454,8 +2441,7 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
         st.caption('저장 상태 · ' + ('수동 저장 확인' if saved else '수동 저장할 변경 있음' if editing else '수동 저장 전'))
         st.write(f'**등록 자료** {source_count}건 · **원고** ' + ('작성됨' if has_draft else '미작성'))
         st.write(f'**사실 검토** {facts}')
-        st.write(f'**품질 평가** {quality_status} · **최종 사람 검수** {final_status} · '
-                 f'**Blogger 비공개 초안** {blogger}')
+        st.write(f'**최종 사람 검수** {final_status} · **Blogger 비공개 초안** {blogger}')
         if blogger == '결과 불확정':
             page, message = 'blogger', blogger_next
         elif not has_draft and not state.get('topic', '').strip():
@@ -2467,12 +2453,8 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
             page, message = 'sources', '원고와 대조할 원문을 등록하세요.'
         elif final_status == '반려':
             page, message = 'final', '확인된 오류와 수정할 문장을 검토하세요.'
-        elif quality_status == '오류 확인':
-            page, message = 'quality', '확인된 오류와 수정할 문장을 검토하세요.'
         elif not checked:
             page, message = 'facts', '사실 검토에서 원고와 등록 원문을 대조하세요.'
-        elif quality_status in ('미시작', '다시 점검 필요', '진행 중'):
-            page, message = 'quality', '품질 평가에서 남은 항목을 확인하세요.'
         elif final_status == '보류':
             page, message = 'final_simple', '4단계 검수 화면에서 남은 확인을 마치세요.'
         else:
@@ -2502,8 +2484,6 @@ st.set_page_config(page_title='AI 블로그 자동화', page_icon='📝', layout
 ui_style.block_translation(st)
 
 # Must precede widgets, version syncing, manual-save controls and readiness checks.
-if restore_incomplete(st.session_state):
-    reset_content_quality(st.session_state)
 if not recover_interrupted_patch(st.session_state):
     st.error('미완료 복구의 원복을 확인할 수 없어 편집·저장·게시 판정을 차단했습니다. '
              '원본 파일과 복구본을 그대로 두고 새 세션에서 마지막으로 확인한 저장본을 여세요. '
@@ -2517,7 +2497,7 @@ if gemini_free_enabled():
     state.setdefault('generation_mode', AI_GENERATION_MODE)
 state.setdefault('topic_committed', state.get('topic', ''))
 state.setdefault('topic_epoch', str(uuid.uuid4()))
-semantic, final, quality = refresh_workspace()
+semantic, final = refresh_workspace()
 ui_style.apply(st)
 visible = navigation()
 ui_style.banner(st)
@@ -2538,7 +2518,7 @@ if visible('home'):
         render_home_controls()
     clear_stale_tavily_approval(state)
     if home_stamp != work_stamp():
-        semantic, final, quality = refresh_workspace()
+        semantic, final = refresh_workspace()
     next_step_button(state, 'home')
 if visible('sources'):
     source_stamp = work_stamp()
@@ -2546,35 +2526,32 @@ if visible('sources'):
     with ui_style.card(st, 'sources'):
         render_sources()
     if source_stamp != work_stamp():
-        semantic, final, quality = refresh_workspace()
+        semantic, final = refresh_workspace()
     next_step_button(state, 'sources')
 if visible('draft'):
     draft_stamp = work_stamp()
     with ui_style.card(st, 'draft'):
         render_draft(semantic)
     if draft_stamp != work_stamp():
-        semantic, final, quality = refresh_workspace()
+        semantic, final = refresh_workspace()
     next_step_button(state, 'draft')
 review_block = TOPIC_BLOCKED if transition_pending(state) else DRAFT_BLOCKED if draft_pending(state) else ''
-if review_block and any(visible(page) for page in ('facts', 'quality', 'final_simple', 'final', 'blogger')):
+if review_block and any(visible(page) for page in ('facts', 'final_simple', 'final', 'blogger')):
     st.warning(review_block)
 if visible('facts') and not review_block:
     render_facts(semantic)
-if visible('quality') and not review_block:
-    render_content_quality(state, data_dir.parent, prepared_view=quality)
 if visible('final_simple') and not review_block:
     from simple_review import render as render_simple_review
     with ui_style.card(st, 'final_simple'):
         render_simple_review(state, final, semantic[0], semantic[2], root=data_dir.parent,
                              edit=apply_inline_edit, relink=relink_from_simple)
 if visible('final') and not review_block:
-    render_final_review(state, semantic[0], semantic[2], prepared_view=final,
-                        root=data_dir.parent, quality_summary=summarize_quality(quality))
+    render_final_review(state, semantic[0], semantic[2], prepared_view=final, root=data_dir.parent)
 if (visible('final_simple') or visible('final')) and not review_block:
     review_stamp = work_stamp()
     render_review_save()
     if review_stamp != work_stamp():
-        semantic, final, quality = refresh_workspace()
+        semantic, final = refresh_workspace()
     render_publication_copy(final)
     render_card_image(final)
 if visible('blogger') and not review_block:
@@ -2584,7 +2561,7 @@ elif overview is not None:
 if visible('settings'):
     render_settings()
 if overview is not None:
-    render_dashboard(overview, semantic, final, quality, blogger_status, blogger_next)
+    render_dashboard(overview, semantic, final, blogger_status, blogger_next)
 
 # Run after all edit/review/manual-save mutations for a consistent work bundle.
 # Unexpected setup failures also latch off retries without interrupting editing.

@@ -458,7 +458,6 @@ class OneClickAndAutoCheckTests(SimplifyAppBase):
         self.assertFalse(app.exception)
 
     def test_auto_checks_run_locally_in_order_after_a_successful_generation(self):
-        import content_quality
         import evidence_candidates
         import semantic_session
         order = []
@@ -473,16 +472,13 @@ class OneClickAndAutoCheckTests(SimplifyAppBase):
             return patch.object(module, name, side_effect=call)
 
         with (wrap(evidence_candidates, 'build_candidates', 'evidence'),
-              wrap(semantic_session, 'action', 'semantic_action', only=lambda a: a[2] == 'local'),
-              wrap(content_quality, 'apply_action', 'quality', only=lambda a: a[3] == 'start')):
+              wrap(semantic_session, 'action', 'semantic_action', only=lambda a: a[2] == 'local')):
             app = self.start([self.source])
             with patch('gemini_operating.post_gemini', return_value=response(self.value)) as post:
                 self.button(app, '동의하고 원고 생성').click().run()
         post.assert_called_once()  # 의미 검토(외부 호출)는 실행되지 않음
-        self.assertEqual(app.session_state['auto_check_order'], ['evidence_candidates', 'auto_link', 'local_review', 'quality'])
-        first = {label: order.index(label) for label in ('evidence', 'semantic_action', 'quality')}
-        self.assertLess(first['evidence'], first['semantic_action'])
-        self.assertLess(first['semantic_action'], first['quality'])
+        self.assertEqual(app.session_state['auto_check_order'], ['evidence_candidates', 'auto_link', 'local_review'])
+        self.assertLess(order.index('evidence'), order.index('semantic_action'))
         state = app.session_state
         self.assertIsNotNone(state['evidence_candidates'])
         self.assertEqual(state['semantic_review']['status'], 'needs_review')

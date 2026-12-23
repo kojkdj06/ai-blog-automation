@@ -8,7 +8,6 @@ from streamlit.testing.v1 import AppTest
 
 from app_test_support import app_source
 from claim_review import review_claims
-from content_quality import STATE as QUALITY_STATE
 from evidence_candidates import build_candidates, select_candidate
 from final_review import STATE as REVIEW_STATE
 from manual_sources import make_source
@@ -101,20 +100,3 @@ class ReviewUsabilityTests(unittest.TestCase):
                 next(w for w in app.text_area if w.label == '원고').set_value(body).run()
             self.assertNotIn('numbers', app.session_state[REVIEW_STATE].reviews)
             post.assert_not_called()
-
-    def test_quality_prefills_only_current_selected_sentence_without_scoring(self):
-        with TemporaryDirectory() as root:
-            app = self.app(Path(root), SOURCE_TITLE, 'quality')
-            next(b for b in app.button if b.label == '로컬 품질 점검 시작').click().run()
-            def quote():
-                return next(w for w in app.text_area if w.label == '대조한 원문 구절').value
-            self.assertEqual(quote(), CLAIMS[0])
-            next(w for w in app.selectbox if w.label == '문장 판정').select('confirmed')
-            next(b for b in app.button if b.label == '문장 대조 기록').click().run()
-            self.assertFalse(app.session_state[QUALITY_STATE].claims)
-            next(w for w in app.selectbox if w.label == '문장 판정').select('confirmed')
-            next(w for w in app.text_input if w.label == '문장 판정 근거').set_value('가상 공고 금액을 직접 대조함.')
-            next(b for b in app.button if b.label == '문장 대조 기록').click().run()
-            self.assertEqual(len(app.session_state[QUALITY_STATE].claims), 1)
-            self.assertEqual(quote(), CLAIMS[1])
-            self.assertTrue(any('평가한 항목 없음 · 점수 미산정' in m.value for m in app.markdown))

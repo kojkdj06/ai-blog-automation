@@ -44,7 +44,7 @@ class UserInterfaceTests(unittest.TestCase):
 
     def test_overview_shows_initial_and_current_draft_without_granting_approval(self):
         self.assertIn('**등록 자료** 0건 · **원고** 미작성', [m.value for m in self.app.markdown])
-        self.assertIn('**품질 평가** 미시작 · **최종 사람 검수** 보류 · **Blogger 비공개 초안** 전송 대기',
+        self.assertIn('**최종 사람 검수** 보류 · **Blogger 비공개 초안** 전송 대기',
                       [m.value for m in self.app.markdown])
         self.assertIn('다음 권장 행동 · 1단계에서 블로그 주제를 입력하세요.', [c.value for c in self.app.caption])
         self.app.text_input(key='topic').set_value('가상 주제').run()

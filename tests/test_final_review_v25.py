@@ -29,7 +29,6 @@ class IntegratedReviewTests(unittest.TestCase):
             for stage in ('source', 'content'):
                 self.settings(app)[stage].click().run()
             self.assertEqual(set(app.session_state[STATE].reviews), {'source', 'privacy', 'draft'})
-            self.assertTrue(any('제목 적절성 · 미평가' in w.value for w in app.text))
             self.assertEqual(sum(w.value == fixtures.DRAFT for w in app.text), 1)
             next(b for b in app.button if b.label == '상충 정보 미평가 사유 확인').click().run()
             self.assertEqual(app.session_state[ACK], app.session_state[STATE].epoch)
@@ -108,23 +107,12 @@ class IntegratedReviewTests(unittest.TestCase):
             if basis():
                 self.assertNotIn('사람이 수정한', basis().value)
 
-    def test_privacy_locations_and_quality_report_are_read_only(self):
+    def test_privacy_locations_are_read_only(self):
         draft = fixtures.DRAFT + '\n연락처는 test@example.invalid입니다.'
         with TemporaryDirectory() as root:
             app = self.app(Path(root), draft=draft)
             self.assertTrue(any(f'본문 {draft.index("test@") + 1}자부터' in w.value for w in app.text))
             self.assertTrue(any(c.value.startswith('미검사') for c in app.caption))
-            self.assertTrue(any('사실 정확성 및 근거 충실도 · 미평가' in w.value for w in app.text))
-            self.assertFalse(app.session_state[STATE].reviews)
-            app.sidebar.radio(key='workspace_page').set_value('quality').run()
-            next(b for b in app.button if b.label == '로컬 품질 점검 시작').click().run()
-            item = next(w for w in app.selectbox if w.label == '평가 기준')
-            item.select('clarity')
-            next(w for w in app.selectbox if w.label == '충족 수준').select('half')
-            next(w for w in app.text_input if w.label == '항목 판정 근거').set_value('가상 평가 기준')
-            next(b for b in app.button if b.label == '품질 평가 항목 기록').click().run()
-            app.sidebar.radio(key='workspace_page').set_value('final').run()
-            self.assertTrue(any('문장 가독성 · 2.5/5점 · 미평가 2개' == row.value for row in app.text))
             self.assertFalse(app.session_state[STATE].reviews)
 
     def test_table_wraps_and_escapes_untrusted_full_exclusion(self):

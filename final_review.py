@@ -800,7 +800,7 @@ def _render_evidence(state, session, coverage, sources, local, meaning):
                 render_independent_check(state, session, item, ITEMS[item], basis)
 
 
-def _render_content(state, quality_summary):
+def _render_content(state):
     import streamlit as st
 
     title, draft = state.get('draft_title', ''), state.get('draft', '')
@@ -816,15 +816,12 @@ def _render_content(state, quality_summary):
             st.caption('처음 20건만 표시합니다. 전체 원고도 확인하세요.')
     else:
         st.caption('검사한 패턴에서는 의심 구절 없음 · 사람 확인 필요')
-    st.markdown('**품질 평가 요약**')
-    for area, result in quality_summary:
-        st.text(area + ' · ' + result)
     st.markdown('**최종 원고 미리보기**')
     st.text('제목 · ' + (title or '제목 없음'))
     st.text(draft)
 
 
-def render(state, local=None, meaning=None, *, prepared_view=None, root=None, quality_summary=()):
+def render(state, local=None, meaning=None, *, prepared_view=None, root=None):
     import streamlit as st
 
     current = prepared_view if prepared_view is not None else refresh_view(state, local, meaning)
@@ -863,7 +860,7 @@ def render(state, local=None, meaning=None, *, prepared_view=None, root=None, qu
                 _render_evidence(state, session, coverage, sources, local, meaning)
                 render_full_sources(sources, state)
             else:
-                _render_content(state, quality_summary)
+                _render_content(state)
             pending, blocked = progress[stage]
             if not pending:
                 st.caption('사람 확인 완료' + ((' · 단일 자료 상충 여부 미평가' if len(sources) == 1

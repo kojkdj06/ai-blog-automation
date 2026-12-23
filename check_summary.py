@@ -1,11 +1,14 @@
-"""One-screen summary of the automatic local checks (evidence search, 4A local review, quality).
+"""One-screen summary of the automatic local checks (evidence search, 4A local review, repeated or differing text).
 
 Reads results the app already computed locally. It decides nothing and verifies no facts: it only
 points at the sentences a person should look at during the final review.
 """
-from candidate_analysis import missing_schedule_dates
+from collections import Counter
+import re
+
+from candidate_analysis import missing_schedule_dates, numeric_values
 from case_evidence import is_heading_line
-from content_quality import diagnose
+from evidence_candidates import spans
 
 MISMATCH = '수치·날짜 불일치 의심'
 NO_EVIDENCE = '근거 후보 없음'
@@ -13,6 +16,25 @@ UNLINKED = '근거 연결 안 됨'
 CONFLICT = '자료 간 수치 충돌 의심'
 UNCLEAR = '관련성 불명확한 보류 후보'
 SNIPPET = 90
+
+
+def _values(text):
+    values = {key: set(items) for key, items in numeric_values(text).items()}
+    for year, month, day in re.findall(r'(?<!\d)(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?!\d)', text):
+        values.setdefault('year', set()).add(year)
+        values.setdefault('date', set()).add(f'{int(month)}월{int(day)}일')
+    for percent in re.findall(r'(?<![\d.])\d+(?:\.\d+)?(?=\s*[%％])', text):
+        values.setdefault('percent', set()).add(percent.rstrip('0').rstrip('.') if '.' in percent else percent)
+    return values
+
+
+def diagnose(title, draft):
+    """Sentences repeated word for word, and numbers or dates where the title disagrees with the body."""
+    counts = Counter(' '.join(text.split()) for _, _, text in spans(draft))
+    body = _values(draft)
+    return dict(duplicates=[text for text, count in counts.items() if count > 1],
+                differences={key: (sorted(values - body[key]), sorted(body[key]))
+                             for key, values in _values(title).items() if body.get(key) and values - body[key]})
 
 
 def _mismatch(sentence):

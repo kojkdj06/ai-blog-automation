@@ -10,7 +10,7 @@ import re
 import unittest
 
 from case_evidence import auto_link, case_related, split_inline_heading
-from check_summary import build as build_summary
+from check_summary import build as build_summary, diagnose
 from claim_review import review_claims
 from evidence_candidates import CURRENT_METHOD, build_candidates, select_candidate, spans, validate_book
 import final_review as fr
@@ -156,6 +156,20 @@ class StageTests(unittest.TestCase):
         self.assertEqual(summary['without_evidence'], 4)
         shown = [item['text'] for item in summary['attention']]
         self.assertFalse(any('[자료 ID:' in text for text in shown))
+
+
+class SummaryWarningTests(unittest.TestCase):
+    def test_only_sentences_repeated_word_for_word_are_reported(self):
+        self.assertEqual(diagnose('안내', '같은 안내입니다.\n\n다른 안내입니다.\n같은  안내입니다.')['duplicates'], ['같은 안내입니다.'])
+        self.assertEqual(diagnose('안내', '신청은 내일부터입니다.')['duplicates'], [])
+
+    def test_amount_and_date_discrepancies_are_hints_with_normalized_values(self):
+        draft = '지원금은 200,000원이며 마감은 2026-05-02입니다.'
+        self.assertEqual(diagnose('지원금 20만원, 2026년 5월 2일', draft)['differences'], {})
+        diff = diagnose('지원금 30만원, 2026년 5월 3일', draft)['differences']
+        self.assertEqual(diff['amount'], (['300000'], ['200000']))
+        self.assertEqual(diff['date'], (['5월3일'], ['5월2일']))
+        self.assertEqual(diagnose('지원금 20만원', '모집 예정입니다.')['differences'], {})
 
 
 class PublicationTests(unittest.TestCase):
