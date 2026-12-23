@@ -4,6 +4,7 @@ Pure, local text transformation. It never edits the draft, registered sources or
 never fetches anything and never sends data. The copy only rearranges sentences that already exist in
 the draft (summary box, paragraphs) and quotes numbers that already appear in it (comparison table).
 HTML is simple Blogger-safe markup with a few inline styles; every text is escaped.
+The Blogger private draft (blogger_draft) sends exactly this copy, so both ways of posting look the same.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -12,7 +13,6 @@ import re
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from blogger_draft import BloggerDraftError, SourceLink, link_html, source_links
 from case_evidence import split_inline_heading
 
 MARKER = re.compile(r'\[자료 ID: ([^\]\r\n]+)\]')
@@ -21,6 +21,7 @@ NOTICE_GENERAL = '자세한 내용은 아래 공식 자료를 확인하세요.'
 NOTICE = NOTICE_SUPPORT  # kept for older callers
 PARAGRAPH_SENTENCES = 3
 SUMMARY_LINES = 3
+MAX_URL_CHARS = 4096
 
 # A post is a support/application post only when it talks about applying for something.
 SUPPORT_WORDS = re.compile(r'신청|접수|지원금|지원 ?사업|지원 대상|보조금|바우처|모집')
@@ -61,7 +62,8 @@ def today():
 
 def republisher_attribution(row):
     """"행정안전부 보도자료(정책브리핑)" for a republishing page, or '' when the original agency is not found."""
-    host = (urlsplit(row.get('url') or '').hostname or '').lower()
+    url = row.get('url') or ''
+    host = urlsplit(url).hostname.lower() if safe_link(url) else ''
     site = next((name for domain, name in REPUBLISHERS.items() if host == domain or host.endswith('.' + domain)), '')
     if not site:
         return ''
@@ -69,27 +71,41 @@ def republisher_attribution(row):
     found = (_DATED_AGENCY.search(head) or _SOURCE_AGENCY.search(head) or _LEADING_AGENCY.search(head))
     if not found:
         return ''
-    kind = ' 보도자료' if '보도자료' in head or 'pressRelease' in (row.get('url') or '') else ''
+    kind = ' 보도자료' if '보도자료' in head or 'pressRelease' in url else ''
     return f'{found.group(1)}{kind}({site})'
 
 
+def citation(row):
+    """What the source list shows about one registered source. Its collected text is read here only to name the
+    original agency of a republishing page and is not passed on."""
+    return dict(source_id=row['source_id'], title=row['title'],
+                publisher=republisher_attribution(row) or row.get('publisher') or '', url=row.get('url') or '')
+
+
+def safe_link(url):
+    """Only an http(s) address without credentials, spaces or control characters becomes a link."""
+    try:
+        parts = urlsplit(url)
+        parts.port
+    except ValueError:
+        return False
+    return (len(url) <= MAX_URL_CHARS and parts.scheme in ('https', 'http') and bool(parts.hostname)
+            and not parts.username and not parts.password and '\\' not in url
+            and not any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url))
+
+
 def _label(row):
-    parts = [row['title']]
-    publisher = republisher_attribution(row) or row.get('publisher')
-    if publisher:
-        parts.append(publisher)
-    return ' · '.join(parts)
+    return ' · '.join(part for part in (row['title'], row['publisher']) if part)
 
 
-def _is_support_post(title, text, registered):
-    haystack = ' '.join([title, text] + [row.get('title', '') for row in registered.values()])
+def _is_support_post(title, text, cited):
+    haystack = ' '.join([title, text] + [row['title'] for row in cited])
     return bool(SUPPORT_WORDS.search(title)) or len(SUPPORT_WORDS.findall(haystack)) >= 2
 
 
-def notice_for(title, draft, sources):
+def notice_for(title, draft, cited):
     """Closing sentence by post type: application wording only for support/application posts."""
-    rows = {row['source_id']: row for row in sources}
-    return NOTICE_SUPPORT if _is_support_post(title, MARKER.sub('', draft), rows) else NOTICE_GENERAL
+    return NOTICE_SUPPORT if _is_support_post(title, MARKER.sub('', draft), cited) else NOTICE_GENERAL
 
 
 def _blocks(draft):
@@ -251,13 +267,15 @@ def _table_html(rows):
 
 
 def build(title, draft, sources, base_date=None):
-    """Return a Publication for `draft`; `sources` are the registered manual-source rows."""
+    """Return a Publication for `draft`; `sources` are registered manual-source rows or their citation() rows.
+
+    The result depends on the title, the draft, the sources it cites and the date, nothing else."""
     if type(title) is not str or type(draft) is not str or not draft.strip():
         raise PublicationError('게시용 원고를 만들 제목과 원고가 필요합니다.')
     base = base_date or today()
     if type(base) is not date:
         raise PublicationError('작성 기준일이 올바르지 않습니다.')
-    registered = {row['source_id']: row for row in sources}
+    registered = {row['source_id']: citation(row) for row in sources}
     structure = []
     for kind, content in _blocks(draft):
         structure.append((kind, content if kind == 'h' else _sentences(content)))
@@ -287,7 +305,7 @@ def build(title, draft, sources, base_date=None):
                 rows = _pairs(sentence_text)
                 if rows:
                     parts.append(('t', rows))
-    notice = notice_for(title, draft, sources)
+    notice = notice_for(title, draft, [registered[source_id] for _, source_id in ordered])
     summary = _summary_sentences(structure, numbers)
     day = f'{base.year}년 {base.month}월 {base.day}일'
 
@@ -302,7 +320,7 @@ def build(title, draft, sources, base_date=None):
             text_parts.append('## ' + content if kind == 'h' else content)
     text = '\n\n'.join(text_parts) + '\n\n작성 기준일: ' + day + '\n' + notice
     lines = [f'[{number}] ' + _label(registered[source_id]) + (
-        ' · ' + registered[source_id]['url'] if registered[source_id].get('url') else '')
+        ' · ' + registered[source_id]['url'] if registered[source_id]['url'] else '')
         for number, source_id in ordered]
     if lines:
         text += '\n\n출처\n' + '\n'.join(lines)
@@ -322,14 +340,10 @@ def build(title, draft, sources, base_date=None):
         items = []
         for number, source_id in ordered:
             row = registered[source_id]
-            try:
-                link = source_links([SourceLink(row['title'], row['url'])])[0] if row.get('url') else None
-            except BloggerDraftError:
-                link = None
-            if link:
-                rest = ' · ' + (republisher_attribution(row) or row['publisher']) \
-                    if (republisher_attribution(row) or row.get('publisher')) else ''
-                items.append(f'<li>[{number}] ' + link_html(link) + escape(rest) + '</li>')
+            if safe_link(row['url']):
+                rest = ' · ' + row['publisher'] if row['publisher'] else ''
+                items.append(f'<li>[{number}] <a href="' + escape(row['url'], quote=True)
+                             + '" rel="noopener noreferrer">' + escape(row['title']) + '</a>' + escape(rest) + '</li>')
             else:
                 items.append(f'<li>[{number}] ' + escape(_label(row)) + '</li>')
         html += '<p>출처</p><ul>' + ''.join(items) + '</ul>'

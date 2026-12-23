@@ -15,14 +15,14 @@ from blogger_oauth import BloggerConnection, BloggerOAuthError, prepare_client_c
 from final_review import ITEMS, REASONS, refresh_view as refresh_final
 from semantic_session import refresh_view as refresh_semantic
 from manual_sources import revision as sources_revision
-from evidence_candidates import context_revision
+import publication
 from recovery_restore import restore_incomplete
 from review_scope import scope_binding
 from workspace_ui import action_button, bind
 
 MAX_CONFIG_BYTES = 64 * 1024
 CONTENT_CHANGED = '전송 내용이 변경되었습니다. 내용을 다시 확인하고 승인해 주세요.'
-RECONFIRMATION_NEEDED = ('원고·검토 입력·첨부 출처 또는 대상이 바뀌어 이전 확인이 해제됐습니다. '
+RECONFIRMATION_NEEDED = ('원고·검토 입력·등록 자료·작성 기준일 또는 대상이 바뀌어 이전 확인이 해제됐습니다. '
                          '현재 미리보기를 확인한 뒤 다시 승인하세요.')
 
 
@@ -107,7 +107,6 @@ def reset_work(state, *, request_changed=False):
     old_epoch = state.get('blogger_epoch')
     if old_epoch:
         state.pop('blogger_target_' + old_epoch, None)
-        state.pop('blogger_sources_' + old_epoch, None)
     state['blogger_epoch'] = str(uuid.uuid4())
     state.pop('blogger_binding', None)
     state.pop('blogger_preview_sha256', None)
@@ -184,27 +183,15 @@ def load_config(path, root):
         raise BloggerOAuthError('OAuth 설정을 읽지 못했습니다. 저장소 밖의 정상적인 Desktop JSON 파일과 크기·권한을 확인하세요.') from None
 
 
-def _seed_sources(state):
-    book = state.get('evidence_candidates')
-    if (not book or book.get('context_revision') != context_revision(
-            state.get('draft',''), state.get('manual_sources',[]), state.get('draft_title',''))):
-        return []
-    selected = set(book.get('selections', {}).values())
-    return list(dict.fromkeys(c['source_id'] for s in book['sentences'] for c in s['candidates']
-                             if c['candidate_id'] in selected))
-
-
 def current_request(state):
+    """Exactly what would be sent now: the 4단계 publication copy of the current draft, dated today."""
     runtime = _runtime(state)
     blog = runtime.connection.selected_blog(runtime.selection)
-    rows = {r['source_id']: r for r in state.get('manual_sources', []) if r.get('url')}
-    ids = state.get('blogger_sources_' + state['blogger_epoch'], [])
-    if type(ids) is not list or len(ids) != len(set(ids)) or any(i not in rows for i in ids):
-        raise BloggerDraftError('선택 출처가 변경되었습니다. 현재 자료를 다시 선택하세요.')
     draft = prepare_draft(blog.blog_id, state.get('draft_title',''), state.get('draft',''),
-                          [dict(title=rows[i]['title'], url=rows[i]['url']) for i in ids])
+                          [publication.citation(row) for row in state.get('manual_sources', [])],
+                          publication.today())
     binding = hashlib.sha256(json.dumps([_identity(state), runtime.selection.catalog_id,
-        draft.revision, draft.request_sha256, ids], ensure_ascii=False).encode()).hexdigest()
+        draft.revision, draft.request_sha256], ensure_ascii=False).encode()).hexdigest()
     return draft, binding
 
 
@@ -277,9 +264,6 @@ def action(state, root, name, token=None):
             value = state.get('blogger_target_' + state['blogger_epoch'])
             runtime.selection = runtime.connection.select_blog(value, user_selected=True)
             return
-        if name == 'sources':
-            _clear_grants(state, request_changed=True)
-            return
         draft, binding = current_request(state)
         if token != binding or state.get('blogger_binding') != binding:
             _clear_grants(state)
@@ -301,14 +285,14 @@ def action(state, root, name, token=None):
             state['blogger_approved'] = binding if state.get('blogger_transfer_' + state['blogger_grant_epoch']) else None
         elif name == 'send':
             if (state.get('blogger_reviewed') != binding or state.get('blogger_approved') != binding
-                    or runtime.uncertain or draft.request_sha256 in runtime.attempts
+                    or runtime.uncertain or draft.revision in runtime.attempts
                     or runtime.client.attempt_state(draft) != 'not_attempted'):
                 raise BloggerApprovalError()
             approval = approve_draft(draft, human_confirmed=True,
                                      reviewed_revision=draft.revision, approve_transfer=True)
             attempt = dict(request_sha256=draft.request_sha256, revision=draft.revision,
                            blog_id=draft.blog_id, phase='in_flight', owner=owner)
-            runtime.attempts[draft.request_sha256] = runtime.last_attempt = attempt
+            runtime.attempts[draft.revision] = runtime.last_attempt = attempt
             _clear_grants(state)  # An interruption cannot revive the two checks.
             try:
                 access_token = runtime.connection.access_token_for(runtime.selection, allow_network=True)
@@ -392,7 +376,7 @@ def summary(state):
         return '결과 불확정', 'Blogger 관리자에서 초안 생성 여부를 먼저 확인하세요.'
     if ledger == 'succeeded':
         return '초안 응답 확인', 'Blogger 관리자에서 저장된 비공개 초안을 확인하세요.'
-    if ledger != 'not_attempted' or draft.request_sha256 in runtime.attempts:
+    if ledger != 'not_attempted' or draft.revision in runtime.attempts:
         return '이전 시도 있음', 'Blogger 관리자에서 이 요청의 결과를 확인하세요.'
     if reason := state.get('blogger_final_block', FINAL_REVIEW_REQUIRED):
         return '최종 검수 필요', reason
@@ -441,19 +425,12 @@ def render(state, root):
     bind(st.selectbox, '대상 Blogger 블로그 (직접 선택)', list(choices), index=None,
                  format_func=lambda i: choices[i].name + ' · ' + i, key='blogger_target_' + epoch,
                  on_change=callback, args=('select',))
-    links = {r['source_id']:r for r in state.get('manual_sources',[]) if r.get('url')}
-    source_key = 'blogger_sources_' + epoch
-    if source_key not in state:
-        state[source_key] = [i for i in _seed_sources(state) if i in links]
-    else:
-        state[source_key] = [i for i in state[source_key] if i in links]
-    bind(st.multiselect, '초안에 첨부할 등록 출처 링크', list(links), key=source_key,
-                   format_func=lambda i:links[i]['title'], on_change=callback, args=('sources',))
-    st.caption('4.의 선택 근거에 해당하는 등록 자료를 초기 선택으로 사용합니다. 이 목록은 기존 근거 선택을 변경하지 않습니다. URL이 없는 자료·Mock 요약은 첨부하지 않습니다.')
+    st.caption('4단계의 게시용 원고와 같은 내용(소제목·번호 인용·출처 목록·작성 기준일)을 보냅니다. '
+               '출처 목록에는 원고가 인용한 등록 자료만 들어갑니다.')
     status, next_step = '전송 대기', 'Blogger 화면에서 비공개 초안 미리보기를 확인하세요.'
     try:
         draft, binding = current_request(state)
-    except (BloggerDraftError, BloggerOAuthError):
+    except (BloggerDraftError, BloggerOAuthError) as error:
         draft = None
         state.pop('blogger_binding', None)
         _clear_grants(state)
@@ -472,7 +449,8 @@ def render(state, root):
             st.info(next_step)
         else:
             status, next_step = '미리보기 확인 필요', '현재 대상, 제목·본문 길이, 출처 URL과 전송 크기를 확인하세요.'
-            st.info('전송 미리보기를 만들지 못했습니다. ' + next_step)
+            st.info('전송 미리보기를 만들지 못했습니다. '
+                    + (str(error) if isinstance(error, BloggerDraftError) else next_step))
     if draft is not None:
         if state.get('blogger_binding') != binding:
             _clear_grants(state, request_changed=True)
@@ -484,19 +462,19 @@ def render(state, root):
             st.info(RECONFIRMATION_NEEDED)
         st.text('대상: ' + blog.name + ' / URL: ' + blog.url)
         st.text('원고 제목: ' + draft.title)
-        st.text(draft.body)
-        for link in draft.sources:
-            st.text('선택 출처: ' + link.title + ' / ' + link.url)
+        st.text(draft.copy.text)
+        if not draft.copy.sources:
+            st.warning('원고에 [자료 ID: …] 인용이 없어 출처 목록 없이 보내게 됩니다.')
         st.caption('아래 동의 시 미리보기의 제목·본문·출처를 보냅니다. 개인정보는 전송 전에 제외하세요.')
         with st.expander('전송 상세 · 식별자, 해시 및 JSON (인증 정보 제외)', expanded=False):
             st.text('대상 블로그 ID: ' + blog.blog_id)
             st.text('전송 크기: ' + str(len(draft.request_bytes)) + ' bytes')
             st.text('요청 SHA-256: ' + draft.request_sha256)
             st.code(draft.request_bytes.decode('utf-8'), language='json')
-            st.caption('제목·본문은 일반 텍스트로 처리합니다. HTML·스크립트 실행과 추가 수집은 하지 않습니다.')
+            st.caption('제목·본문의 글자는 모두 일반 텍스트로 바꿔 넣습니다. 원고에 적힌 HTML·스크립트는 실행되지 않고 추가 수집도 없습니다.')
         review_block = state.get('blogger_final_block', FINAL_REVIEW_REQUIRED)
         grant = state['blogger_grant_epoch']
-        bind(st.checkbox, '현재 원고의 핵심 사실·수치·날짜와 선택 출처를 직접 확인했습니다. 사실 검증 완료·공개 게시 승인은 아닙니다.',
+        bind(st.checkbox, '미리보기의 핵심 사실·수치·날짜와 출처를 직접 확인했습니다. 사실 검증 완료·공개 게시 승인은 아닙니다.',
                     key='blogger_human_' + grant, on_change=callback, args=('review',binding),
                     disabled=bool(review_block))
         bind(st.checkbox, '미리보기의 내용과 대상 블로그에 비공개 초안 1건을 전송하는 데 별도로 동의합니다.',
@@ -506,7 +484,7 @@ def render(state, root):
             ledger_state = runtime.client.attempt_state(draft)
         except BloggerLedgerError:
             ledger_state = None
-        blocked = (runtime.uncertain or draft.request_sha256 in runtime.attempts
+        blocked = (runtime.uncertain or draft.revision in runtime.attempts
                    or ledger_state != 'not_attempted')
         action_button(st.button, 'Blogger 비공개 초안 1건 임시저장', key='blogger_send', on_click=callback, args=('send',binding),
                   disabled=bool(review_block) or blocked or state.get('blogger_reviewed') != binding

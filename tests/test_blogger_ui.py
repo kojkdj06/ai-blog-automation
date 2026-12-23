@@ -1,5 +1,6 @@
 """Blogger UI integration using only temporary work/config files and Fake HTTP."""
 from copy import deepcopy
+from datetime import timedelta
 import json
 from pathlib import Path
 import tempfile
@@ -17,6 +18,7 @@ from blogger_transport import HTTPResponse
 from evidence_candidates import build_candidates
 from final_review import ITEMS, STATE, apply_action, synchronize as sync_final
 from manual_sources import make_source
+import publication
 from recovery import RecoveryStore
 from recovery_restore import RESTORE_TRANSACTION, RestoreTransaction
 from test_blogger_oauth import CONFIG, SECRET, TOKEN, FakeCredentials, FakeFlow, FakeBlogs, catalog
@@ -43,9 +45,10 @@ class BloggerUITests(unittest.TestCase):
             self.addCleanup(p.stop)
         self.source = make_source('가상 선택 자료','기관',url='https://example.invalid/source',
                                   text='가상 지원금은 10만원입니다.')
+        self.draft = '가상 지원금은 10만원입니다 [자료 ID: ' + self.source['source_id'] + '].'
         self.app = AppTest.from_string(app_source(self.root))
         for key,value in dict(topic='가상 주제',references='가상 참고',draft_title='가상 제목',
-                              draft='가상 지원금은 10만원입니다.',manual_sources=[self.source]).items():
+                              draft=self.draft,manual_sources=[self.source]).items():
             self.app.session_state[key] = value
         self.app.run()
         self.assertFalse(self.app.exception)
@@ -67,7 +70,6 @@ class BloggerUITests(unittest.TestCase):
 
     def select(self):
         self.item('selectbox','blogger_target_').select('12345').run()
-        self.item('multiselect','blogger_sources_').select(self.source['source_id']).run()
 
     def complete_final(self):
         state = dict(self.app.session_state._state.filtered_state)
@@ -202,10 +204,13 @@ class BloggerUITests(unittest.TestCase):
         self.select()
         draft,binding = ui.current_request(self.app.session_state)
         self.assertTrue(any(x.value==draft.request_bytes.decode() for x in self.app.code))
-        text='\n'.join(x.value for x in self.app.text)
-        self.assertIn(draft.title,text)
-        self.assertIn(draft.body,text)
-        self.assertIn(self.source['url'],text)
+        shown=[x.value for x in self.app.text]
+        self.assertIn('원고 제목: '+draft.title,shown)
+        self.assertIn(draft.copy.text,shown)  # the person sees the publication copy, and exactly that is sent
+        self.assertIn('가상 지원금은 10만원입니다. [1]',draft.copy.text)
+        self.assertIn(self.source['url'],draft.copy.text)
+        self.assertEqual(json.loads(draft.request_bytes)['content'],draft.copy.html)
+        self.assertNotIn('자료 ID',draft.request_bytes.decode())
         self.assertTrue(self.app.button(key='blogger_send').disabled)
         self.complete_final()
         self.assertTrue(any('사람 확인란' in item.value for item in self.app.info))
@@ -454,15 +459,14 @@ class BloggerGuardTests(unittest.TestCase):
                 self.assertEqual({k:self.state[k] for k in before},before)
                 self.assertEqual(self.post.calls,[])
 
-    def test_confirmed_selected_source_change_requires_reconfirmation(self):
+    def test_confirmed_cited_source_change_requires_reconfirmation(self):
         source=make_source('자료','기관',url='https://source.invalid',text='가상 원문')
-        self.state['manual_sources']=[source]
+        self.state.update(manual_sources=[source],draft='본문입니다 [자료 ID: '+source['source_id']+'].')
         ui.synchronize(self.state)
         for name in ('review','approve'):
             with self.subTest(name=name):
-                self.state['blogger_sources_'+self.state['blogger_epoch']]=[]
                 self.bind()
-                self.state['blogger_sources_'+self.state['blogger_epoch']]=[source['source_id']]
+                self.state['manual_sources']=[dict(self.state['manual_sources'][0],title='바뀐 제목 '+name)]
                 ui.action(self.state,self.root,name,self.binding)
                 self.assertEqual(self.state['blogger_error'],ui.CONTENT_CHANGED)
                 self.assertNotIn('blogger_approved',self.state)
@@ -502,7 +506,6 @@ class BloggerGuardTests(unittest.TestCase):
                 self.assertEqual(self.post.calls,[])
 
     def test_send_mismatch_still_uses_original_protection(self):
-        self.state['blogger_sources_'+self.state['blogger_epoch']]=[]
         self.bind()
         self.state['blogger_binding']='0'*64
         ui.action(self.state,self.root,'send',self.binding)
@@ -519,6 +522,32 @@ class BloggerGuardTests(unittest.TestCase):
             ui.synchronize(self.state)
             self.assertNotIn('blogger_approved',self.state)
         self.assertIs(self.state['blogger_runtime'].client._transport,self.post)
+
+    def test_a_new_day_needs_new_consent_and_never_resends_the_same_post(self):
+        self.state['blogger_final_review']=approval=('가상 검수',)
+        with patch.object(ui,'_check_final_review',return_value=True):
+            tomorrow=publication.today()+timedelta(days=1)
+            with patch('publication.today',return_value=tomorrow):
+                ui.action(self.state,self.root,'send',self.binding)  # consent was for today's copy
+                self.assertEqual(self.post.calls,[])
+                self.assertNotIn('blogger_approved',self.state)
+            self.bind()
+            ui.action(self.state,self.root,'send',self.binding)
+            self.assertEqual(len(self.post.calls),1)
+            self.assertEqual(self.state['blogger_runtime'].last_attempt['phase'],'succeeded')
+            with patch('publication.today',return_value=tomorrow):
+                draft,_=ui.current_request(self.state)
+                self.assertNotEqual(draft.request_bytes,self.post.calls[0][1])
+                self.bind()
+                ui.action(self.state,self.root,'send',self.binding)
+            self.assertIn('작업을 실행하지 못했습니다',self.state['blogger_error'])
+        self.assertEqual(len(self.post.calls),1)
+        self.assertEqual(self.state['blogger_final_review'],approval)
+
+    def test_unknown_citation_stops_the_preview(self):
+        self.state['draft']='본문입니다 [자료 ID: 없는 자료].'
+        with self.assertRaisesRegex(ValueError,'등록 자료에 없는 자료 ID'):
+            ui.current_request(self.state)
 
     def test_all_callbacks_blocked_during_incomplete_restore(self):
         self.state[RESTORE_TRANSACTION]=RestoreTransaction('blocked')

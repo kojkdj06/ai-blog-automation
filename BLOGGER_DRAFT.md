@@ -22,6 +22,9 @@
   [Google OAuth API 호출 안내](https://developers.google.com/identity/protocols/oauth2/web-server#callinganapi):
   호출자가 제공한 OAuth 액세스 토큰을 `Authorization: Bearer` 헤더로만 전달한다.
 
+(2026-12-23 다시 확인) Posts 리소스 설명에서 HTML을 쓸 수 있다고 적힌 것은 `content`뿐이고 `title`은 "The title of
+the post."가 전부다. 제목의 `&`·`<`·`>` 표시는 실제 초안에서 확인해야 한다.
+
 로그인·토큰 갱신·블로그 조회·게시글 조회·공개 게시·예약·수정·삭제 기능은 없다.
 Google OAuth 범위 자체는 초안 전용 권한이 아니다. 이 모듈의 고정 경로·페이로드가
 초안 전송만 허용한다. 호출자 코드와 실행 환경은 신뢰할 수 있어야 한다.
@@ -29,29 +32,33 @@ Google 서버가 계약대로 처리하는지 실제 계정으로 검증한 것�
 
 ## 입력과 순수 함수
 
-`prepare_draft(blog_id, title, body, sources=()) -> PreparedDraft`
+`prepare_draft(blog_id, title, body, sources, base_date) -> PreparedDraft`
 
-- 기존 편집 제목·본문 문자열을 그대로 전달한다. 선택 출처는 기존 자료에서 호출자가
-  명시적으로 투영한 `[{"title": 자료제목, "url": 선택URL}]`만 받는다.
-  전체 자료 객체·원문·인증 필드를 우연히 전달하면 거부한다.
-- 입력은 변경하지 않으며 내부 출처는 불변 `SourceLink` 튜플로 복사한다.
-  같은 입력의 직렬화 결과와 해시는 결정적이다. 파일·환경변수·세션을 읽지 않는다.
-- 제목·본문은 비어 있으면 거부한다. 제목 500자, 본문 200,000자, 출처 50개,
+- 보내는 본문은 편집 원고 그대로가 아니라 **게시용 원고**(`publication.build`, 4단계 "게시용 원고 만들기"와 같은 결과)다.
+  핵심 요약·소제목·문단·번호 인용 `[1]`·수치 비교표·작성 기준일·출처 목록이 들어가고 `[자료 ID: …]` 표기는 들어가지 않는다.
+  이 모듈이 편집 원고에서 매번 직접 다시 만든다. 호출자가 HTML을 넘길 방법은 없다. (2026-12-23 변경, 이전에는 편집 원고를
+  `<br>`로만 바꿔 보냈다.)
+- 출처는 등록 자료를 `publication.citation(row)`로 줄인 `{source_id, title, publisher, url}`만 받는다.
+  전체 자료 객체·원문·인증 필드를 우연히 전달하면 거부한다. 원고가 인용한 자료만 `PreparedDraft.sources`에 남는다.
+- 입력은 변경하지 않고 출처는 복사한다. 같은 입력의 직렬화 결과와 해시는 결정적이다. 오늘 날짜도 스스로 읽지 않고
+  `base_date`로 받는다. 파일·환경변수·세션을 읽지 않는다.
+- 제목·본문은 비어 있으면 거부한다. 제목 500자, 본문 200,000자, 등록 자료 50개,
   자료 제목 500자·URL 4,096자, 최종 UTF-8 JSON 512KiB 상한.
   직렬화 전 문자 수를 확인하며 HTML escape로 크기가 늘어나면 최종 크기로 다시 거부한다.
   자동 절단은 하지 않는다. 프로젝트의 일반 원고보다 여유 있는 MVP 제한이다.
 - 블로그·게시글 ID는 앱 정책상 ASCII 숫자 1~32자만 지원한다.
   Google의 `string` 스키마 전체를 지원한다고 주장하지 않는다. URL·경로·쿼리 주입은 거부한다.
-- 사용자 HTML/Markdown은 실행하지 않고 일반 텍스트로 취급한다. 제목과 본문·출처 제목을
-  escape하며 본문 줄바꿈은 `<br>`로 바꾼다. 출처는 인증 정보 없는 HTTP(S)만 허용하고
-  href를 escape한다. 자동 이미지·스크립트·외부 리소스 요청은 없다.
-  제목의 특수 문자·줄바꿈·한글 표시와 Blogger 렌더링은 이후 실제 미리보기 검증이 필요하다.
-- `revision`: 원래 제목·본문(줄바꿈 포함)·블로그·선택 링크·렌더러 버전의 정규 JSON SHA-256.
-  `request_sha256`: 고정 전송 URL과 실제 요청 바이트의 SHA-256.
+- 사용자 HTML/Markdown은 실행하지 않고 일반 텍스트로 취급한다(`## ` 소제목 줄만 예외). 제목·본문·출처 글자를 모두
+  escape하고, 태그는 앱이 직접 쓴 p·br·h2·ul·li·a·table·div·b와 고정 style만 나온다. 출처는 인증 정보 없는 HTTP(S)만
+  링크로 만들고 href를 escape한다. 주소가 없는 자료는 글자로만 적는다. 자동 이미지·스크립트·외부 리소스 요청은 없다.
+  제목의 특수 문자와 Blogger에서 보이는 모양은 이후 실제 초안에서 확인이 필요하다.
+- `revision`: 같은 글인지 가리는 값. 블로그·제목·게시용 원고(작성 기준일 줄만 고정)·렌더러 버전의 정규 JSON SHA-256.
+  날짜만 바뀐 같은 글은 `revision`이 같다. 원장과 세션의 중복 차단은 이 값을 쓴다.
+  `request_sha256`: 고정 전송 URL과 실제 요청 바이트의 SHA-256. 승인은 `revision`과 이 값에 함께 묶인다.
   `request_bytes`: `title`, `content`만 포함한다. 발행·예약 필드는 생성하지 않는다.
 
 이는 불신 HTML을 허용하는 sanitizer가 아니라 일반 텍스트 변환기이다.
-출처 링크의 진위·외부 사이트 안전성을 검증하지 않으며 선택 URL을 수집하지 않는다.
+출처 링크의 진위·외부 사이트 안전성을 검증하지 않으며 출처 URL을 수집하지 않는다.
 URL 쿼리나 원고에 개인정보가 있으면 그 내용도 Google로 전달되므로 UI에서 전체 내용을
 보여주고 사람이 제외하도록 해야 한다. 본문에서 비밀정보를 자동 탐지한다고 보장하지 않는다.
 
@@ -59,8 +66,10 @@ URL 쿼리나 원고에 개인정보가 있으면 그 내용도 Google로 전달
 
 ```python
 from blogger_draft import prepare_draft, approve_draft, BloggerDraftClient
+import publication
 
-draft = prepare_draft(blog_id, title, body, selected_source_links)
+draft = prepare_draft(blog_id, title, body, [publication.citation(row) for row in manual_sources],
+                      publication.today())
 # UI가 현재 원고·대상·실제 전송 내용을 보여주고 사람의 두 확인을 받아야 한다.
 approval = approve_draft(
     draft, human_confirmed=True, reviewed_revision=draft.revision,
@@ -74,7 +83,7 @@ receipt = client.create_draft(
 )
 ```
 
-승인·허용값은 기본 거부이며 bool `True`만 인정한다. 제목·본문·블로그·선택 링크가 바뀌면
+승인·허용값은 기본 거부이며 bool `True`만 인정한다. 제목·본문·블로그·인용한 자료·작성 기준일이 바뀌면
 `prepare_draft()`를 다시 호출하고 사람 확인·전송 승인을 다시 받아야 한다.
 `create_draft()`는 입력에서 실제 요청을 재구성하여 승인 해시와 전송 바이트를 대조한다.
 변조된 PreparedDraft도 거부한다. 호출자는 오래된 편집 상태가 아닌 **현재 입력**을
@@ -94,8 +103,10 @@ receipt = client.create_draft(
 초과 응답은 거부한다. 저수준 transport는 승인 확인을 마친 클라이언트의 내부 경계이며
 UI가 직접 호출해서는 안 된다.
 
-`BloggerDraftClient`는 Lock 안에서 **전송 전에** 요청 해시를 기록한다.
-같은 요청의 동시 클릭, 성공 후 반복, HTTP 오류·타임아웃·실행 중단 후 반복 모두 차단한다.
+`BloggerDraftClient`는 Lock 안에서 **전송 전에** 글의 `revision`을 원장에 기록한다. 원장 열 이름은 `request_sha256`
+그대로이며(스키마 고정) 날짜가 바뀌어도 같은 글이면 같은 값이다. 2026-12-23 이전 기록은 당시 요청 바이트의 해시라서
+새 형식의 글과 겹치지 않는다.
+같은 글의 동시 클릭, 성공 후 반복, HTTP 오류·타임아웃·실행 중단 후 반복, 다음 날 다시 보내기를 모두 차단한다.
 256개 시도에 도달하면 추가 요청을 거부하며 기존 차단 기록을 자동 삭제하지 않는다.
 `attempt_state(draft)`는 not_attempted / in_flight / succeeded / rejected / uncertain만 반환한다.
 
@@ -115,10 +126,9 @@ UI가 직접 호출해서는 안 된다.
 실패한 시도도 초기화·재시도하는 API는 없다. 성공 응답은 최소 `DraftReceipt`
 (`post_id`, `blog_id`, `status`, `revision`, `request_sha256`)만 반환하며 서버 본문·작성자·URL은 버린다.
 
-중복 방지는 **인스턴스 메모리 범위**이다. 새 프로세스·세션·다중 탭·새 인스턴스에서의
-완전한 1회 전송을 보장하지 않는다. 새 인스턴스로 우회 재전송하지 말고 먼저 Blogger에서
-생성 여부를 확인해야 한다. 이후 UI에서 클라이언트 수명 유지, 불확정 결과 안내 및 재조회,
-최소 영속 전송 영수증 정책을 정해야 한다. 현재 이 모듈은 파일을 쓰지 않는다.
+중복 방지는 인스턴스 메모리와 이 PC의 공유 원장(`blogger_attempt_store.py`)으로 한다. 원장을 읽거나 쓸 수 없으면
+보내지 않는다. 같은 사용자·같은 원장 경로에서는 새 프로세스·새 세션·다중 탭도 함께 차단되지만, 다른 PC에서 같은 글을
+보내는 것까지는 막지 못한다. 결과가 불확정이면 먼저 Blogger에서 생성 여부를 확인해야 한다.
 
 토큰은 함수 인자로만 받고 헤더에 넣는다. 코드·로그·작업 JSON·승인·영수증·클라이언트
 시도 상태에 보관하지 않는다. 예외에는 고정 문구만 사용하고 서버 오류 본문을 읽지 않는다.

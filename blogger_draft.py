@@ -1,27 +1,32 @@
 """Explicit, version-bound, draft-only Blogger contract; no UI or saved state.
 
+What is sent is the publication copy (publication.build) of the edited draft, always rebuilt here from plain
+values: no caller can supply HTML, and collected source text is refused.
 Human confirmation is supplied by a trusted caller, never inferred from AI results.
 This is not a cryptographic proof of a person's identity or factual correctness.
 """
 from dataclasses import dataclass, field
+from datetime import date
 import hashlib
 from html import escape
 import json
 import re
 from threading import Lock
 from urllib.error import URLError
-from urllib.parse import urlsplit
 
 from blogger_attempt_store import AttemptExists, AttemptStoreError, BloggerAttemptStore
 from blogger_transport import (DraftTransport, GoogleDraftTransport, HTTPResponse,
                                MAX_RESPONSE_BYTES, draft_endpoint)
+from publication import Publication, PublicationError, build, safe_link
 
 MAX_REQUEST_BYTES = 512 * 1024
 MAX_BODY_CHARS = 200_000
 MAX_TITLE_CHARS = 500
 MAX_SOURCES = 50
 MAX_ATTEMPTS = 256
-RENDER_VERSION = 'blogger_plain_text_v1'
+RENDER_VERSION = 'blogger_publication_v1'
+CITATION_FIELDS = {'source_id', 'title', 'publisher', 'url'}  # publication.citation
+_UNDATED = date(2000, 1, 1)  # any fixed day: names a post apart from the day it is sent
 
 
 class BloggerDraftError(ValueError):
@@ -82,93 +87,25 @@ def _text(value, limit):
 
 
 @dataclass(frozen=True)
-class SourceLink:
-    title: str
-    url: str
-
-
-@dataclass(frozen=True)
 class PreparedDraft:
     blog_id: str
     title: str = field(repr=False)
-    body: str = field(repr=False)
-    sources: tuple[SourceLink, ...] = field(repr=False)
+    body: str = field(repr=False)  # the edited draft; the reader sees copy
+    sources: tuple[dict, ...] = field(repr=False)  # cited sources only, in citation order
+    base_date: date
+    copy: Publication = field(repr=False)
     revision: str
     request_sha256: str
     request_bytes: bytes = field(repr=False)
 
 
-def source_links(sources):
-    """Validate explicit {title, url} rows into SourceLink values (shared with publication copies)."""
-    links = []
-    for row in sources:
-        if type(row) is SourceLink:
-            label, url = row.title, row.url
-        elif type(row) is dict and set(row) == {'title', 'url'}:
-            label, url = row['title'], row['url']
-        else:
-            raise BloggerDraftError('선택 출처는 제목과 URL만 전달해야 합니다.')
-        _text(label, MAX_TITLE_CHARS)
-        _text(url, 4096)
-        try:
-            parts = urlsplit(url)
-            valid = (parts.scheme in ('https', 'http') and bool(parts.hostname)
-                     and not parts.username and not parts.password
-                     and not any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url)
-                     and '\\' not in url)
-            parts.port
-        except ValueError:
-            valid = False
-        if not valid:
-            raise BloggerDraftError('출처 링크는 인증 정보 없는 HTTP(S) URL이어야 합니다.')
-        links.append(SourceLink(label, url))
-    return links
+def prepare_draft(blog_id, title, body, sources, base_date):
+    """The exact request for one private draft: the publication copy of `body` as of base_date.
 
-
-_HEADING = re.compile(r'## +(\S.*)')
-
-
-def body_html(text):
-    """Escape plain text into paragraphs; line breaks become <br> (user markup is never interpreted).
-
-    A line that starts with "## " becomes an <h2> (escaped text); without such lines the output is one <p>.
-    """
-    # Preserve visible line boundaries; the revision still binds original CR/LF bytes.
-    lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
-    if not any(_HEADING.fullmatch(line) for line in lines):
-        return '<p>' + escape(text).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>') + '</p>'
-    parts, block = [], []
-
-    def flush():
-        while block and not block[0].strip():
-            block.pop(0)
-        while block and not block[-1].strip():
-            block.pop()
-        if block:
-            parts.append('<p>' + '<br>'.join(escape(line) for line in block) + '</p>')
-        block.clear()
-
-    for line in lines:
-        heading = _HEADING.fullmatch(line)
-        if heading:
-            flush()
-            parts.append('<h2>' + escape(heading.group(1).strip()) + '</h2>')
-        else:
-            block.append(line)
-    flush()
-    return ''.join(parts)
-
-
-def link_html(link):
-    return ('<a href="' + escape(link.url, quote=True) + '" rel="noopener noreferrer">'
-            + escape(link.title) + '</a>')
-
-
-def prepare_draft(blog_id, title, body, sources=()):
-    """Project explicitly selected {title, url} links; never fetch links or edit input.
-
-    Title/body are plain text, including AI Markdown/HTML. Only generated p/br/h2/a
-    markup is used; user HTML is escaped, not interpreted. No images/resources.
+    `sources` are publication.citation rows; only the cited ones are kept and sent. Every text is escaped, only
+    markup generated by the publication copy is used, nothing is fetched and the input is never edited.
+    request_sha256 names the exact request. revision names the post itself, without its date line, so that the
+    same post prepared on a later day still counts as already sent.
     """
     try:
         endpoint = draft_endpoint(blog_id)
@@ -177,26 +114,39 @@ def prepare_draft(blog_id, title, body, sources=()):
     _text(title, MAX_TITLE_CHARS)
     _text(body, MAX_BODY_CHARS)
     if type(sources) not in (list, tuple) or len(sources) > MAX_SOURCES:
-        raise BloggerDraftError('선택 출처 목록이 올바르지 않거나 한도를 초과했습니다.')
-    links = source_links(sources)
-    html = body_html(body)
-    if links:
-        html += '<p>출처</p><ul>' + ''.join('<li>' + link_html(link) + '</li>' for link in links) + '</ul>'
-    # The resource title is escaped too: user-supplied markup must remain text.
-    wire = _json({'title': escape(title), 'content': html})
+        raise BloggerDraftError('등록 자료 목록이 올바르지 않거나 한도를 초과했습니다.')
+    rows = {}
+    for row in sources:
+        if (type(row) is not dict or set(row) != CITATION_FIELDS
+                or any(type(value) is not str for value in row.values()) or row['source_id'] in rows):
+            raise BloggerDraftError('출처는 자료 ID·제목·발행기관·URL만 전달해야 합니다.')
+        rows[row['source_id']] = dict(row)
+    if type(base_date) is not date:
+        raise BloggerDraftError('작성 기준일이 올바르지 않습니다.')
+    try:
+        copy, undated = (build(title, body, rows.values(), day) for day in (base_date, _UNDATED))
+    except PublicationError as error:
+        raise BloggerDraftError(str(error)) from None
+    cited = tuple(rows[source_id] for _, source_id in copy.sources)
+    for row in cited:
+        _text(row['title'], MAX_TITLE_CHARS)
+        if row['url'] and not safe_link(row['url']):
+            raise BloggerDraftError('출처 링크는 인증 정보 없는 HTTP(S) URL이어야 합니다.')
+    _text(copy.html, MAX_REQUEST_BYTES)
+    # The resource title is escaped too: user-supplied markup must remain text. Quotes are harmless there and are
+    # common in Korean titles, so they stay as typed instead of risking a visible &#x27;.
+    wire = _json({'title': escape(title, quote=False), 'content': copy.html})
     if len(wire) > MAX_REQUEST_BYTES:
         raise BloggerDraftError('초안 요청의 UTF-8 크기 제한을 초과했습니다.')
-    revision = _hash(_json(dict(blog_id=blog_id, title=title, body=body,
-                               sources=[dict(title=x.title, url=x.url) for x in links],
-                               render_version=RENDER_VERSION)))
-    return PreparedDraft(blog_id, title, body, tuple(links), revision,
+    revision = _hash(_json(dict(blog_id=blog_id, title=title, content=undated.html, render_version=RENDER_VERSION)))
+    return PreparedDraft(blog_id, title, body, cited, base_date, copy, revision,
                          _hash(endpoint.encode() + b'\n' + wire), wire)
 
 
 def _checked(draft):
     if type(draft) is not PreparedDraft:
         raise BloggerDraftError('현재 초안 요청이 올바르지 않습니다.')
-    fresh = prepare_draft(draft.blog_id, draft.title, draft.body, draft.sources)
+    fresh = prepare_draft(draft.blog_id, draft.title, draft.body, draft.sources, draft.base_date)
     if draft != fresh:
         raise BloggerDraftError('현재 초안과 실제 전송 내용이 일치하지 않습니다.')
     return fresh
@@ -260,7 +210,10 @@ def _receipt(response, draft):
 
 
 class BloggerDraftClient:
-    """Preserve the session guards and claim the shared ledger before each POST."""
+    """Preserve the session guards and claim the shared ledger before each POST.
+
+    Both are keyed by revision (the ledger's fixed column name is request_sha256): one post is tried once, also
+    when only its date line changed since then."""
     def __init__(self, transport: DraftTransport | None = None, *, attempt_store=None):
         self._transport = GoogleDraftTransport() if transport is None else transport
         self._store = BloggerAttemptStore() if attempt_store is None else attempt_store
@@ -270,11 +223,11 @@ class BloggerDraftClient:
     def attempt_state(self, draft):
         current = _checked(draft)
         try:
-            status = self._store.status(current.request_sha256, current.blog_id)
+            status = self._store.status(current.revision, current.blog_id)
         except AttemptStoreError as error:
             raise BloggerLedgerError(str(error)) from None
         with self._lock:
-            return self._attempts.get(current.request_sha256, status)
+            return self._attempts.get(current.revision, status)
 
     def create_draft(self, draft, *, approval=None, allow_network=False, access_token=None):
         current = _checked(draft)
@@ -285,7 +238,7 @@ class BloggerDraftClient:
         if (type(access_token) is not str or len(access_token) > 8192
                 or re.fullmatch(r'[A-Za-z0-9._~+/\-]+=*', access_token) is None):
             raise BloggerAuthenticationError('유효한 OAuth 액세스 토큰이 필요합니다.')
-        key = current.request_sha256
+        key = current.revision
         with self._lock:
             if key in self._attempts:
                 raise BloggerDuplicateError('이미 시도한 초안입니다. Blogger에서 결과를 확인하세요. 자동 재전송하지 않습니다.')
@@ -312,13 +265,13 @@ class BloggerDraftClient:
 
     def _finish(self, draft, attempt_id, state):
         try:
-            self._store.finish(draft.request_sha256, draft.blog_id, attempt_id, state)
+            self._store.finish(draft.revision, draft.blog_id, attempt_id, state)
         except AttemptStoreError:
             with self._lock:
-                self._attempts[draft.request_sha256] = 'uncertain'
+                self._attempts[draft.revision] = 'uncertain'
             raise BloggerUncertainError('전송 결과를 원장에 기록하지 못했습니다. Blogger에서 먼저 확인하세요.') from None
         with self._lock:
-            self._attempts[draft.request_sha256] = state
+            self._attempts[draft.revision] = state
 
     def _send(self, draft, token):
         try:

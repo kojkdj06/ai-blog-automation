@@ -1,8 +1,10 @@
 """Exercise the search-to-draft handoffs in one offline Streamlit session."""
+from contextlib import closing
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from openai_budget_fixture import use_budget
@@ -14,7 +16,7 @@ from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, choose_mock_search
 from blogger_attempt_store import BloggerAttemptStore
 from blogger_oauth import BloggerConnection
-from final_review import ITEMS, STATE
+from final_review import EVIDENCE_ITEMS, ITEMS, STATE
 from recovery import RecoveryError, RecoveryStore
 from search_types import SearchResult
 from source_provenance import lookup_provenance
@@ -37,9 +39,9 @@ class SearchToBloggerDraftTests(unittest.TestCase):
         config.write_text(json.dumps(CONFIG), encoding='utf-8')
 
         topic = '가상 청년월세 지원사업'
-        draft = f'{topic} 지원금은 월 20만원이며 신청 마감은 5월 31일입니다.'
+        fact = f'{topic} 지원금은 월 20만원이며 신청 마감은 5월 31일입니다.'
         summary_only = '검색요약_전용_문구'
-        raw_html = f'<html><title>{topic} 공고</title><body><p>{draft}</p></body></html>'.encode()
+        raw_html = f'<html><title>{topic} 공고</title><body><p>{fact}</p></body></html>'.encode()
         search_result = SearchResult('tavily-fixture', '검색 결과 제목', 'tavily', url=URL,
                                      original_access_status='not_fetched',
                                      metadata={'summary': summary_only})
@@ -52,17 +54,20 @@ class SearchToBloggerDraftTests(unittest.TestCase):
                                      blogs_transport=FakeBlogs())
 
         ledger_path = root.parent / 'ledger' / 'attempts.sqlite3'
-        ledger = BloggerAttemptStore(ledger_path)
-        ledger.initialize()
+        BloggerAttemptStore(ledger_path).initialize()
+
+        def ledger_states():
+            with closing(sqlite3.connect(ledger_path)) as db:
+                return [state for state, in db.execute('SELECT state FROM attempts')]
+
         # Use the real Blogger client and HTTP request builder. Only the opener is fake.
         opener = MagicMock()
         stream = opener.open.return_value.__enter__.return_value
         stream.status, stream.read.return_value = 201, blogger_response().body
 
         def fake_post(request, **_):
-            key = sha256(request.full_url.encode() + b'\n' + request.data).hexdigest()
             # A separate connection must be able to read the committed claim at POST.
-            self.assertEqual(ledger.status(key, '12345'), 'in_flight')
+            self.assertEqual(ledger_states(), ['in_flight'])
             return opener.open.return_value
 
         opener.open.side_effect = fake_post
@@ -70,7 +75,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
         with (
             patch('web_import.get_document_fetcher', return_value=fetcher) as fetch_factory,
             patch.dict(os.environ, dict(ENV, OPENAI_REVIEW_MODEL=MODEL)),
-            patch('openai_writer._post', return_value=openai_response(draft)) as ai_post,
+            patch('openai_writer._post') as ai_post,
             patch('blogger_ui.BloggerConnection', side_effect=new_connection),
             patch('blogger_draft.BloggerAttemptStore', side_effect=lambda: BloggerAttemptStore(ledger_path)),
             patch('blogger_transport.request.build_opener', return_value=opener),
@@ -96,7 +101,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             fetch_factory.assert_called_once()
             self.assertFalse(self.app.session_state.get('manual_sources', []))
             preview = self.app.session_state['web_preview']
-            self.assertEqual(self.control('text_area', 'web_text').value, draft)
+            self.assertEqual(self.control('text_area', 'web_text').value, fact)
             self.control('text_input', 'web_publisher').set_value('가상 발행기관').run()
             self.click('확인한 웹 본문 등록')
             self.assertFalse(self.app.session_state.get('manual_sources', []))
@@ -112,6 +117,8 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.assertEqual(provenance['metadata']['raw_sha256'], sha256(raw_html).hexdigest())
             self.assertEqual(provenance['metadata']['registered_text_sha256'], text_hash)
 
+            draft = f'{fact[:-1]} [자료 ID: {source_id}].'  # the AI cites the registered source as instructed
+            ai_post.return_value = openai_response(draft)
             self.go('draft')
             self.control('selectbox', 'generation_mode').select('OpenAI (실제 API)').run()
             self.control('multiselect', 'ai_generation_source_ids').select(source_id).run()
@@ -181,8 +188,6 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.widget('selectbox', 'candidate_choice_').select(original).run()
             self.assert_grants_cleared()
 
-            self.go('blogger')
-            self.widget('multiselect', 'blogger_sources_').select(source_id).run()
             self.assert_final_status('보류')
             self.go('blogger')
             self.assertTrue(self.control('button', 'blogger_send').disabled)
@@ -198,8 +203,9 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.go('blogger')
             preview_json, = [code.value for code in self.app.code if final_url in code.value]
             preview_content = json.loads(preview_json)['content']
-            self.assertIn(draft, preview_content)
-            self.assertIn(f'href="{final_url}"', preview_content)
+            self.assertIn(f'<p>{fact} [1]</p>', preview_content)
+            self.assertIn(f'<li>[1] <a href="{final_url}"', preview_content)
+            self.assertNotIn(source_id, preview_content)  # internal IDs are for the app, not for readers
             self.approve_blogger()
             self.click('Blogger 비공개 초안 1건 임시저장')
             opener.open.assert_called_once()
@@ -211,8 +217,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
                                 for item in self.app.success))
             self.assert_blogger_summary('초안 응답 확인')
             self.assertFalse(self.app.session_state['publication_ready'])
-            key = sha256(sent.full_url.encode() + b'\n' + sent.data).hexdigest()
-            self.assertEqual(ledger.status(key, '12345'), 'succeeded')
+            self.assertEqual(ledger_states(), ['succeeded'])
 
             # Save existing approvals only through the established work format.
             self.go('facts')
@@ -246,9 +251,8 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.assertNotIn('semantic_result', self.app.session_state)
             self.connect_blogger(config)
             self.go('blogger')
-            self.widget('multiselect', 'blogger_sources_').select(source_id).run()
             self.assertTrue(self.control('button', 'blogger_send').disabled)
-            self.assertEqual(ledger.status(key, '12345'), 'succeeded')
+            self.assertEqual(ledger_states(), ['succeeded'])
             self.assertTrue(any('이 요청은 이미 시도했습니다' in item.value for item in self.app.warning))
             opener.open.assert_called_once()
 
@@ -263,7 +267,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.assert_no_transfer_grants()
             self.assert_final_status('보류')
             self.assertEqual(snapshot_path.read_bytes(), before_restore)
-            self.assertEqual(ledger.status(key, '12345'), 'succeeded')
+            self.assertEqual(ledger_states(), ['succeeded'])
             opener.open.assert_called_once()
 
     def go(self, page):
@@ -344,7 +348,8 @@ class SearchToBloggerDraftTests(unittest.TestCase):
         if outcome == 'confirmed':
             epoch = self.app.session_state[STATE].epoch
             box = self.widget('checkbox', f'final_review_check_{epoch}_{item}_')
-            if box.disabled and item in ('scope', 'conflicts'):
+            # The cited sentence is not letter-for-letter the notice, so its evidence needs a written comparison.
+            if box.disabled and item in EVIDENCE_ITEMS:
                 self.record_review(item, 'manual', '가상 공고에서 적용 범위 및 자료의 한계를 확인함')
                 return
             self.assertFalse(box.disabled)

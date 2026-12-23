@@ -14,7 +14,6 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from blogger_draft import body_html
 from check_summary import build as build_summary
 from claim_review import review_claims
 import gemini_operating as gemini
@@ -122,26 +121,30 @@ class ResponseContactTests(GenerationBase):
             gemini._sensitive('개인정보', stage='response_safety', public=False, contacts=True)
 
 
+def rendered(text):
+    """The body of the one rendering used for pasting and for the Blogger draft, without its date line."""
+    return publication.build('제목', text, []).html.split('<p>작성 기준일')[0]
+
+
 class HeadingTests(unittest.TestCase):
     TEXT = '도입 문장입니다.\n\n## 첫째 사례\n\n본문 하나입니다.\n본문 둘입니다.\n## 둘째 사례\n마무리입니다.'
 
-    def test_text_without_headings_is_rendered_exactly_as_before(self):
-        self.assertEqual(body_html('가\n나\r\n다 <b>'), '<p>가<br>나<br>다 &lt;b&gt;</p>')
-        self.assertEqual(body_html('##제목\n본문'), '<p>##제목<br>본문</p>')
-        self.assertEqual(body_html('앞 ## 뒤'), '<p>앞 ## 뒤</p>')
+    def test_lines_without_a_heading_mark_become_escaped_paragraphs(self):
+        self.assertEqual(rendered('가\n나\r\n다 <b>'), '<p>가</p><p>나</p><p>다 &lt;b&gt;</p>')
+        self.assertEqual(rendered('##제목\n본문'), '<p>##제목</p><p>본문</p>')
 
     def test_heading_lines_become_h2_and_the_rest_stays_paragraphs(self):
-        self.assertEqual(body_html(self.TEXT),
-                         '<p>도입 문장입니다.</p><h2>첫째 사례</h2><p>본문 하나입니다.<br>본문 둘입니다.</p>'
+        self.assertEqual(rendered(self.TEXT),
+                         '<p>도입 문장입니다.</p><h2>첫째 사례</h2><p>본문 하나입니다.</p><p>본문 둘입니다.</p>'
                          '<h2>둘째 사례</h2><p>마무리입니다.</p>')
 
     def test_heading_text_is_escaped_and_html_is_never_interpreted(self):
-        html = body_html('## <script>x</script> & 제목\n본문 <i>')
+        html = rendered('## <script>x</script> & 제목\n본문 <i>')
         self.assertEqual(html, '<h2>&lt;script&gt;x&lt;/script&gt; &amp; 제목</h2><p>본문 &lt;i&gt;</p>')
         self.assertNotIn('<script>', html)
 
     def test_crlf_headings_work(self):
-        self.assertEqual(body_html('## 제목\r\n본문'), '<h2>제목</h2><p>본문</p>')
+        self.assertEqual(rendered('## 제목\r\n본문'), '<h2>제목</h2><p>본문</p>')
 
     def test_publication_copy_keeps_headings_and_numbers_citations(self):
         a = make_source('첫 자료', '기관 가', url='https://www.example.org/a', text=DRAFT)

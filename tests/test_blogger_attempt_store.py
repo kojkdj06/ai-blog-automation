@@ -54,7 +54,7 @@ class AttemptStoreTests(unittest.TestCase):
         self.draft = prepared()
 
     def status(self):
-        return self.store.status(self.draft.request_sha256, self.draft.blog_id)
+        return self.store.status(self.draft.revision, self.draft.blog_id)
 
     def client(self, fake, store=None):
         return BloggerDraftClient(fake, attempt_store=store or BloggerAttemptStore(self.path))
@@ -194,7 +194,7 @@ class AttemptStoreTests(unittest.TestCase):
         fake.result = TimeoutError(TOKEN)
         with self.assertRaises(BloggerUncertainError):
             send(self.client(fake), changed)
-        self.assertEqual(self.store.status(changed.request_sha256, changed.blog_id), 'uncertain')
+        self.assertEqual(self.store.status(changed.revision, changed.blog_id), 'uncertain')
         restarted = self.client(fake)
         for draft in (self.draft, changed):
             with self.assertRaises(BloggerDuplicateError):

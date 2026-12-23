@@ -2,9 +2,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict, replace
+from datetime import date, datetime
 import io
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from threading import Event
 import traceback
@@ -22,13 +24,20 @@ from blogger_draft import (prepare_draft, approve_draft, BloggerDraftClient,
                            MAX_BODY_CHARS, MAX_REQUEST_BYTES, MAX_SOURCES)
 from blogger_transport import (GoogleDraftTransport, HTTPResponse, MAX_RESPONSE_BYTES,
                                TIMEOUT_SECONDS, draft_endpoint, BLOGGER_SCOPE)
+import publication
 
 TOKEN = 'FAKE-TEST-TOKEN-NOT-A-CREDENTIAL'
+CITED = '가상 검토 원고입니다. [자료 ID: s1]'
+
+
+def cited_source(**overrides):
+    return dict(dict(source_id='s1', title='가상 인용 출처', publisher='가상 기관', url='https://example.invalid/source'),
+                **overrides)
 
 
 def prepared(**overrides):
-    values = dict(blog_id='12345', title='가상 제목', body='가상 검토 원고\n둘째 줄',
-                  sources=[dict(title='가상 선택 출처', url='https://example.invalid/source')])
+    values = dict(blog_id='12345', title='가상 제목', body=CITED + '\n둘째 줄입니다.',
+                  sources=[cited_source()], base_date=date(2026, 12, 1))
     values.update(overrides)
     return prepare_draft(**values)
 
@@ -82,39 +91,83 @@ class DraftContractTests(unittest.TestCase):
         install_test_attempt_stores(self)
 
     def test_projection_determinism_hashes_and_input_immutability(self):
-        links = [dict(title='가상 출처', url='https://example.invalid/a')]
-        original = deepcopy(links)
-        draft = prepared(sources=links)
-        self.assertEqual(draft, prepared(sources=links))
+        rows = [cited_source(), cited_source(source_id='s2', title='인용하지 않은 자료')]
+        original = deepcopy(rows)
+        draft = prepared(sources=rows)
+        self.assertEqual(draft, prepared(sources=rows))
         self.assertEqual(len(draft.revision), 64)
         self.assertEqual(len(draft.request_sha256), 64)
-        self.assertEqual(links, original)
-        links[0]['title'] = '나중 변경'
-        self.assertEqual(draft.sources[0].title, original[0]['title'])
+        self.assertEqual(rows, original)
+        rows[0]['title'] = '나중 변경'
+        self.assertEqual(draft.sources, (original[0],))  # only what the draft cites is kept and sent
+        self.assertNotIn('인용하지 않은 자료', draft.request_bytes.decode())
         self.assertEqual(set(json.loads(draft.request_bytes)), {'title', 'content'})
+
+    def test_the_request_is_the_publication_copy_the_person_sees(self):
+        draft = prepared(body='도입입니다.\n\n## 첫째 사례\n\n사실 하나입니다. [자료 ID: s1] 사실 둘입니다. [자료 ID: s2]',
+                         sources=[cited_source(), cited_source(source_id='s2', title='둘째 출처', url='')])
+        copy = publication.build('가상 제목', draft.body, draft.sources, date(2026, 12, 1))
+        self.assertEqual(draft.copy, copy)
+        content = json.loads(draft.request_bytes)['content']
+        self.assertEqual(content, copy.html)
+        self.assertNotIn('자료 ID', content)
+        self.assertIn('<h2>첫째 사례</h2><p>사실 하나입니다. 사실 둘입니다. [1][2]</p>', content)
+        self.assertIn('<p>작성 기준일: 2026년 12월 1일<br>', content)
+        self.assertIn('<li>[1] <a href="https://example.invalid/source" rel="noopener noreferrer">가상 인용 출처</a>'
+                      ' · 가상 기관</li><li>[2] 둘째 출처 · 가상 기관</li>', content)
+
+    def test_same_post_on_a_later_day_is_the_same_post_with_different_bytes(self):
+        first, later = prepared(), prepared(base_date=date(2026, 12, 2))
+        self.assertEqual(first.revision, later.revision)
+        self.assertNotEqual(first.request_sha256, later.request_sha256)
+        for sent, result, state in ((first, None, 'succeeded'), (later, TimeoutError(), 'uncertain')):
+            with self.subTest(state=state):
+                fake = FakeTransport(result)
+                client = BloggerDraftClient(fake)
+                with self.assertRaises(BloggerApprovalError):  # yesterday's approval does not cover today's bytes
+                    send(client, later, approval=approved(first))
+                try:
+                    send(client, sent)
+                except BloggerUncertainError:
+                    pass
+                for draft in (first, later):
+                    self.assertEqual(client.attempt_state(draft), state)
+                    with self.assertRaises(BloggerDuplicateError):
+                        send(client, draft)
+                self.assertEqual(len(fake.calls), 1)
 
     def test_plain_text_html_and_source_links_cannot_execute_markup(self):
         with self.assertRaises(BloggerDraftError):
-            prepared(title='<img src=x onerror=alert(1)>', body='<script>alert(1)</script>\r\n& 원고',
-                     sources=[dict(title='<img src=x>', url='https://example.invalid/?q=" onmouseover="x')])
+            prepared(title='<img src=x onerror=alert(1)>', body='<script>alert(1)</script>\r\n& 원고 [자료 ID: s1]',
+                     sources=[cited_source(title='<img src=x>', url='https://example.invalid/?q=" onmouseover="x')])
 
     def test_html_conversion_and_no_resource_fetch(self):
-        draft = prepared(title='<b>제목 & 제목</b>', body='<script>x</script>\r\n& 본문',
-                         sources=[dict(title='<img src=x>', url='https://example.invalid/?q="x"&a=1')])
+        draft = prepared(title='<b>\'제목\' & "제목"</b>',
+                         body='## <b>소제목</b>\r\n<script>x</script>\r\n& 본문입니다. [자료 ID: s1]\r\n'
+                              '금액은 <i>1만 원에서 2만 원으로, 인원은 3명에서 4명으로 바뀝니다.',
+                         sources=[cited_source(title='<img src=x>', publisher='<u>기관', url='https://example.invalid/?q="x"&a=1')])
         wire = json.loads(draft.request_bytes)
-        self.assertEqual(wire['title'], '&lt;b&gt;제목 &amp; 제목&lt;/b&gt;')
-        self.assertIn('&lt;script&gt;x&lt;/script&gt;<br>&amp; 본문', wire['content'])
+        self.assertEqual(wire['title'], '&lt;b&gt;\'제목\' &amp; "제목"&lt;/b&gt;')
+        self.assertIn('<h2>&lt;b&gt;소제목&lt;/b&gt;</h2><p>&lt;script&gt;x&lt;/script&gt;</p><p>&amp; 본문입니다. [1]</p>',
+                      wire['content'])
         self.assertIn('q=&quot;x&quot;&amp;a=1', wire['content'])
-        self.assertNotIn('<script', wire['content'])
-        self.assertNotIn('<img', wire['content'])
+        # Every tag in the request is one the app itself writes, with the app's own attributes.
+        tags = set(re.findall(r'<[^>]*>', wire['content']))
+        self.assertIn('<td style="border:1px solid #cccccc;padding:6px;">', tags)
+        self.assertLessEqual({re.match(r'</?([a-z0-9]+)', tag).group(1) for tag in tags},
+                             {'p', 'br', 'h2', 'ul', 'li', 'a', 'table', 'tr', 'th', 'td'})
         self.assertNotIn('javascript:', wire['content'])
 
     def test_blank_bad_types_and_path_injection_rejected(self):
         cases = [dict(title=' '), dict(title=None), dict(body=''), dict(body=[]),
                  dict(blog_id=''), dict(blog_id=123), dict(blog_id='../posts/publish'),
                  dict(blog_id='123?isDraft=false'), dict(blog_id='１２３'),
-                 dict(title='x\x00'), dict(body='x\ud800'), dict(sources={}),
-                 dict(sources=[dict(title='a', url='https://example.invalid', token=TOKEN)])]
+                 dict(title='x\x00'), dict(body='x\ud800'), dict(sources={}), dict(sources=['s1']),
+                 dict(sources=[cited_source(token=TOKEN)]), dict(sources=[cited_source(text='원문')]),
+                 dict(sources=[cited_source(title=None)]), dict(sources=[cited_source(title='x\x00')]),
+                 dict(sources=[cited_source(publisher='x\ud800')]), dict(sources=[cited_source(), cited_source()]),
+                 dict(sources=[]), dict(base_date=None), dict(base_date='2026-12-01'),
+                 dict(base_date=datetime(2026, 12, 1))]
         for values in cases:
             with self.subTest(values=list(values)), self.assertRaises(BloggerDraftError):
                 prepared(**values)
@@ -123,15 +176,17 @@ class DraftContractTests(unittest.TestCase):
         for url in ('javascript:alert(1)', 'data:text/html,x', 'file:///tmp/x',
                     'https://user:password@example.invalid/', 'https://example.invalid/a\nb',
                     'https://example.invalid/a b', 'https://example.invalid:bad/',
-                    'https://example.invalid\\evil/', 'https://[bad', ''):
+                    'https://example.invalid\\evil/', 'https://[bad'):
             with self.subTest(url=url), self.assertRaises(BloggerDraftError):
-                prepared(sources=[dict(title='가상', url=url)])
+                prepared(sources=[cited_source(url=url)])
+        self.assertNotIn('<a ', prepared(sources=[cited_source(url='')]).copy.html)  # no address, no link
 
     def test_bounds_and_final_utf8_wire_budget(self):
         self.assertLessEqual(len(prepared(body='가' * 100_000).request_bytes), MAX_REQUEST_BYTES)
         for values in (dict(title='a' * 501), dict(body='a' * (MAX_BODY_CHARS + 1)),
                        dict(body='<' * MAX_BODY_CHARS),
-                       dict(sources=[dict(title='가상', url='https://example.invalid')] * (MAX_SOURCES + 1))):
+                       dict(sources=[cited_source(title='가' * 501)]),
+                       dict(sources=[cited_source(source_id=f's{n}') for n in range(MAX_SOURCES + 1)])):
             with self.assertRaises(BloggerDraftError):
                 prepared(**values)
 
@@ -147,8 +202,10 @@ class DraftContractTests(unittest.TestCase):
     def test_tampered_prepared_request_rejected_before_transport(self):
         draft = prepared()
         fake = FakeTransport()
-        for altered in (replace(draft, request_bytes=b'{"status":"LIVE"}'),
-                        replace(draft, revision='0'*64), replace(draft, blog_id='99')):
+        forged = replace(draft.copy, html='<script>x</script>')
+        for altered in (replace(draft, request_bytes=b'{"status":"LIVE"}'), replace(draft, copy=forged),
+                        replace(draft, revision='0'*64), replace(draft, blog_id='99'),
+                        replace(draft, base_date=date(2026, 12, 2))):
             with self.assertRaises(BloggerDraftError):
                 BloggerDraftClient(fake).create_draft(altered, approval=approved(draft),
                                                      allow_network=True, access_token=TOKEN)
@@ -177,7 +234,8 @@ class DraftClientTests(unittest.TestCase):
         old = prepared()
         fake = FakeTransport()
         for changed in (prepared(title='변경 제목'), prepared(body='변경 원고'), prepared(blog_id='999'),
-                        prepared(sources=[]), prepared(body=old.body.replace('\n', '\r\n'))):
+                        prepared(sources=[cited_source(url='https://example.invalid/other')]),
+                        prepared(sources=[cited_source(title='다른 제목')]), prepared(body=old.body.replace('\n', ' '))):
             self.assertNotEqual(changed.revision, old.revision)
             with self.assertRaises(BloggerApprovalError):
                 send(BloggerDraftClient(fake), changed, approval=approved(old))
