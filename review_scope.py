@@ -38,9 +38,14 @@ class Scope:
     modified: bool = False
 
 
-def synchronize_scope(state):
-    revision = (state.get('active_work_id'), context_revision(
+def scope_revision(state):
+    """The work and content (draft, title, registered sources) that sentence scope decisions belong to."""
+    return (state.get('active_work_id'), context_revision(
         state.get('draft', ''), state.get('manual_sources', []), state.get('draft_title', '')))
+
+
+def synchronize_scope(state):
+    revision = scope_revision(state)
     current = state.get(STATE)
     if current is None or current.revision != revision:
         if current and current.modified:
@@ -97,13 +102,20 @@ def can_confirm_transition(text):
     return bool(TRANSITION.fullmatch(text.strip()) or USER_TRANSITION.fullmatch(text.strip()))
 
 
+def allowed_scope(outcome, text):
+    """Whether a person may give this sentence that scope (leaving the fact check has its own strict rules)."""
+    if outcome == 'commentary':
+        return can_confirm_commentary(text)
+    if outcome == 'transition':
+        return can_confirm_transition(text)
+    return outcome in ('claim', 'uncertain')
+
+
 def sentence_scope(state, start, text):
     automatic, reason = classify(text)
     current = state.get(STATE)
     override = current.overrides.get(start) if current else None
-    if override and (override[0] == 'commentary' and can_confirm_commentary(text)
-                     or override[0] not in ('transition', 'commentary')
-                     or override[0] == 'transition' and can_confirm_transition(text)):
+    if override and allowed_scope(override[0], text):
         return override
     return automatic, reason
 
@@ -150,7 +162,8 @@ def render_scope_panel(state, sentences):
     records = state.get(HISTORY, ())
     if records:
         with st.expander('과거 문장 분류 기록'):
-            st.caption('저장된 사용자 판단을 열람합니다. 불러오기 및 복구 후에는 현재 원고에서 다시 확인하세요.')
+            st.caption('저장된 사용자 판단의 이력입니다. 지금 적용 중인 분류는 각 문장에 표시됩니다. '
+                       '저장한 내용 그대로 불러오면 분류가 유지되고, 원고·자료가 바뀌었거나 복구한 작업은 다시 확인하세요.')
             for record in reversed(records):
                 label = LABELS.get(record['outcome'], '자동 분류 복원')
                 st.text(f'{label} · {record["reason"]}\n{record["sentence"]}')

@@ -241,7 +241,8 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.go('facts')
             self.assertTrue(self.control('checkbox', 'approval').value)
             self.assert_no_transfer_grants()
-            self.assert_final_status('보류')
+            # The unchanged file brings its review back; transfer consents and AI results never come back.
+            self.assert_final_status('검수 완료')
             self.assertNotIn('semantic_result', self.app.session_state)
             self.connect_blogger(config)
             self.go('blogger')

@@ -8,7 +8,8 @@ from review_comparison import render_pair, render_source, sentence_priority
 from content_quality import (render as render_content_quality, reset as reset_content_quality,
                              refresh_view as refresh_quality, summary as summarize_quality)
 from final_review import (render as render_final_review, reset as reset_final_review,
-                          refresh_view as refresh_final)
+                          refresh_view as refresh_final, review_revision)
+import final_review_record as review_record
 from semantic_session import render as render_semantic_review, render_records, reset as reset_semantic_review, restore_keys as semantic_restore_keys, refresh_view as refresh_semantic
 from blogger_ui import (render as render_blogger, reset_work as reset_blogger_work,
                         refresh as refresh_blogger, summary as summarize_blogger)
@@ -78,6 +79,8 @@ NO_SOURCES_REGISTERED = ('등록된 자료가 없습니다. "2. 자료 모으기
                          '"웹 원문 일괄 수집·등록")을 먼저 하세요. 검색 결과만으로는 원고를 만들 수 없습니다.')
 NO_SOURCE_SELECTED = '실제 AI 원고 생성에 사용할 등록 자료를 한 건 이상 선택하세요.'
 GENERATION_CHANGED = '전송할 내용이 바뀌었습니다. 현재 요청을 다시 준비하고 외부 전송에 동의하세요.'
+REVIEW_RECORD_IGNORED = ('이 파일에 저장된 검수 기록은 지금 원고·자료와 맞지 않거나 형식이 달라 쓰지 않았습니다. '
+                         '"4. 검수·게시용 원고"에서 다시 검수하세요.')
 
 
 def guard_restore_callback(callback):
@@ -278,6 +281,14 @@ def load_selected_file():
         new_visit(st.session_state)
     st.session_state["recovery_loaded_manual"] = True
     st.session_state["load_success"] = f"불러왔습니다: {filename}"
+    st.session_state.pop('load_warning', None)
+    # Last step: every value the judgments are bound to is in place. A record that does not match is ignored.
+    review = review_record.restore(st.session_state, data)
+    if review == review_record.RESTORED:
+        st.session_state["load_success"] += ' · 저장된 검수 기록도 함께 불러왔습니다.'
+    elif review == review_record.IGNORED:
+        st.session_state['load_warning'] = REVIEW_RECORD_IGNORED
+    run_local_review()
     st.session_state['workspace_saved_stamp'] = work_stamp()
 
 
@@ -635,12 +646,22 @@ def apply_sentence_edit(widget_key, sentence_id, context):
     st.session_state['revision_success'] = '문장을 수정하고 이전 원고를 이력에 보존했습니다. 근거 후보 재탐색·재검증 후 작업을 저장하세요.'
 
 
+def run_local_review():
+    """근거 묶음이 있으면 로컬 점검(4A)을 다시 한다(외부 호출 없음).
+
+    점검 결과는 작업 ID에 묶여 저장·불러오기 때 사라진다. 그대로 두면 자료 간 수치 충돌 같은 경고 없이 검수를 이어 가게 된다."""
+    import semantic_session
+    state = st.session_state
+    if state.get('draft', '').strip() and current_candidates() is not None:
+        semantic_session.synchronize(state)
+        semantic_session.action(state, data_dir.parent, 'local')
+
+
 def relink_locally(previous_book=None, edited_ids=()):
     """근거 후보 재탐색 → 자동 연결 → 로컬 점검(4A). 모두 로컬, 외부 호출 없음. 원고 생성 직후 점검과 같은 순서.
 
     previous_book이 있으면(4단계 문장 고치기) 고치지 않은 문장의 근거 선택을 먼저 옮긴다."""
     import inline_edit
-    import semantic_session
     state = st.session_state
     state.pop('simple_edit_warning', None)
     try:
@@ -649,8 +670,7 @@ def relink_locally(previous_book=None, edited_ids=()):
             state['evidence_candidates'] = inline_edit.carry_selections(
                 previous_book, state['evidence_candidates'], set(edited_ids))
         state['evidence_candidates'] = auto_link(state['evidence_candidates'])
-        semantic_session.synchronize(state)
-        semantic_session.action(state, data_dir.parent, 'local')
+        run_local_review()
     except Exception:
         state['simple_edit_warning'] = ('근거 연결이나 로컬 점검 일부를 마치지 못했습니다. '
                                         '"근거 다시 연결"을 다시 누르거나 고급 메뉴 "사실 검토"에서 확인하세요.')
@@ -1307,6 +1327,7 @@ def save_manual_copy():
     data["work_id"] = str(uuid.uuid4())
     data["원고"] = st.session_state.get("draft", "")
     data["v0.2"] = metadata(data["work_id"])
+    review_record.attach(state, data)
 
     filename = saved_at.strftime("blog_%Y%m%d_%H%M%S_%f.json")
     file_path = data_dir / filename
@@ -1498,6 +1519,84 @@ def render_topic_review():
                                   on_click=review_topic_material, args=(owner, group, (key,), 'exclude'))
 
 
+def follow_saved_copy(data):
+    """새 파일의 작업 ID로 옮긴다. 내용은 그대로이므로 검수와, 그 검수로 만든 게시용 원고·대표 이미지를 유지한다."""
+    state = st.session_state
+    had_local_review = state.get('semantic_review') is not None
+    before = review_revision(state)
+    review_record.rebind(state, data['work_id'], data['v0.2']['document_states'])
+    after = review_revision(state)
+    for key in ('publication_copy', 'card_image'):
+        made = state.get(key)
+        if made and made['final'] == before:
+            state[key] = dict(made, final=after)
+    if scope_binding(state):
+        # The file never stores this approval while sentence scopes were changed by hand; show the same here.
+        state.update(approval=False, approved_version='', checked=None, publication_ready=False)
+    synchronize_scope(state)
+    if had_local_review:
+        run_local_review()
+
+
+def save_new_work():
+    """현재 내용을 새 파일로 저장하고 이 화면의 작업을 그 파일에 묶는다."""
+    try:
+        file_path, data = save_manual_copy()
+    except (OSError, ValueError) as error:
+        st.error(f"저장하지 못했습니다: {error}")
+        return
+    filename = file_path.name
+    if not confirm_saved_work(file_path, data):
+        return
+    previous_source = 'new:' + st.session_state.get('active_work_id', '')
+    # Transfer permission only after successful manual creation. Tokens
+    # remain in their old contexts; autosave allocates/checks a fresh UUID.
+    if recovery_autosave_allowed() and not st.session_state.get('recovery_loaded_manual', False):
+        authorized = tuple(st.session_state.get('recovery_authorized_work_ids', ()))
+        st.session_state['recovery_authorized_work_ids'] = authorized + (st.session_state['active_work_id'], data['work_id'])
+        st.session_state['recovery_rechecked'] = False
+    follow_saved_copy(data)
+    st.session_state["selected_file"] = filename
+    st.session_state["recovery_loaded_manual"] = False
+    st.session_state['workspace_saved_stamp'] = work_stamp()
+    st.success(f"저장되었습니다: {filename}")
+    # The saved file now holds this content; drop our own matching autosave
+    # and skip re-creating it under the new work ID until the content changes.
+    archive_warning = archive_saved_autosave(previous_source, data)
+    st.session_state['recovery_manual_baseline'] = (data['work_id'], manual_fingerprint())
+    if archive_warning:
+        st.warning(archive_warning)
+
+
+def save_loaded_work(filename):
+    """불러온(또는 방금 새로 저장한) 작업의 변경사항을 같은 파일에 저장한다."""
+    state = st.session_state
+    try:
+        file_path = data_dir / filename
+        data = read_work(file_path)
+        expected = state.get("editing_work")
+        identity = (file_path.name, data.get("work_id", "legacy:" + file_path.name))
+        if not expected or expected[:2] != identity:
+            raise ValueError("저장 대상 불일치: 불러온 작업의 파일명 또는 작업 ID와 다릅니다. 저장할 파일을 먼저 불러와 주세요.")
+        data["블로그 주제"] = state.get("topic", "")
+        data["참고자료"] = state.get("references", "")
+        data["원고"] = state["draft"]
+        data["v0.2"] = metadata()
+        review_record.attach(state, data)
+        replace_work(file_path, data, expected[4])
+    except (OSError, ValueError) as error:
+        st.error(f"원고를 저장하지 못했습니다: {error}")
+        return
+    if confirm_saved_work(file_path, data):
+        state['workspace_saved_stamp'] = work_stamp()
+        st.success(f"원고가 저장되었습니다: {filename}")
+        # Same rule as a new save: the file now holds this content.
+        archive_warning = archive_saved_autosave('new:' + state.get('active_work_id', ''), data)
+        state['recovery_manual_baseline'] = (state.get('active_work_id'), manual_fingerprint())
+        if archive_warning:
+            st.warning(archive_warning)
+
+
 def render_home_controls():
     st.header("1. 작업 입력 및 저장·불러오기")
     bind(st.text_input, "블로그 주제", key="topic", on_change=propose_topic)
@@ -1508,35 +1607,7 @@ def render_home_controls():
     state = st.session_state
     st.caption("새 작업은 별도 파일로 저장하고, 기존 작업은 불러온 뒤 변경사항을 저장하세요.")
     if action_button(st.button, "새 작업 저장", key="저장", help="현재 내용을 별도의 새 파일로 저장합니다."):
-        confirmed = False
-        try:
-            file_path, data = save_manual_copy()
-        except (OSError, ValueError) as error:
-            st.error(f"저장하지 못했습니다: {error}")
-        else:
-            filename = file_path.name
-            confirmed = confirm_saved_work(file_path, data)
-        if confirmed:
-            previous_source = 'new:' + st.session_state.get('active_work_id', '')
-            # Transfer permission only after successful manual creation. Tokens
-            # remain in their old contexts; autosave allocates/checks a fresh UUID.
-            if recovery_autosave_allowed() and not st.session_state.get('recovery_loaded_manual', False):
-                authorized = tuple(st.session_state.get('recovery_authorized_work_ids', ()))
-                st.session_state['recovery_authorized_work_ids'] = authorized + (st.session_state['active_work_id'], data['work_id'])
-                st.session_state['recovery_rechecked'] = False
-            st.session_state["active_work_id"] = data["work_id"]
-            st.session_state["document_states"] = data["v0.2"]["document_states"]
-            synchronize_scope(st.session_state)
-            st.session_state["selected_file"] = filename
-            st.session_state["recovery_loaded_manual"] = False
-            st.session_state['workspace_saved_stamp'] = work_stamp()
-            st.success(f"저장되었습니다: {filename}")
-            # The saved file now holds this content; drop our own matching autosave
-            # and skip re-creating it under the new work ID until the content changes.
-            archive_warning = archive_saved_autosave(previous_source, data)
-            st.session_state['recovery_manual_baseline'] = (data['work_id'], manual_fingerprint())
-            if archive_warning:
-                st.warning(archive_warning)
+        save_new_work()
 
     try:
         filenames = sorted(
@@ -1561,6 +1632,8 @@ def render_home_controls():
         st.error(st.session_state.pop("load_error"))
     if "load_success" in st.session_state:
         st.success(st.session_state.pop("load_success"))
+    if "load_warning" in st.session_state:
+        st.warning(st.session_state.pop("load_warning"))
 
     selected_file = st.session_state.get("selected_file") if filenames else None
     if selected_file:
@@ -1577,29 +1650,7 @@ def render_home_controls():
         if not selected_file:
             st.error("먼저 새 작업을 저장하거나 목록에서 저장할 작업을 선택해 주세요.")
         else:
-            try:
-                file_path = data_dir / selected_file
-                data = read_work(file_path)
-                expected = st.session_state.get("editing_work")
-                identity = (file_path.name, data.get("work_id", "legacy:" + file_path.name))
-                if not expected or expected[:2] != identity:
-                    raise ValueError("저장 대상 불일치: 불러온 작업의 파일명 또는 작업 ID와 다릅니다. 저장할 파일을 먼저 불러와 주세요.")
-                data["블로그 주제"] = state.get("topic", "")
-                data["참고자료"] = state.get("references", "")
-                data["원고"] = st.session_state["draft"]
-                data["v0.2"] = metadata()
-                replace_work(file_path, data, expected[4])
-            except (OSError, ValueError) as error:
-                st.error(f"원고를 저장하지 못했습니다: {error}")
-            else:
-                if confirm_saved_work(file_path, data):
-                    state['workspace_saved_stamp'] = work_stamp()
-                    st.success(f"원고가 저장되었습니다: {selected_file}")
-                    # Same rule as a new save: the file now holds this content.
-                    archive_warning = archive_saved_autosave('new:' + state.get('active_work_id', ''), data)
-                    state['recovery_manual_baseline'] = (state.get('active_work_id'), manual_fingerprint())
-                    if archive_warning:
-                        st.warning(archive_warning)
+            save_loaded_work(selected_file)
 
 
 def tavily_binding(state, topic):
@@ -2205,7 +2256,8 @@ def work_stamp():
     state = st.session_state
     values = [draft_version(), state.get('active_work_id'), state.get('document_states'),
               state.get('approval', False), state.get('checked'), state.get('verification'),
-              state.get('draft_revision_history') or [], state.get(REVIEW), state.get(AI_REVIEW_RECORDS) or [], state.get(SCOPE_HISTORY) or []]
+              state.get('draft_revision_history') or [], state.get(REVIEW), state.get(AI_REVIEW_RECORDS) or [], state.get(SCOPE_HISTORY) or [],
+              review_record.capture(state)]
     return hashlib.sha256(json.dumps(values, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -2253,7 +2305,9 @@ def refresh_generation():
         clear_generation_request()
         return
     selection_revision = manual_revision(selected_generation_sources())
-    if selection_revision != state.get('ai_generation_selection_revision', ''):
+    # Right after a load, a restore or a topic change nothing was selected before: the app's own default
+    # selection is the baseline, not a change, so it must not discard the evidence links and the review.
+    if selection_revision != state.get('ai_generation_selection_revision', selection_revision):
         invalidate_generation_selection()
     state['ai_generation_selection_revision'] = selection_revision
     prepared = state.get('ai_generation_prepared')
@@ -2290,6 +2344,32 @@ def refresh_workspace():
     quality = refresh_quality(state, root)
     refresh_blogger(state, final)
     return semantic, final, quality
+
+
+def work_saved():
+    """현재 화면의 작업이 묶인 파일에 그대로 저장되어 있는지."""
+    state = st.session_state
+    return bool(state.get('editing_work') and state.get('workspace_saved_stamp') == work_stamp())
+
+
+def render_review_save():
+    """검수 기록은 수동 저장 파일에만 남는다. 1단계로 돌아가지 않고 여기서 같은 저장 함수를 쓴다."""
+    state = st.session_state
+    if review_record.capture(state) is None:
+        return
+    editing = state.get('editing_work')
+    if work_saved():
+        st.caption('이 검수는 작업 파일에 저장되어 있습니다 · ' + editing[0])
+        return
+    notice = st.empty()
+    notice.info('지금까지의 검수가 아직 파일에 저장되지 않았습니다. 저장해 두면 앱을 껐다 켜도 같은 내용으로 불러와 이어서 볼 수 있습니다.')
+    if action_button(st.button, '검수까지 저장', key='review_save',
+                     help='불러온 작업이면 같은 파일에, 새 작업이면 새 파일에 저장합니다.'):
+        notice.empty()
+        if editing:
+            save_loaded_work(editing[0])
+        else:
+            save_new_work()
 
 
 def make_card_image(final):
@@ -2379,7 +2459,7 @@ def render_dashboard(overview, semantic, final, quality, blogger, blogger_next):
     final_status = {'approved': '검수 완료', 'hold': '보류', 'rejected': '반려'}.get(final[4]) if final else '확인 불가'
     quality_status = quality[2] if quality else '확인 불가'
     editing = state.get('editing_work')
-    saved = bool(editing and state.get('workspace_saved_stamp') == work_stamp())
+    saved = work_saved()
     with overview.container(key='card_overview'):
         st.subheader('현재 작업 현황')
         st.text('작업명: ' + (state.get('draft_title') or state.get('topic') or '새 작업'))
@@ -2507,6 +2587,10 @@ if visible('final') and not review_block:
     render_final_review(state, semantic[0], semantic[2], prepared_view=final,
                         root=data_dir.parent, quality_summary=summarize_quality(quality))
 if (visible('final_simple') or visible('final')) and not review_block:
+    review_stamp = work_stamp()
+    render_review_save()
+    if review_stamp != work_stamp():
+        semantic, final, quality = refresh_workspace()
     render_publication_copy(final)
     render_card_image(final)
 if visible('blogger') and not review_block:

@@ -109,7 +109,7 @@ class ScopeConfirmationUITests(unittest.TestCase):
             self.assertFalse(app.session_state['approval'])
             self.assertEqual(app.session_state[HISTORY][-1]['reason'], REASON)
 
-    def test_explicit_auto_confirmation_survives_save_as_history_only(self):
+    def test_explicit_confirmation_survives_save_and_reload_but_not_recovery(self):
         with TemporaryDirectory() as root:
             path = Path(root)
             app = self.app(path, draft=DRAFT + '\n' + WINDOWS[0])
@@ -117,12 +117,14 @@ class ScopeConfirmationUITests(unittest.TestCase):
             group = next(e for e in app.expander if e.label == '문장 분류 확인 · 안내·전환'
                          and any(w.key.endswith(f'_{len(DRAFT) + 1}_reason') for w in e.text_input))
             self.confirm(app, group, REASON)
+            decided = app.session_state[STATE].overrides
+            self.assertEqual(decided, {len(DRAFT) + 1: ('transition', REASON)})
             next(w for w in app.checkbox if w.label.startswith('사용자 승인')).check().run()
             self.assertTrue(app.session_state['approval'])
             self.go(app, 'home')
             next(w for w in app.button if w.label == '새 작업 저장').click().run()
             self.assertFalse(app.session_state['approval'])
-            self.assertFalse(app.session_state[STATE].overrides)
+            self.assertEqual(app.session_state[STATE].overrides, decided)
             saved = read_work_json(next((path / 'data').glob('blog_*.json')))
             self.assertEqual(saved['v0.2'][HISTORY][-1]['reason'], REASON)
             self.assertFalse(saved['v0.2']['approval'])
@@ -132,5 +134,5 @@ class ScopeConfirmationUITests(unittest.TestCase):
             self.assertFalse(restored['approval'])
             next(w for w in app.button if w.label == '불러오기').click().run()
             self.assertEqual(app.session_state[HISTORY], saved['v0.2'][HISTORY])
-            self.assertFalse(app.session_state[STATE].overrides)
+            self.assertEqual(app.session_state[STATE].overrides, decided)
             self.assertFalse(app.session_state['approval'])

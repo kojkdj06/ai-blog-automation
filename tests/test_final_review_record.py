@@ -1,0 +1,376 @@
+"""저장 파일에 남는 최종 검수 기록(final_review_record) 오프라인 테스트. 외부 호출 없음."""
+from copy import deepcopy
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from streamlit.testing.v1 import AppTest
+import unittest
+from unittest.mock import patch
+
+from app_test_support import app_source
+from document_state import new_book
+import final_review as fr
+import final_review_record as record
+from recovery import RecoveryStore
+import review_scope
+from review_scope_records import HISTORY
+import simple_review as sr
+from storage import read_work_json
+from test_simple_review import finish_everything, issues_of, status
+from test_simplify_1 import SimplifyAppBase
+from test_simplify_2d import make_state
+
+CONTENT_KEYS = ('active_work_id', 'topic', 'references', 'draft_title', 'draft', 'manual_sources',
+                'document_states', 'evidence_candidates', 'candidate_widget_epoch')
+
+
+def work_state():
+    state = make_state()
+    state['document_states'] = new_book([], state['active_work_id'])
+    return state
+
+
+def saved_file(state):
+    """app.save_manual_copy가 만드는 묶음에서 이 기능이 읽는 부분. JSON을 거쳐 파일과 같은 값으로 만든다."""
+    data = {'블로그 주제': state['topic'], '참고자료': state['references'], '원고': state['draft'],
+            'v0.2': dict(manual_sources=state['manual_sources'], evidence_candidates=state['evidence_candidates'],
+                         document_states=state['document_states'], draft_title=state['draft_title'])}
+    record.attach(state, data)
+    return json.loads(json.dumps(data, ensure_ascii=False))
+
+
+def reopened(data):
+    """새 앱에서 파일을 연 직후의 세션(이전 검수 없음)."""
+    meta = data['v0.2']
+    return dict(draft=data['원고'], topic=data['블로그 주제'], references=data['참고자료'],
+                draft_title=meta['draft_title'], manual_sources=deepcopy(meta['manual_sources']),
+                evidence_candidates=deepcopy(meta['evidence_candidates']),
+                document_states=deepcopy(meta['document_states']), active_work_id='w1',
+                candidate_widget_epoch=str(uuid4()))
+
+
+def approved_state():
+    state = work_state()
+    epoch = finish_everything(state)
+    assert sr.commit(state, epoch) == (True, 'recorded')
+    assert status(state) == 'approved'
+    return state
+
+
+def fail_ai(state):
+    state['semantic_epoch'] = 'ai-epoch'
+    state['semantic_failure'] = fr.SemanticFailure(fr.review_revision(state), 'ai-epoch', 'result', 'event')
+    return fr.synchronize(state)
+
+
+class SavedReviewTests(unittest.TestCase):
+    def test_completed_review_and_scope_decisions_come_back_for_the_same_content(self):
+        state = approved_state()
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(status(dict(fresh)), 'hold')  # 기록을 되살리기 전에는 검수 전이다
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'approved')
+        self.assertEqual(fresh[fr.STATE].reviews, state[fr.STATE].reviews)
+        self.assertEqual(fresh[review_scope.STATE].overrides, state[review_scope.STATE].overrides)
+        self.assertTrue(fresh[review_scope.STATE].overrides)
+
+    def test_unfinished_judgments_come_back_and_can_be_finished(self):
+        state = work_state()
+        finish_everything(state)
+        sr.set_check(state, fr.synchronize(state).epoch, 'draft', False)
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'hold')
+        session = fr.synchronize(fresh)
+        todo, _, judged = sr.progress(fresh, session, issues_of(fresh))
+        self.assertEqual(todo, ['③ 최종 원고 확인 확인'])
+        self.assertEqual(judged, state[sr.STATE]['rows'])
+        self.assertTrue(sr.set_check(fresh, session.epoch, 'draft', True))
+        self.assertEqual(sr.commit(fresh, session.epoch), (True, 'recorded'))
+        self.assertEqual(status(fresh), 'approved')
+
+    def test_rejection_stays_a_rejection(self):
+        state = work_state()
+        number = next(n for n, row in enumerate(state['evidence_candidates']['sentences'], 1) if '63%' in row['text'])
+        epoch = finish_everything(state, fix_number=number)
+        self.assertEqual(sr.commit(state, epoch), (True, 'rejected'))
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'rejected')
+
+    def test_nothing_is_written_before_a_person_judged_anything(self):
+        state = work_state()
+        self.assertNotIn(record.KEY, saved_file(state)['v0.2'])
+        fr.refresh_view(state)
+        self.assertIsNone(record.capture(state))
+        data = saved_file(state)
+        self.assertNotIn(record.KEY, data['v0.2'])
+        self.assertEqual(record.restore(reopened(data), data), '')
+
+    def test_any_content_difference_discards_the_whole_record(self):
+        def another_choice(data):
+            book = data['v0.2']['evidence_candidates']
+            book['selections'].pop(next(iter(book['selections'])))
+
+        changes = {
+            '원고 한 글자': lambda d: d.update(원고=d['원고'] + ' '),
+            '제목': lambda d: d['v0.2'].update(draft_title=d['v0.2']['draft_title'] + '!'),
+            '주제': lambda d: d.update({'블로그 주제': '다른 주제'}),
+            '참고자료': lambda d: d.update({'참고자료': '메모'}),
+            '자료 정보': lambda d: d['v0.2']['manual_sources'][0].update(publisher='다른 기관'),
+            '근거 선택': another_choice,
+        }
+        original = saved_file(approved_state())
+        for name, change in changes.items():
+            with self.subTest(name):
+                data = deepcopy(original)
+                change(data)
+                fresh = reopened(data)
+                before = dict(fresh)
+                self.assertEqual(record.restore(fresh, data), record.IGNORED)
+                self.assertEqual(fresh, before)
+
+    def test_damaged_or_forged_record_is_ignored_without_blocking_the_file(self):
+        original = saved_file(approved_state())
+        commentary = original['v0.2'][record.KEY]['scope'][0]
+        fact = next(row for row in original['v0.2']['evidence_candidates']['sentences'] if '63%' in row['text'])
+        forged_scope = dict(commentary, start=fact['start'], sentence=fact['text'][:500])
+        changes = {
+            '목록': lambda r: [],
+            '없는 항목 이름': lambda r: dict(r, extra=1),
+            '다른 버전': lambda r: dict(r, version=2),
+            '참거짓 버전': lambda r: dict(r, version=True),
+            '모르는 검수 항목': lambda r: dict(r, reviews={'all': dict(outcome='confirmed', basis='')}),
+            '모르는 결과': lambda r: dict(r, reviews={'draft': dict(outcome='approved', basis='')}),
+            '근거 없는 직접 검토': lambda r: dict(r, reviews=dict(r['reviews'], source=dict(outcome='manual', basis=' '))),
+            '모르는 실패 항목': lambda r: dict(r, failed_items=['privacy']),
+            '숫자가 있는 문장을 해설로': lambda r: dict(r, scope=[forged_scope]),
+            '문장이 다른 범위 결정': lambda r: dict(r, scope=[dict(commentary, sentence='다른 문장')]),
+            '없는 문장 판정': lambda r: dict(r, progress=dict(sources=[], rows={'none': ['x', 'match', []]},
+                                                        conflicts='', checks=[], carried=[])),
+            '모르는 진행 값': lambda r: dict(r, progress=dict(sources=[], rows={}, conflicts='yes', checks=[], carried=[])),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                data = deepcopy(original)
+                data['v0.2'][record.KEY] = change(data['v0.2'][record.KEY])
+                fresh = reopened(data)
+                self.assertEqual(record.restore(fresh, data), record.IGNORED)
+                self.assertEqual(status(fresh), 'hold')
+
+    def test_restored_quick_checks_are_judged_again_by_the_current_rules(self):
+        """저장된 '확인' 표시가 있어도, 앱이 지금 막는 항목이면 되살아나지 않는다."""
+        state = work_state()
+        session = fr.synchronize(state)
+        state[fr.STATE] = fr.replace(session, reviews={item: fr.ItemReview('confirmed') for item in fr.ITEMS})
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'hold')
+        self.assertNotIn('source', fresh[fr.STATE].reviews)  # 근거가 연결되지 않은 문장이 남아 있다
+
+    def test_unresolved_ai_failure_is_never_turned_into_a_clean_pause(self):
+        state = approved_state()
+        fail_ai(state)
+        self.assertEqual(status(state), 'hold')
+        self.assertNotIn(record.KEY, saved_file(state)['v0.2'])  # 실패를 알릴 수 없으니 판정도 남기지 않는다
+        epoch = fr.synchronize(state).epoch
+        for item in fr.EVIDENCE_ITEMS:
+            self.assertTrue(fr.apply_action(state, epoch, item, 'manual', '원문을 직접 대조함'))
+        self.assertEqual(status(state), 'approved')
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'approved')
+        epoch = fr.synchronize(fresh).epoch
+        self.assertTrue(fr.apply_action(fresh, epoch, 'numbers', 'clear'))
+        self.assertTrue(fr.apply_action(fresh, epoch, 'numbers', 'confirmed'))
+        self.assertEqual(status(fresh), 'hold')  # 실패했던 항목은 되살린 뒤에도 직접 검토해야 통과한다
+
+
+class RebindTests(unittest.TestCase):
+    def test_new_work_id_keeps_finished_and_unfinished_reviews(self):
+        for finished in (True, False):
+            with self.subTest(finished=finished):
+                state = work_state()
+                epoch = finish_everything(state)
+                if finished:
+                    sr.commit(state, epoch)
+                before = status(state)
+                self.assertTrue(record.rebind(state, 'w2', new_book([], 'w2')))
+                self.assertEqual(state['active_work_id'], 'w2')
+                self.assertEqual(status(state), before)
+                self.assertEqual(state[fr.STATE].epoch, epoch)
+                if not finished:
+                    self.assertEqual(sr.commit(state, epoch), (True, 'recorded'))
+
+    def test_a_review_of_other_content_is_not_carried(self):
+        state = approved_state()
+        state['draft'] += ' 고침'
+        self.assertFalse(record.rebind(state, 'w2', new_book([], 'w2')))
+        self.assertEqual(status(state), 'hold')
+        self.assertEqual(state[fr.STATE].reviews, {})
+
+    def test_pending_topic_change_or_old_draft_keeps_nothing(self):
+        for change in (dict(topic_pending='새 주제'), dict(topic_review=dict(draft_pending=True))):
+            with self.subTest(change):
+                state = dict(approved_state(), **change)
+                self.assertIsNone(record.capture(state))
+                self.assertFalse(record.rebind(state, 'w2', new_book([], 'w2')))
+
+
+class SavedReviewScreenTests(SimplifyAppBase):
+    """실제로 쓰는 무료 Gemini 모드 화면. 전송은 모두 막아 두고 0회인지 확인한다."""
+
+    def setUp(self):
+        super().setUp()
+        self.post = self.enterContext(patch('gemini_operating.post_gemini'))
+        self.addCleanup(self.post.assert_not_called)
+
+    def open(self):
+        app = AppTest.from_string(app_source(self.root, routed=True, advanced=False), default_timeout=30)
+        return app
+
+    def written(self, **changes):
+        app = self.open()
+        state = dict(make_state(), **changes)
+        state.pop('active_work_id')
+        for key, value in state.items():
+            app.session_state[key] = value
+        app.run()
+        self.assertFalse(app.exception)
+        return app
+
+    def click(self, app, label):
+        next(b for b in app.button if b.label == label).click().run()
+        self.assertFalse(app.exception)
+        self.assertFalse(app.error, [e.value for e in app.error])
+
+    def go(self, app, page):
+        app.sidebar.radio(key='workspace_page').set_value(page).run()
+        self.assertFalse(app.exception)
+
+    def judge(self, app, *, commit=True):
+        """화면에서 누르는 판정을 같은 규칙 함수로 한 번에 채운다(17번 클릭 대신)."""
+        keys = (*CONTENT_KEYS, fr.STATE, review_scope.STATE, HISTORY)
+        state = {key: app.session_state[key] for key in keys if key in app.session_state}
+        epoch = finish_everything(state)
+        if commit:
+            self.assertEqual(sr.commit(state, epoch), (True, 'recorded'))
+        for key in (fr.STATE, review_scope.STATE, HISTORY, sr.STATE):
+            if key in state:
+                app.session_state[key] = state[key]
+        app.run()
+        self.assertFalse(app.exception)
+
+    def assert_status(self, app, text):
+        self.assertIn('최종 검수 상태: ' + text, [m.value for m in app.markdown])
+
+    def load(self, name):
+        app = self.open().run()
+        app.selectbox(key=next(w.key for w in app.selectbox if w.label == '불러오거나 저장할 작업 선택')).select(name).run()
+        self.click(app, '불러오기')
+        return app
+
+    def files(self):
+        return sorted((self.root / 'data').glob('blog_*.json'))
+
+    def test_finished_review_is_saved_from_the_review_screen_and_reopened(self):
+        app = self.written()
+        self.go(app, 'final_simple')
+        self.assertFalse(any(b.label == '검수까지 저장' for b in app.button))  # 아직 누른 판정이 없다
+        self.judge(app)
+        self.assert_status(app, '검수 완료')
+        self.click(app, '게시용 원고 만들기')
+        copy = app.session_state['publication_copy']['result']
+        self.click(app, '검수까지 저장')
+        self.assert_status(app, '검수 완료')
+        self.assertIn(copy.html, [c.value for c in app.code])  # 저장만으로 게시용 원고가 사라지지 않는다
+        app.run()
+        self.assertFalse(any(b.label == '검수까지 저장' for b in app.button))
+        path, = self.files()
+        self.assertIn(record.KEY, read_work_json(path)['v0.2'])
+
+        app = self.load(path.name)
+        self.assertTrue(any('저장된 검수 기록도 함께 불러왔습니다' in s.value for s in app.success))
+        self.assertTrue(any('**최종 사람 검수** 검수 완료' in m.value for m in app.markdown))
+        self.assertTrue(any('수동 저장 확인' in c.value for c in app.caption))
+        self.go(app, 'final_simple')
+        self.assert_status(app, '검수 완료')
+        self.assertFalse(next(b for b in app.button if b.label == '게시용 원고 만들기').disabled)
+
+        # 원고를 한 글자라도 고치면 지금까지처럼 처음부터 검수한다.
+        self.go(app, 'draft')
+        field = next(t for t in app.text_area if t.label == '원고')
+        field.set_value(field.value + ' ').run()
+        self.go(app, 'final_simple')
+        self.assert_status(app, '보류')
+
+    def test_unfinished_review_continues_after_reopening_and_updates_the_same_file(self):
+        app = self.written()
+        self.judge(app, commit=False)
+        self.click(app, '새 작업 저장')
+        path, = self.files()
+        app = self.load(path.name)
+        self.go(app, 'final_simple')
+        self.assert_status(app, '보류')
+        self.click(app, '최종 검수 완료')
+        self.assert_status(app, '검수 완료')
+        self.go(app, 'home')
+        self.assertTrue(any('수동 저장할 변경 있음' in c.value for c in app.caption))
+        self.click(app, '기존 작업 변경사항 저장')
+        self.assertEqual(self.files(), [path])
+        app = self.load(path.name)
+        self.go(app, 'final_simple')
+        self.assert_status(app, '검수 완료')
+
+    def test_mismatching_record_opens_the_file_with_a_notice_and_a_fresh_review(self):
+        app = self.written()
+        self.judge(app)
+        self.click(app, '새 작업 저장')
+        path, = self.files()
+        data = json.loads(path.read_text(encoding='utf-8'))
+        data['v0.2'][record.KEY]['content'] = '0' * 64
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        app = self.load(path.name)
+        self.assertTrue(any('검수 기록은 지금 원고·자료와 맞지 않거나' in w.value for w in app.warning))
+        self.assertEqual(app.session_state['draft'], data['원고'])
+        self.go(app, 'final_simple')
+        self.assert_status(app, '보류')
+
+    def test_loading_keeps_evidence_links_and_local_warnings_in_the_free_mode(self):
+        """앱이 자료를 기본 선택하는 것만으로 저장된 문장별 근거 연결이 지워지지 않는다."""
+        app = self.written()
+        links = app.session_state['evidence_candidates']['selections']
+        self.assertEqual(len(links), 10)
+        self.click(app, '새 작업 저장')
+        app = self.load(self.files()[0].name)
+        app.run()
+        self.assertTrue(app.session_state['ai_generation_source_ids'])
+        self.assertEqual(app.session_state['evidence_candidates']['selections'], links)
+        self.assertIsNotNone(app.session_state['semantic_review'])
+        self.go(app, 'draft')
+        self.assertFalse(any('이전 자료를 바탕으로' in w.value for w in app.warning))
+        # 사람이 생성 자료를 직접 바꾸면 기존 규칙대로 근거와 검수를 다시 받는다.
+        chosen = next(w for w in app.multiselect if w.label == 'AI 원고 생성에 사용할 등록 자료')
+        chosen.set_value(chosen.value[:1]).run()
+        self.assertFalse(app.exception)
+        self.assertIsNone(app.session_state['evidence_candidates'])
+
+    def test_automatic_recovery_copies_never_hold_the_review(self):
+        app = self.written()
+        self.judge(app)
+        app.run()
+        copies = list((self.root / 'data' / 'private' / 'recovery').glob('*.json'))
+        self.assertTrue(copies)
+        for path in copies:
+            self.assertNotIn(record.KEY, path.read_text(encoding='utf-8'))
+            self.assertIsNotNone(RecoveryStore(self.root).load(path.stem))
+
+
+if __name__ == '__main__':
+    unittest.main()
