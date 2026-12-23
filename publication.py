@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 from case_evidence import split_inline_heading
 
 MARKER = re.compile(r'\[자료 ID: ([^\]\r\n]+)\]')
+_MARKER_SPELLINGS = re.compile(r'\[\s*자료\s*ID\s*[:：]\s*([^\]\r\n]+?)\s*\]')
+_UNREAD_MARKER = re.compile(r'(?:\[\s*자료\s*ID|자료\s*ID\s*[:：]).{0,20}', re.S)
 NOTICE_SUPPORT = '신청·이용 전 공식 자료를 확인하세요.'
 NOTICE_GENERAL = '자세한 내용은 아래 공식 자료를 확인하세요.'
 NOTICE = NOTICE_SUPPORT  # kept for older callers
@@ -108,25 +110,39 @@ def notice_for(title, draft, cited):
     return NOTICE_SUPPORT if _is_support_post(title, MARKER.sub('', draft), cited) else NOTICE_GENERAL
 
 
+def _cited_ids(text):
+    return [part.strip() for found in MARKER.findall(text) for part in re.split(r'[,;]', found) if part.strip()]
+
+
+def _only_citations(text):
+    return bool(MARKER.search(text)) and not re.search(r'\w', MARKER.sub('', text))
+
+
 def _blocks(draft):
-    """[('h', heading) | ('p', text)] in order. Inline " ## 제목 " patterns without line breaks become headings."""
+    """[('h', heading) | ('p', text)] in order. Inline " ## 제목 " patterns without line breaks become headings.
+
+    A line with nothing but citations belongs to the block before it."""
     blocks = []
     for line in draft.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
         line = ' '.join(line.split())
         if not line:
             continue
-        pieces = re.split(r'(?:^|\s)(?=## )', line)
-        for piece in pieces:
+        for piece in re.split(r'(?:^|\s|(?<=\]))(?=## )', line):
             if not piece:
                 continue
+            if _only_citations(piece):
+                if blocks:
+                    kind, content = blocks[-1]
+                    blocks[-1] = (kind, content + ' ' + ''.join(found.group(0) for found in MARKER.finditer(piece)))
+                continue  # nothing before it: build() refuses the draft
             if not piece.startswith('## '):
                 blocks.append(('p', piece))
                 continue
             heading, rest = split_inline_heading(piece)
             if not heading:
                 body = piece[3:].strip()
-                # no safe split point: a line without sentence punctuation or citation is the heading itself
-                if not re.search(r'[.!?]|\[자료 ID', body):
+                # no safe split point: a line without sentence punctuation is the heading itself
+                if not re.search(r'[.!?]', MARKER.sub('', body)):
                     heading, rest = body, ''
                 else:
                     heading, rest = '', body
@@ -139,13 +155,17 @@ def _blocks(draft):
 
 def _sentences(paragraph):
     """[(text without markers, [source ids])] for one block of prose."""
-    result = []
+    result, early = [], []
     for match in _SENTENCE.finditer(paragraph):
         raw = match.group(0)
-        ids = [part.strip() for found in MARKER.findall(raw) for part in re.split(r'[,;]', found) if part.strip()]
+        ids = _cited_ids(raw)
+        if _only_citations(raw):  # e.g. "문장입니다. ([자료 ID: …])"
+            (result[-1][1] if result else early).extend(ids)
+            continue
         text = re.sub(r'\s+([.!?])', lambda found: found.group(1), ' '.join(MARKER.sub('', raw).split()))
         if text:
-            result.append((text, ids))
+            result.append((text, early + ids))
+            early = []
     return result
 
 
@@ -276,12 +296,18 @@ def build(title, draft, sources, base_date=None):
     if type(base) is not date:
         raise PublicationError('작성 기준일이 올바르지 않습니다.')
     registered = {row['source_id']: citation(row) for row in sources}
-    structure = []
-    for kind, content in _blocks(draft):
-        structure.append((kind, content if kind == 'h' else _sentences(content)))
-    used = [source_id for kind, content in structure if kind == 'p' for _, ids in content for source_id in ids]
-    if any(source_id not in registered for source_id in used):
+    draft = _MARKER_SPELLINGS.sub(lambda found: f'[자료 ID: {found.group(1)}]', draft)
+    cited = _cited_ids(draft)
+    if any(source_id not in registered for source_id in cited):
         raise PublicationError('등록 자료에 없는 자료 ID가 원고에 있습니다. 최종 검수를 다시 확인하세요.')
+    structure = []  # ('h', [(heading, ids)]) | ('p', [(sentence, ids), ...])
+    for kind, content in _blocks(draft):
+        structure.append((kind, _sentences(content) if kind == 'p' else
+                          [(' '.join(MARKER.sub(' ', content).split()), _cited_ids(content))]))
+    used = [source_id for _, content in structure for _, ids in content for source_id in ids]
+    if sorted(used) != sorted(cited):
+        raise PublicationError('원고 맨 앞에 문장 없이 인용 표기만 있습니다. "3. 원고 작성 및 편집"에서 해당 문장 끝으로 옮긴 뒤 '
+                               '다시 검수하세요.')
     numbers = {}
     for source_id in used:
         numbers.setdefault(source_id, len(numbers) + 1)
@@ -291,7 +317,8 @@ def build(title, draft, sources, base_date=None):
     parts = []  # ('h', text) | ('p', text)
     for kind, content in structure:
         if kind == 'h':
-            parts.append(('h', content))
+            heading, ids = content[0]
+            parts.append(('h', ' '.join(part for part in (heading, _mark(ids, numbers)) if part)))
             continue
         for group in _groups(content):
             ids = []
@@ -319,6 +346,10 @@ def build(title, draft, sources, base_date=None):
         else:
             text_parts.append('## ' + content if kind == 'h' else content)
     text = '\n\n'.join(text_parts) + '\n\n작성 기준일: ' + day + '\n' + notice
+    unread = _UNREAD_MARKER.search(text)
+    if unread:
+        raise PublicationError('읽을 수 없는 인용 표기가 원고에 있습니다: "' + ' '.join(unread.group(0).split()) + '…" '
+                               '"3. 원고 작성 및 편집"에서 [자료 ID: …] 형식으로 고치거나 지운 뒤 다시 검수하세요.')
     lines = [f'[{number}] ' + _label(registered[source_id]) + (
         ' · ' + registered[source_id]['url'] if registered[source_id]['url'] else '')
         for number, source_id in ordered]

@@ -104,6 +104,39 @@ class PublicationBuildTests(unittest.TestCase):
         with self.assertRaises(publication.PublicationError):
             publication.build('제목', '   ', self.rows, DAY)
 
+    def test_every_spelling_of_a_citation_is_numbered_and_never_shown(self):
+        a = self.a['source_id']
+        usual = publication.build('제목', f'사실입니다. [자료 ID: {a}]', self.rows, DAY)
+        for draft in (f'사실입니다. [자료 ID:{a}]', f'사실입니다. [자료ID : {a} ]', f'사실입니다. [자료 ID:\n{a}]',
+                      f'사실입니다.\n[자료 ID: {a}]', f'사실입니다.\n\n- [자료 ID: {a}]', f'사실입니다. ([자료 ID: {a}])'):
+            with self.subTest(draft=draft):
+                self.assertEqual(publication.build('제목', draft, self.rows, DAY), usual)
+
+    def test_a_citation_in_or_under_a_heading_stays_with_the_heading(self):
+        a, b = self.a['source_id'], self.b['source_id']
+        for draft in (f'## 도입 배경 [자료 ID: {a}]\n기관에서는 시범 운영했습니다. [자료 ID: {b}]',
+                      f'## 도입 배경\n[자료 ID: {a}]\n기관에서는 시범 운영했습니다. [자료 ID: {b}]',
+                      f'## 도입 배경 [자료 ID: {a}] 기관에서는 시범 운영했습니다. [자료 ID: {b}]'):
+            with self.subTest(draft=draft):
+                result = publication.build('제목', draft, self.rows, DAY)
+                self.assertTrue(result.html.startswith('<h2>도입 배경 [1]</h2><p>기관에서는 시범 운영했습니다. [2]</p>'))
+                self.assertEqual(result.sources, ((1, a), (2, b)))
+
+    def test_a_heading_right_after_a_citation_is_still_a_heading(self):
+        result = publication.build('제목', self.draft(self.a['source_id']) + '## 다음 사례\n이어지는 문장입니다.', self.rows, DAY)
+        self.assertIn('<h2>다음 사례</h2>', result.html)
+        self.assertNotIn('##', result.html)
+
+    def test_a_citation_that_cannot_be_placed_or_read_is_refused(self):
+        a = self.a['source_id']
+        for draft, reason in ((f'[자료 ID: {a}]\n사실입니다. [자료 ID: {a}]', '문장 없이 인용 표기만'),
+                              (f'사실입니다.\n[자료 ID: {uuid4()}]', '등록 자료에 없는 자료 ID'),
+                              (f'사실입니다. (자료 ID: {a})', '읽을 수 없는 인용 표기'),
+                              (f'사실입니다. [자료 ID {a}]', '읽을 수 없는 인용 표기'),
+                              ('사실입니다. [자료 ID: ]', '읽을 수 없는 인용 표기')):
+            with self.subTest(draft=draft), self.assertRaisesRegex(publication.PublicationError, reason):
+                publication.build('제목', draft, self.rows, DAY)
+
     def test_draft_without_citations_has_no_source_list(self):
         result = publication.build('제목', '인용 없는 본문', self.rows, DAY)
         self.assertEqual(result.sources, ())
