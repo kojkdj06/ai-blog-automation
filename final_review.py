@@ -319,17 +319,45 @@ def comparison_issues(pairs, local, opinions, auto=frozenset()):
     return issues
 
 
-def reported_conflicts(book, local, opinions):
-    """Conflicts between two sources that the AI comparison reported, each with its sentence and both passages.
-
-    A new report on another sentence must not look like one already judged. A passage that is no longer listed (its
-    source was removed) is left out, the report itself is not."""
+def _listed(book, local):
+    """({sentence ID: text}, {(sentence ID, evidence ID): passage}) of the evidence book and the local review."""
     texts, passages = {}, {}
     for row in (*book.get('sentences', ()), *(local['sentences'] if local else ())):
         texts[row['sentence_id']] = row['text']
         for entry in (*row['candidates'], *row.get('review_candidates', ())):
             candidate = entry.get('candidate', entry)
             passages[row['sentence_id'], candidate['candidate_id']] = candidate
+    return texts, passages
+
+
+def other_passage_doubts(book, pairs, local, opinions):
+    """{item: findings} of the AI's doubts about a passage that is not the evidence chosen for the sentence.
+
+    The local review can hand the AI a passage the app did not choose, for one when a sentence states dates. A
+    contradiction counts wherever in the sources it is; any other doubt only while no evidence is chosen, because
+    choosing better evidence is how a person answers it."""
+    texts, passages = _listed(book, local)
+    chosen = {sentence['sentence_id']: candidate['candidate_id'] for sentence, candidate in pairs}
+    issues = {item: [] for item in EVIDENCE_ITEMS}
+    for (sid, evidence), outcome in opinions.items():
+        if (sid not in texts or len(evidence) != 1 or outcome == 'supports_in_context' or chosen.get(sid) == evidence[0]
+                or sid in chosen and outcome != 'contradicts_in_context'):
+            continue
+        message = 'AI 비교 의견(고른 근거가 아닌 원문 구절 기준) · ' + AI_LABELS[outcome]
+        passage = passages.get((sid, evidence[0]))
+        finding = (pair_finding(message, dict(text=texts[sid]), passage) if passage
+                   else ComparisonFinding(message, texts[sid]))
+        for item in comparison_topics(texts[sid]) | {'source'}:
+            issues[item].append(finding)
+    return issues
+
+
+def reported_conflicts(book, local, opinions):
+    """Conflicts between two sources that the AI comparison reported, each with its sentence and both passages.
+
+    A new report on another sentence must not look like one already judged. A passage that is no longer listed (its
+    source was removed) is left out, the report itself is not."""
+    texts, passages = _listed(book, local)
     message, findings = 'AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.', []
     for (sid, evidence), outcome in opinions.items():
         if outcome == 'potential_conflict':
@@ -362,6 +390,8 @@ def comparison_coverage(state, pairs, count, local, meaning):
 
     issues = comparison_issues(pairs, local, opinions, auto)
     issues['conflicts'] += reported_conflicts(book, local, opinions)
+    for item, findings in other_passage_doubts(book, pairs, local, opinions).items():
+        issues[item] += findings
     for item in EVIDENCE_ITEMS - {'conflicts'}:
         required = {row['sentence_id'] for row in needed[item]}
         shown[item] = [pair for pair in shown[item] if pair[0]['sentence_id'] in required]

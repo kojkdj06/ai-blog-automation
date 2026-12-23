@@ -574,7 +574,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             with st.container(border=True):
                 st.markdown(f'**문장 {row["number"]}**')
                 if row['findings']:
-                    st.error(f'앱이 감지한 의심 사항 {len(row["findings"])}건 · 앱이 고른 근거 기준입니다. '
+                    st.error(f'앱이 감지한 의심 사항 {len(row["findings"])}건 · 따로 적지 않으면 앱이 고른 근거 기준입니다. '
                              '원문과 직접 대조한 뒤 판정하세요. 판정과 함께 이 경고를 확인했다고 기록됩니다.\n'
                              + '\n'.join('· ' + text for text in row['findings']))
                 labels = {o[0]: f'{o[1]} · {_source_name(state, o[4])}' for o in row['options']}

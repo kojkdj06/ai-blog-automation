@@ -31,6 +31,14 @@ class GenerationInputTests(unittest.TestCase):
         self.assertEqual(source,before)
         self.assertEqual(build_generation_input('가상 주제','미확인 참고 메모',[source]),work)
 
+    def test_a_text_that_fits_is_whole_and_a_late_topic_still_fills_the_window(self):
+        text='앞'*500+'가상 주제'+'뒤'*50
+        source=make_source('가상 자료','가상 기관',text=text)
+        whole=build_generation_input('가상 주제','',[source])['evidence_excerpts'][0]
+        self.assertEqual((whole['excerpt'],whole['context_before'],whole['context_after']),(text,'',''))
+        part=build_generation_input('가상 주제','',[source],max_chars=200)['evidence_excerpts'][0]
+        self.assertEqual(part['excerpt'],text[-200:])
+
     def test_generator_receives_notes_and_only_projected_source_windows(self):
         source=make_source('가상 제목','가상 기관',text='가상 원문'*500)
         with patch('writer.generate_mock_draft',return_value='가상 생성 원고') as generator:

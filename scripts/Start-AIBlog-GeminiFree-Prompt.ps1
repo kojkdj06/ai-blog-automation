@@ -53,7 +53,7 @@ function Read-StoredKey {
 Write-Host '=== AI 블로그 (Gemini 무료 모드) ==='
 Write-Host '실행 전 Google AI Studio(https://aistudio.google.com/usage)에서 직접 확인하세요.'
 Write-Host '  1) 사용할 키의 프로젝트가 "무료 등급"으로 표시되는지'
-Write-Host '  2) 오늘 남은 무료 한도가 앱 상한(분당 2건, 하루 10건) 이상인지'
+Write-Host '  2) 오늘 남은 무료 한도가 앱 상한(분당 2건·입력 128,000토큰, 하루 10건) 이상인지'
 
 $secure = $null
 if (Test-Path -LiteralPath $storeFile -PathType Leaf) {
@@ -201,7 +201,7 @@ try {
     $env:GEMINI_API_KEY = $key
     $key = $null
     $env:GEMINI_FREE_CONFIRMED_AT = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
-    $env:GEMINI_FREE_LIMITS = '{"rpm":2,"input_tpm":32000,"rpd":10,"requests_month":100,"input_tpd":80000,"output_tpd":20000}'
+    $env:GEMINI_FREE_LIMITS = '{"rpm":2,"input_tpm":128000,"rpd":10,"requests_month":100,"input_tpd":256000,"output_tpd":20000}'
     $env:GEMINI_FREE_ENABLE = '1'
     Write-Host '확인 시각을 기록했습니다. 8시간 후 또는 미국 태평양 날짜가 바뀌는 시각(한국 시간 오후 5시, 서머타임 기간 오후 4시) 중 먼저 오는 때에 만료됩니다.'
     Write-Host '잠시 후 브라우저가 열립니다. 종료할 때는 이 창에서 Ctrl+C를 누르세요.'

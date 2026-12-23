@@ -39,14 +39,15 @@ def validate_generation_text(topic, references):
         raise ValueError('주제는 500자, 참고 메모는 10,000자 이내로 입력하세요.')
 
 
-MAX_EXCERPT_CHARS = 4000
+MAX_EXCERPT_CHARS = 8000
 
 
 def build_generation_input(topic, references, manual_sources, *, max_chars=600):
     """Local-only input: unverified notes plus bounded source-linked text windows.
 
-    A literal topic match chooses a window; otherwise use the beginning. This is
-    deterministic clipping, not relevance ranking or evidence verification.
+    A text that fits is passed whole. In a longer one a literal topic match chooses the
+    window, moved back only as far as needed to fill it; otherwise use the beginning. This
+    is deterministic clipping, not relevance ranking or evidence verification.
     No URLs are fetched. Raw source records never cross the generator boundary.
     """
     from manual_sources import validate_sources
@@ -64,7 +65,7 @@ def build_generation_input(topic, references, manual_sources, *, max_chars=600):
         # the original `text` and hash. Rows without a trimmed copy behave exactly as before.
         text = row.get('clean_text') or row['text']
         found = text.find(topic.strip())
-        start = found if found >= 0 else 0
+        start = min(max(found, 0), max(len(text) - max_chars, 0))
         end = min(len(text), start + max_chars)
         excerpts.append(dict(source_id=row['source_id'], source_sha256=row['sha256'],
                              title=row['title'][:200], excerpt=text[start:end], start=start, end=end,

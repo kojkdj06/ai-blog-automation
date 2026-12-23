@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -67,12 +68,20 @@ class InstructionAndLimitTests(GenerationBase):
                        '제공된 구절만 인용하고'):  # the last one is the pre-existing rule
             self.assertIn(phrase, text)
 
-    def test_output_limit_is_4096_and_other_limits_are_unchanged(self):
+    def test_request_and_daily_limits_are_fixed(self):
         self.assertEqual(gemini.LIMITS, {'generation': 4096, 'review': 4000})
         self.assertEqual(json.loads(self.body())['generationConfig']['maxOutputTokens'], 4096)
-        self.assertEqual(gemini.MAX_INPUT, 16000)
-        self.assertEqual(usage.APP_LIMITS, dict(rpm=2, input_tpm=32000, rpd=10, requests_month=100,
-                                                input_tpd=80000, output_tpd=20000))
+        self.assertEqual(gemini.MAX_INPUT, {'generation': 64000, 'review': 16000})
+        self.assertEqual(usage.APP_LIMITS, dict(rpm=2, input_tpm=128000, rpd=10, requests_month=100,
+                                                input_tpd=256000, output_tpd=20000))
+
+    def test_the_launcher_hands_over_the_same_limits_and_asks_the_person_to_check_them(self):
+        launcher = (Path(__file__).resolve().parents[1] / 'scripts' / 'Start-AIBlog-GeminiFree-Prompt.ps1'
+                    ).read_text(encoding='utf-8-sig')
+        handed = re.search(r"GEMINI_FREE_LIMITS = '(\{[^']+\})'", launcher).group(1)
+        self.assertEqual(json.loads(handed), usage.APP_LIMITS)
+        limits = usage.APP_LIMITS
+        self.assertIn(f"분당 {limits['rpm']}건·입력 {limits['input_tpm']:,}토큰, 하루 {limits['rpd']}건", launcher)
 
     def test_reservation_uses_the_new_output_limit_and_a_replay_is_still_refused(self):
         body = self.body()
@@ -89,7 +98,7 @@ class InstructionAndLimitTests(GenerationBase):
         rows = [make_source(f'공개 자료 {n}', '가상 기관', url=f'https://www.example.org/{n}', text=DRAFT * 20)
                 for n in range(8)]
         body = gemini.prepare_generation('가상 주제', '', rows, root=self.root)
-        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT)
+        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT['generation'])
 
 
 class ResponseContactTests(GenerationBase):

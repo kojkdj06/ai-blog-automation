@@ -325,6 +325,22 @@ class SimpleReviewLogicTests(unittest.TestCase):
                     for row, outcome in zip(rows, outcomes)])))
                 self.assertEqual(state[fr.DOUBTS], {('같은 문장입니다.', ('c',)): 'contradicts_in_context'})
 
+    def test_a_doubt_about_a_passage_the_app_did_not_choose_is_shown(self):
+        """날짜가 든 문장은 로컬 검토가 AI에 앱이 고르지 않은 구절을 보낼 수 있다. 그 의심도 4단계에 보여야 한다."""
+        for linked, outcome, shown in ((True, 'contradicts_in_context', True), (True, 'insufficient_evidence', False),
+                                       (False, 'insufficient_evidence', True), (False, 'supports_in_context', False)):
+            with self.subTest(linked=linked, outcome=outcome):
+                state = make_state()
+                sid = next(s['sentence_id'] for s, _ in selected_pairs(state)[0] if '89%' in s['text'])
+                if not linked:
+                    del state['evidence_candidates']['selections'][sid]
+                finish_everything(state)
+                self.assertEqual(left(state), [])
+                state['semantic_result'] = dict(ai_result=dict(source_relations=[], assessments=[
+                    dict(sentence_id=sid, candidate_id='앱이 고르지 않은 구절', outcome=outcome)]))
+                self.assertEqual(left(state), ['② 문장 대조 1건'] if shown else [])
+                self.assertEqual(['89%' in row['sentence']['text'] for row in doubted(state)], [True] * shown)
+
     def test_a_conflict_reported_on_another_sentence_is_a_new_question(self):
         state = make_state()
         finish_everything(state)

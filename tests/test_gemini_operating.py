@@ -127,11 +127,12 @@ class FreeGeminiTests(unittest.TestCase):
             gemini.prepare_generation('주제', '업무 메모', [self.source], root=self.root)
         rows = [make_source('가상 공개 원문', '기관', url='https://www.example.org/a',
                             text='가' * 800) for _ in range(8)]
-        # 자료당 분량은 고정 600자가 아니라 입력 상한 안에서 자료 수로 나눠 배분한다(상한은 그대로).
+        # 자료당 분량은 고정 600자가 아니라 입력 상한 안에서 자료 수로 나눠 배분한다.
         body = gemini.prepare_generation('가상 주제', '', rows, root=self.root)
-        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT)
+        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT['generation'])
         self.assertEqual(gemini.generation_summary(body)['sources'], 8)
-        with patch('gemini_operating.MAX_INPUT', 3000), self.assertRaisesRegex(gemini.GeminiError, '입력 상한'):
+        with (patch.dict(gemini.MAX_INPUT, generation=3000),
+              self.assertRaisesRegex(gemini.GeminiError, '입력 상한')):
             gemini.prepare_generation('가상 주제', '', rows, root=self.root)
         with patch.object(self.provenance, 'return_value', {'status': 'not_available'}):
             with self.assertRaisesRegex(gemini.GeminiError, 'HTTPS 공개 자료'):
@@ -452,6 +453,9 @@ class FreeGeminiTests(unittest.TestCase):
         review = review_claims(DRAFT, [self.source])
         sentence, = review['sentences']
         selected = {sentence['sentence_id']: [sentence['candidates'][0]['candidate']['candidate_id']]}
+        with patch.dict(gemini.MAX_INPUT, review=1500), self.assertRaisesRegex(gemini.GeminiError, '입력 상한'):
+            gemini.prepare_review(review, DRAFT, [self.source], '', selections=selected,
+                                  context_radius=120, root=self.root)  # a review has its own, smaller limit
         prepared = gemini.prepare_review(review, DRAFT, [self.source], '', selections=selected,
                                          context_radius=120, root=self.root)
         body = prepared['wire']

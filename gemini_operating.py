@@ -28,7 +28,9 @@ GENERATION_MODE = 'Gemini 무료 API'
 REVIEW_MODE = 'Gemini 무료 외부 전송'
 PUBLIC_CONSENT = '전송 내용 전체가 공개 자료이며 개인정보·비공개 정보가 없고 외부 전송 권한을 확인했습니다.'
 LIMITS = {'generation': 4096, 'review': 4000}
-MAX_INPUT = 16000
+# Per request, in UTF-8 bytes (see _input_reservation). A usual press release takes about 7,000: eight registered
+# sources, the most one request accepts, fit almost whole. A review sends one to three sentences and stays small.
+MAX_INPUT = {'generation': 64000, 'review': 16000}
 _EMAIL = r'\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b'
 _PHONE = (r'(?<![A-Za-z0-9_-])(?:\+82[- ]?)?(?:0?1[016789]|0[2-6]\d?)[ .-]\d{3,4}[ .-]\d{4}(?![\d-])')
 _HARD = (r'\b\d{6}\s*[-–]?\s*[1-8]\d{6}\b'
@@ -239,7 +241,7 @@ def _generation_body(instructions, data, schema):
                public=True)
     text = encoded(data).decode('utf-8')
     body = build_body(instructions, [text], LIMITS['generation'], schema, array_bounds=True)
-    _input_reservation(body)
+    _input_reservation(body, 'generation')
     return body
 
 
@@ -247,10 +249,10 @@ class GeminiInputLimit(GeminiError):
     pass
 
 
-def _input_reservation(body):
+def _input_reservation(body, kind):
     # UTF-8 wire size plus an allowance is a conservative local estimate, not a provider token count.
     estimate = len(body) + 1024
-    if estimate > MAX_INPUT:
+    if estimate > MAX_INPUT[kind]:
         raise GeminiInputLimit('Gemini 입력 상한을 초과했습니다. 출처·문맥 범위를 줄이세요.')
     return estimate
 
@@ -275,7 +277,7 @@ def prepare_generation(topic, references, sources, *, root):
         return _generation_body(instructions, build_generation_input(topic, '', sources, max_chars=cap), schema)
 
     # Share the fixed request budget (MAX_INPUT) among the sources: the largest per-source excerpt that fits,
-    # at most MAX_EXCERPT_CHARS. Size limit, usage reservation and retry rules are unchanged.
+    # at most MAX_EXCERPT_CHARS. A source shorter than that is sent whole and leaves its share to the others.
     try:
         return build(MAX_EXCERPT_CHARS)
     except GeminiInputLimit:
@@ -294,11 +296,14 @@ def prepare_generation(topic, references, sources, *, root):
 
 
 def generation_summary(body):
-    """Local counts for the consent line: sources, excerpt characters and request bytes."""
+    """Local counts for the consent line: sources, excerpt characters, request bytes, and how many sources are
+    longer than the part that is sent (clipped_to characters each)."""
     try:
         text = json.loads(body)['contents'][0]['parts'][0]['text']
         excerpts = json.loads(text)['evidence_excerpts']
-        return dict(sources=len(excerpts), chars=sum(len(row['excerpt']) for row in excerpts), bytes=len(body))
+        clipped = [row['end'] - row['start'] for row in excerpts if row['context_before'] or row['context_after']]
+        return dict(sources=len(excerpts), chars=sum(len(row['excerpt']) for row in excerpts), bytes=len(body),
+                    clipped=len(clipped), clipped_to=max(clipped, default=0))
     except (ValueError, KeyError, IndexError, TypeError):
         return {}
 
@@ -315,7 +320,7 @@ def prepare_review(review, draft, sources, title, *, selections, context_radius,
                              context_radius=context_radius, provenance=dict.fromkeys(ids, 'unchanged'))
     _sensitive(encoded(prepared['input']).decode('utf-8'))
     prepared = bind_review_wire(prepared)
-    _input_reservation(prepared['wire'])
+    _input_reservation(prepared['wire'], 'review')
     return prepared
 
 
@@ -380,7 +385,7 @@ def _dispatch(kind, body, consent, *, dispatch_guard, parse):
         raise GeminiError('현재 전송 요청과 무료 프로젝트 설정에 다시 동의하세요.')
     request_id = consent.request_id
     path = ledger_path()
-    input_reserve = _input_reservation(body)
+    input_reserve = _input_reservation(body, kind)
     with dispatch_guard() if dispatch_guard else nullcontext(True) as allowed:
         if not allowed:
             raise GeminiError('작업이 중단되어 Gemini 요청을 전송하지 않았습니다.')

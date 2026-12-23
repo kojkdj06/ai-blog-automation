@@ -18,8 +18,10 @@ from ai_mode import legacy_openai_enabled
 from gemini_wire import MODEL
 
 PACIFIC = ZoneInfo('America/Los_Angeles')
-APP_LIMITS = dict(rpm=2, input_tpm=32000, rpd=10, requests_month=100,
-                  input_tpd=80000, output_tpd=20000)
+# Token limits count a request by its UTF-8 bytes, several times more than its real tokens in Korean.
+# input_tpm: two full requests in a minute (rpm). input_tpd: the four drafts a day that output_tpd allows.
+APP_LIMITS = dict(rpm=2, input_tpm=128000, rpd=10, requests_month=100,
+                  input_tpd=256000, output_tpd=20000)
 SCHEMA = """CREATE TABLE attempts(
     id TEXT PRIMARY KEY, model TEXT NOT NULL, purpose TEXT NOT NULL,
     hash TEXT NOT NULL UNIQUE, started INTEGER NOT NULL, day TEXT NOT NULL,

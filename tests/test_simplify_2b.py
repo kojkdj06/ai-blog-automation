@@ -199,7 +199,7 @@ class RealPageGenerationRequestTests(unittest.TestCase):
         body, data = self.request()
         summary = gemini.generation_summary(body)
         self.assertEqual(summary['sources'], 3)
-        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT)
+        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT['generation'])
         for excerpt, page in zip(data['evidence_excerpts'], PAGES):
             self.assertTrue(excerpt['excerpt'].startswith(web_batch.site_title(page['title'])[:20]))
             self.assertEqual(excerpt['title'], web_batch.site_title(page['title']))

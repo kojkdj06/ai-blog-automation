@@ -590,6 +590,9 @@ def render_generation_request():
             summary = gemini.generation_summary(body)
             st.caption(f"전송 내용 요약: 등록 자료 {summary.get('sources', '?')}건 · 전달 본문 {summary.get('chars', '?')}자 · "
                        + gemini.quota_status())
+            if summary.get('clipped'):
+                st.caption(f"자료 {summary['clipped']}건은 길어서 {summary['clipped_to']:,}자까지만 보냅니다. "
+                           '보내지 않은 부분은 원고에 나오지 않습니다.')
             st.caption('버튼을 누르면 위 전송 내용을 확인하고 "' + gemini.PUBLIC_CONSENT + '"에 동의한 것으로 처리하며, '
                        'Gemini 호출을 정확히 1회 합니다. 자동 재시도는 없습니다.')
         action_button(st.button, '동의하고 원고 생성', key='ai_generation_execute_' + attempt_key,

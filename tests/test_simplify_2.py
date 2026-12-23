@@ -24,7 +24,7 @@ from test_gemini_operating import KEY, PUBLIC_TEXT, response
 from test_semantic_review import DRAFT
 import web_batch
 from web_import import WebImportError, WebPreview
-from writer import build_generation_input
+from writer import MAX_EXCERPT_CHARS, build_generation_input
 
 from manual_sources import make_source as _make_source
 import itertools
@@ -178,18 +178,32 @@ class InputAllocationTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch('gemini_operating.check_web_provenance', return_value={'status': 'unchanged'}))
 
-    def rows(self, count, size=6000):
+    def rows(self, count, size=12000):
         return [make_source(f'공개 자료 {n}', '가상 기관', url=f'https://www.example.org/{n}',
-                            text=(f'{n}번 자료의 설명입니다. ' + '정책 안내 문장이 이어집니다. ' * 400)[:size]) for n in range(count)]
+                            text=(f'{n}번 자료의 설명입니다. ' + '정책 안내 문장이 이어집니다. ' * 800)[:size]) for n in range(count)]
 
     def chars(self, rows):
         body = gemini.prepare_generation('가상 주제', '', rows, root=self.root)
-        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT)
+        self.assertLessEqual(len(body) + 1024, gemini.MAX_INPUT['generation'])
         return gemini.generation_summary(body), body
 
-    def test_single_source_gets_up_to_the_4000_character_cap(self):
+    def test_single_source_gets_up_to_the_character_cap(self):
         summary, _ = self.chars(self.rows(1))
-        self.assertEqual(summary['chars'], 4000)
+        self.assertEqual(summary['chars'], MAX_EXCERPT_CHARS)
+        self.assertEqual((summary['clipped'], summary['clipped_to']), (1, MAX_EXCERPT_CHARS))
+
+    def test_eight_sources_of_ordinary_length_are_sent_whole(self):
+        rows = self.rows(8, size=2500)  # an average press release after trimming
+        summary, body = self.chars(rows)
+        self.assertEqual((summary['chars'], summary['clipped']), (8 * 2500, 0))
+        excerpts = json.loads(json.loads(body)['contents'][0]['parts'][0]['text'])['evidence_excerpts']
+        self.assertEqual([row['excerpt'] for row in excerpts], [row['text'] for row in rows])
+
+    def test_a_long_source_uses_what_the_short_ones_leave(self):
+        summary, _ = self.chars(self.rows(1) + self.rows(5, size=2500))
+        self.assertEqual(summary['clipped'], 1)
+        self.assertEqual(summary['chars'], summary['clipped_to'] + 5 * 2500)
+        self.assertGreater(summary['clipped_to'], 6000)
 
     def test_budget_is_shared_so_more_sources_mean_less_each_within_the_limit(self):
         per = {}
@@ -200,7 +214,7 @@ class InputAllocationTests(unittest.TestCase):
         self.assertGreater(per[2], per[4])
         self.assertGreater(per[4], per[8])
         self.assertGreaterEqual(per[8], gemini.MIN_EXCERPT_CHARS)
-        self.assertLessEqual(per[1], 4000)
+        self.assertLessEqual(per[1], MAX_EXCERPT_CHARS)
 
     def test_short_sources_are_not_padded(self):
         rows = self.rows(3, size=500)
@@ -223,10 +237,11 @@ class InputAllocationTests(unittest.TestCase):
         row = self.rows(1)[0]
         self.assertEqual(len(build_generation_input('주제', '', [row])['evidence_excerpts'][0]['excerpt']), 600)
         with self.assertRaises(ValueError):
-            build_generation_input('주제', '', [row], max_chars=4001)
+            build_generation_input('주제', '', [row], max_chars=MAX_EXCERPT_CHARS + 1)
 
     def test_hard_limit_still_fails_when_even_the_minimum_does_not_fit(self):
-        with patch('gemini_operating.MAX_INPUT', 3000), self.assertRaisesRegex(gemini.GeminiError, '입력 상한'):
+        with (patch.dict(gemini.MAX_INPUT, generation=3000),
+              self.assertRaisesRegex(gemini.GeminiError, '입력 상한')):
             gemini.prepare_generation('가상 주제', '', self.rows(8), root=self.root)
 
 
