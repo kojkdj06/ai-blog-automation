@@ -3,9 +3,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, prepared_app
+import evidence_candidates
 from evidence_candidates import build_candidates, validate_book, select_candidate, context_revision
 from manual_sources import make_source, revision
 from storage import validate_work
@@ -83,6 +85,34 @@ class CandidateContractTests(unittest.TestCase):
         bad['selections'] = {'wrong': 'wrong'}
         with self.assertRaises(ValueError):
             validate_book(bad, DRAFT, self.sources)
+
+    def test_repeated_validation_rebuilds_once_and_never_trusts_the_given_book(self):
+        evidence_candidates._expected_book.cache_clear()
+        sentence = self.book['sentences'][0]
+        chosen = select_candidate(self.book, sentence['sentence_id'], sentence['candidates'][0]['candidate_id'])
+        with patch.object(evidence_candidates, 'build_candidates', wraps=build_candidates) as build:
+            for book in (self.book, chosen, self.book):
+                self.assertIs(validate_book(book, DRAFT, self.sources), book)
+            bad = copy.deepcopy(self.book)
+            bad['sentences'][0]['candidates'][0]['excerpt'] = 'invented'
+            for book in (bad, dict(self.book, version=True), dict(self.book, selections={'wrong': 'wrong'}),
+                         dict(chosen, selections={sentence['sentence_id']: 'wrong'})):
+                with self.assertRaises(ValueError):
+                    validate_book(book, DRAFT, self.sources)
+            self.assertEqual(build.call_count, 1)
+            changed = [dict(self.sources[0], publisher='다른 기관')]
+            for draft, sources, title in ((DRAFT + ' ', self.sources, ''), (DRAFT, changed, ''), (DRAFT, self.sources, '제목')):
+                with self.assertRaises(ValueError):
+                    validate_book(self.book, draft, sources, title)
+            self.assertEqual(build.call_count, 4)
+
+    def test_wrong_input_types_are_refused_like_any_other_mismatch(self):
+        broken = [dict(self.sources[0], text=b'bytes')]
+        for book, draft, sources, title in ((dict(self.book, method=['lexical_v3']), DRAFT, self.sources, ''),
+                                            (self.book, None, self.sources, ''), (self.book, DRAFT, self.sources, ['제목']),
+                                            (self.book, DRAFT, broken, ''), (self.book, DRAFT, None, '')):
+            with self.assertRaises(ValueError):
+                validate_book(book, draft, sources, title)
 
     def test_legacy_and_additive_json(self):
         data = {'블로그 주제': 'topic', '참고자료': '', '저장한 날짜와 시간': 'old'}

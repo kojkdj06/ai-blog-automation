@@ -4,6 +4,7 @@ review_claims/validate_review are pure. check_web_provenance is a separate,
 explicit READ-ONLY disk check; it never fetches URLs or returns local paths.
 """
 from copy import deepcopy
+from functools import lru_cache
 from itertools import combinations
 import json
 import re
@@ -207,22 +208,32 @@ def review_claims(draft, sources, title=''):
                 sentences=sentences)
 
 
+def _report_text(report):
+    return json.dumps(report, ensure_ascii=False, sort_keys=True, allow_nan=False)
+
+
+@lru_cache(maxsize=4)
+def _expected_text(draft, sources_text, title):
+    """review_claims is pure and takes about half a second on a full post, and every screen rerun validates
+    the same report again: compute the expected text once per exact input."""
+    return _report_text(review_claims(draft, json.loads(sources_text), title))
+
+
 def validate_review(result, draft, sources, title=''):
-    """Recompute the versioned pure result; reject stale AND tampered reports.
+    """Compare with the recomputed versioned pure result; reject stale AND tampered reports.
 
     These reports are intentionally not added to manual JSON or recovery schemas.
     """
-    expected = review_claims(draft, sources, title)
+    _inputs(draft, sources, title)
+    expected = _expected_text(draft, json.dumps(sources, ensure_ascii=False), title)
     # bool/int equality must not permit a modified contract to pass.
     try:
-        equal = (type(result) is dict and
-                 json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False) ==
-                 json.dumps(expected, ensure_ascii=False, sort_keys=True, allow_nan=False))
+        equal = type(result) is dict and _report_text(result) == expected
     except (ValueError, TypeError, RecursionError):
         equal = False
     if not equal:
         raise ClaimReviewError('검토 결과가 현재 입력·알고리즘과 일치하지 않습니다.')
-    return deepcopy(expected)
+    return json.loads(expected)
 
 
 def check_web_provenance(source, *, project_root):

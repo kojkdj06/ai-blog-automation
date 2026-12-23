@@ -183,6 +183,22 @@ class ClaimReviewTests(unittest.TestCase):
         result['sentences'][0]['candidates'][0]['contexts'][0]['text']='변조'
         with self.assertRaises(cr.ClaimReviewError):cr.validate_review(result,self.draft,self.sources)
 
+    def test_repeated_validation_computes_once_and_never_trusts_the_given_result(self):
+        cr._expected_text.cache_clear()
+        result=cr.review_claims(self.draft,self.sources,'제목')
+        with patch.object(cr,'review_claims',wraps=cr.review_claims) as compute:
+            first=cr.validate_review(result,self.draft,self.sources,'제목')
+            first['sentences'][0]['candidates'][0]['candidate']['excerpt']='변조'
+            self.assertEqual(cr.validate_review(result,self.draft,self.sources,'제목'),result)
+            for bad in (first,dict(result,publication_ready=True),dict(result,publication_ready=0)):
+                with self.assertRaises(cr.ClaimReviewError):cr.validate_review(bad,self.draft,self.sources,'제목')
+            self.assertEqual(compute.call_count,1)
+            changed=deepcopy(self.sources);changed[0]['publisher']='다른 기관'
+            with self.assertRaises(cr.ClaimReviewError):cr.validate_review(result,self.draft,changed,'제목')
+            self.assertEqual(compute.call_count,2)
+        broken=deepcopy(self.sources);broken[0]['sha256']='0'*64
+        with self.assertRaises(cr.ClaimReviewError):cr.validate_review(result,self.draft,broken,'제목')
+
     def test_invalid_input_rejected_without_mutation(self):
         for draft,rows,title in [(None,[],''),('',{},''),('',[],None),('',[{'text':'secret'}],'')]:
             with self.assertRaises(cr.ClaimReviewError):cr.review_claims(draft,rows,title)

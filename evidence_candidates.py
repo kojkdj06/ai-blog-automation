@@ -1,9 +1,10 @@
 """Deterministic lexical evidence suggestions, never factual verification."""
 from copy import deepcopy
+from functools import lru_cache
 import json
 import re
 
-from manual_sources import revision, text_hash
+from manual_sources import revision, text_hash, validate_sources
 from candidate_analysis import relevance, assess_numbers, assess_numbers_legacy
 from case_evidence import CASE_REASON, IDENTITY_REASON, case_related
 from policy_identity import (candidate_gate, classify_candidate, classify_contextual_candidate,
@@ -120,20 +121,33 @@ def build_candidates(draft, sources, title='', *, method='lexical_v3'):
                 sentences=sentences, selections={})
 
 
+def _part_text(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+
+@lru_cache(maxsize=4)
+def _expected_book(draft, sources_text, title, method):
+    """(text of each rebuilt part, allowed choices per sentence). The search is pure but takes about half a second
+    on a full post, and one screen rerun validates the same book several times (each recovery autosave does it
+    three times): rebuild once per exact input. The given book is never cached or trusted."""
+    expected = build_candidates(draft, json.loads(sources_text), title, method=method)
+    return ({key: _part_text(value) for key, value in expected.items() if key != 'selections'},
+            {s['sentence_id']: frozenset(c['candidate_id'] for c in s['candidates']) for s in expected['sentences']})
+
+
 def validate_book(book, draft, sources, title=''):
     if type(book) is not dict or set(book) - {'auto_links'} != {'version', 'method', 'context_revision', 'sentences', 'selections'}:
         raise ValueError('근거 후보 구조가 올바르지 않습니다.')
     if type(book['version']) is not int or type(book['selections']) is not dict:
         raise ValueError('근거 후보 버전 또는 선택 구조가 올바르지 않습니다.')
-    expected = build_candidates(draft, sources, title, method=book['method'])
-    if any(json.dumps(book[k], sort_keys=True, ensure_ascii=False, allow_nan=False) !=
-           json.dumps(expected[k], sort_keys=True, ensure_ascii=False, allow_nan=False)
-           for k in expected if k != 'selections'):
+    if any(type(value) is not str for value in (book['method'], draft, title)):
+        raise ValueError('근거 후보의 방식·원고·제목 형식이 올바르지 않습니다.')
+    validate_sources(sources)
+    parts, choices = _expected_book(draft, json.dumps(sources, ensure_ascii=False), title, book['method'])
+    if any(_part_text(book[key]) != text for key, text in parts.items()):
         raise ValueError('근거 후보가 현재 원고·자료와 일치하지 않습니다. 후보를 다시 탐색하세요.')
-    choices = {s['sentence_id']: {c['candidate_id'] for c in s['candidates']}
-               for s in expected['sentences']}
     for sentence_id, candidate_id in book['selections'].items():
-        if type(candidate_id) is not str or candidate_id not in choices.get(sentence_id, set()):
+        if type(candidate_id) is not str or candidate_id not in choices.get(sentence_id, ()):
             raise ValueError('선택한 근거 후보가 현재 문장에 없습니다.')
     links = book.get('auto_links', {})
     if type(links) is not dict or any(book['selections'].get(key) != value for key, value in links.items()):
