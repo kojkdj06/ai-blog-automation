@@ -18,7 +18,7 @@ from storage import AI_REVIEW_RECORDS, atomic_write, read_work_json
 import test_semantic_records as record_tests
 import test_semantic_session as session_tests
 from test_recovery_discovery import seed
-from test_semantic_review import envelope, response_data
+from gemini_fixture import SEND, review_answer
 
 
 class RecordFileTests(unittest.TestCase):
@@ -96,11 +96,11 @@ class RecordUITests(unittest.TestCase):
         key = 'semantic_consent_' + self.app.session_state['semantic_consent_epoch']
         self.app.checkbox(key=key).check().run()
         prepared = self.app.session_state['semantic_preview']
-        with patch('openai_review.post_response', return_value=envelope(response_data(prepared))) as post:
+        with patch(SEND, return_value=review_answer(prepared)) as post:
             self.click('AI 의미 대조 실행')
             post.assert_called_once()
         self.assertNotIn(AI_REVIEW_RECORDS, self.app.session_state._state.filtered_state)
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             self.click('이 결과를 사람이 확인함 (승인 아님)')
             self.assertNotIn(AI_REVIEW_RECORDS, self.app.session_state._state.filtered_state)
             self.click('확인한 AI 검토 결과를 과거 기록으로 추가')
@@ -119,7 +119,7 @@ class RecordUITests(unittest.TestCase):
         path, = (self.root / 'data').glob('*.json')
         self.assertEqual(read_work_json(path)['v0.2'][AI_REVIEW_RECORDS], records)
 
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             self.app = AppTest.from_string(app_source(self.root)).run()
             self.app.selectbox(key='selected_file').select(path.name).run()
             self.click('불러오기')
@@ -168,7 +168,7 @@ class RecordUITests(unittest.TestCase):
                 raise StopException()
             return setter(proxy, key, value)
 
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             with patch.object(SessionStateProxy, '__setitem__', interrupt):
                 self.click('선택한 후보를 새 미저장 작업으로 복구')
             self.assertTrue(restore_incomplete(self.app.session_state))
@@ -200,7 +200,7 @@ class RecordActionTests(unittest.TestCase):
         action = session_tests.ss.action
         self.consent()
         token = self.state['semantic_preview']['request_revision']
-        with patch('openai_review.post_response', side_effect=self.fake_response) as post:
+        with patch(SEND, side_effect=self.fake_response) as post:
             action(self.state, self.root, 'archive', token)
             post.assert_not_called()
             self.assertNotIn(AI_REVIEW_RECORDS, self.state)

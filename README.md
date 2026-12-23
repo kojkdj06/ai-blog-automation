@@ -6,9 +6,8 @@
 
 - 수동 작성·편집, Mock 원고 생성, 로컬 근거·수치 검토, 저장과 복구는 외부 AI 없이 사용할 수 있다. 오프라인 런처는 기존대로 유지한다.
 - 무료 운영의 외부 AI는 공개 출처 원고 생성 및 의미 검토에 사용하는 Gemini 3.5 Flash-Lite 한 모델이다. Tavily는 무료 플랜에서 Basic 검색을 수행한다. 검색 결과나 AI 판단을 사실 확인 및 게시 승인의 근거로 자동 승격하지 않는다.
-- 조건부 통합 실행은 각 단계의 승인·실행·중단 규칙을 따른다. 승인한 입력, 원문, 주장 또는 원고가 바뀌면 해당 승인을 다시 받는다. Blogger는 별도 OAuth, 대상 선택, 미리보기 및 전송 동의를 거쳐 비공개 초안만 만든다.
-- 무료 모드의 통합 생성·검토가 실패하면 현재 편집 내용을 별도 복구 후보에 저장한다. 수동 저장본은 보존된다. 복구 ACL 또는 저장 검증을 통과하지 못하면 화면에 수동 저장 안내를 표시한다.
-- OpenAI 소스와 과거 기록은 보존한다. 기본 모드는 전송과 원장 예약 전에 OpenAI를 차단한다. 과거 OpenAI 경로를 사용하려면 별도 변경 승인 후 제한된 자식 프로세스에 AIBLOG_AI_MODE=legacy-openai를 명시적으로 적용해야 한다. 승인·예산 계약은 그대로 적용된다.
+- 생성과 검토는 단계마다 전송 내용을 보여 주고 버튼을 눌렀을 때 한 번만 보낸다. 그 사이 입력, 원문, 주장 또는 원고가 바뀌면 보내지 않고 다시 준비한다. Blogger는 별도 OAuth, 대상 선택, 미리보기 및 전송 동의를 거쳐 비공개 초안만 만든다.
+- 유료 AI를 부르는 코드는 없다. 옛 OpenAI 경로는 2026-12-23 사용자 승인으로 소스에서 지웠고 Git 기록에만 남아 있다. 그때 만든 작업 파일의 과거 AI 검토 기록은 계속 열어 볼 수 있다.
 
 ## Gemini를 선택한 이유
 
@@ -54,6 +53,6 @@ Tavily는 같은 계정에 단일 원장만 사용한다. 월 무료 1,000크레
 ## 검증과 인수인계
 
 - 검증된 소스 기준은 v3.0.4 트리 b943ec240fdcc74799c9fa371492f7b0c409e355이며 개발은 codex/gemini-free에서 수행한다. 기능 릴리스 후보는 v3.1.0이다. 변경 패키지 제작 및 운영 적용은 별도 승인 대상이다.
-- 선별 시험은 python -B tests/run_offline.py test_gemini_operating test_gemini_fact_review test_openai_writer test_openai_review test_semantic_session test_conditional_run test_tavily_approval로 실행할 수 있다. 구현 후 전체 시험은 인수 데이터와 키가 없는 별도 프로필의 동일한 오프라인 실행기를 사용한다.
+- 선별 시험은 python -B tests/run_offline.py test_gemini_operating test_gemini_fact_review test_generation_screen test_semantic_session test_tavily_approval로 실행할 수 있다. 구현 후 전체 시험은 인수 데이터와 키가 없는 별도 프로필의 동일한 오프라인 실행기를 사용한다.
 - Windows 일반 권한이 심볼릭 링크 생성 권한을 갖지 않으면 기존 Blogger 설정 링크 차단 시험은 WinError 1314로 해당 assertion에 도달하기 전에 중단된다. 재현 여부와 나머지 시험 결과를 별도로 기록한다. 운영 보안 설정은 별도 승인 절차를 따른다.
 - 실호출을 승인받으면 합성 공개 자료로 Gemini 생성 1건과 의미 검토 1건부터 확인한다. 실제 토큰 집계, 한국어 품질과 인용 정확도, 응답 스키마를 대조하고 비용이 0인지 프로젝트 화면에서 확인한다. Tavily, Google OAuth 및 Blogger 초안은 각각 별도 승인과 검증을 거친다.

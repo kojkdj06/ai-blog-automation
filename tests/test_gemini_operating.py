@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import sqlite3
 import ssl
@@ -23,8 +24,6 @@ from claim_review import review_claims
 import gemini_operating as gemini
 import gemini_usage as usage
 from gemini_wire import ENDPOINT, GeminiHTTPBody, encoded
-from openai_transport import OpenAITransportError, post_response
-from openai_writer import OpenAIWriterError, send_draft_request
 import semantic_session as session
 from tavily_provider import TavilyError, live_search
 from test_semantic_review import DRAFT, response_data
@@ -49,7 +48,7 @@ class FreeGeminiTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = self.root / 'AIBlogAutomation' / 'gemini-free-v1' / 'usage.sqlite3'
         usage.initialize(self.path)
-        self.env = dict(AIBLOG_AI_MODE='free', GEMINI_FREE_ENABLE='1', GEMINI_API_KEY=KEY,
+        self.env = dict(GEMINI_FREE_ENABLE='1', GEMINI_API_KEY=KEY,
                         GEMINI_FREE_KEY_SHA256=sha256(KEY.encode()).hexdigest(),
                         GEMINI_FREE_CONFIRMED_AT=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
                         GEMINI_FREE_LIMITS=json.dumps(usage.APP_LIMITS))
@@ -103,17 +102,22 @@ class FreeGeminiTests(unittest.TestCase):
         self.assertNotIn('tools', json.loads(body))
         with patch.dict(os.environ, {'GEMINI_MODEL': 'paid', 'GEMINI_BASE_URL': 'https://other.invalid'}):
             self.assertEqual(body, self.body())
-        with (patch('openai_transport.request.build_opener') as opener,
-              self.assertRaises(OpenAITransportError)):
-            post_response(b'{}', KEY)
-        opener.assert_not_called()
-        with patch('openai_writer.metered_post') as paid, self.assertRaises(OpenAIWriterError):
-            send_draft_request(b'{}', allow_network=True)
-        paid.assert_not_called()
         with (patch.dict(os.environ, {'TAVILY_ENABLE_NETWORK': '1'}),
               patch('tavily_provider.request.build_opener') as tavily, self.assertRaises(TavilyError)):
             live_search({}, KEY, allow_network=True)
         tavily.assert_not_called()
+
+    def test_the_code_knows_no_paid_ai_service(self):
+        """The paid OpenAI path was removed. A new web address or AI library in the code has to be added here on purpose."""
+        known = {'127.0.0.1', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com',  # Blogger login and drafts
+                 'api.tavily.com', 'generativelanguage.googleapis.com', 'aistudio.google.com'}
+        root = Path(__file__).resolve().parents[1]
+        for path in (*root.glob('*.py'), *root.glob('scripts/*.py')):
+            code = path.read_text(encoding='utf-8')
+            with self.subTest(path.name):
+                self.assertLessEqual(set(re.findall(r'https?://([\w.-]+)', code)), known)
+                self.assertIsNone(re.search(r'^\s*(?:import|from)\s+(?:openai|anthropic|litellm|google\.genai)\b',
+                                            code, re.MULTILINE))
 
     def test_sensitive_unknown_and_long_inputs_are_blocked(self):
         for topic in ('연락처 010-1234-5678', '담당자 person@example.org', KEY):

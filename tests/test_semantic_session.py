@@ -1,35 +1,32 @@
 """Session integration uses temporary virtual documents and fake API only."""
 from copy import deepcopy
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from openai_budget_fixture import use_budget
-from openai_work import APPROVAL_KEY
+from gemini_fixture import SEND, review_answer, use_gemini
 from app_test_support import prepared_app, app_source
 from manual_sources import make_source
 from recovery_restore import RestoreTransaction, RESTORE_TRANSACTION, apply_session_patch
 from streamlit.runtime.scriptrunner_utils.exceptions import StopException
+import gemini_operating as gemini
 import semantic_session as ss
-from semantic_review import parse_response
-from test_semantic_review import response_data,envelope,DRAFT,MODEL
+from test_semantic_review import DRAFT
 
 
 class SessionTests(unittest.TestCase):
     def setUp(self):
-        use_budget(self)
-        env=patch.dict(os.environ,{'OPENAI_REVIEW_MODEL':MODEL,'OPENAI_API_KEY':'FAKE-ONLY'});env.start();self.addCleanup(env.stop)
+        use_gemini(self)
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
-        self.state=dict(active_work_id='A',draft=DRAFT,draft_title='가상 제목',manual_sources=[make_source('자료 제목','가상 기관',text=DRAFT)],approval=True,approved_version='old',verification=['old'],draft_revision_history=[],editing_work=('virtual.json','A'),selected_file='virtual.json')
+        self.state=dict(active_work_id='A',draft=DRAFT,draft_title='가상 제목',manual_sources=[make_source('자료 제목','가상 기관',url='https://www.example.org/notice',text=DRAFT)],approval=True,approved_version='old',verification=['old'],draft_revision_history=[],editing_work=('virtual.json','A'),selected_file='virtual.json')
         ss.synchronize(self.state);ss.action(self.state,self.root,'local')
         self.select()
 
     def select(self):
         e=self.state['semantic_epoch'];s=self.state['semantic_review']['sentences'][0]
-        self.state['semantic_mode_'+e]='OpenAI 실제 외부 전송'
+        self.state['semantic_mode_'+e]=gemini.REVIEW_MODE
         self.state['semantic_claims_'+e]=[s['sentence_id']]
         self.state['semantic_candidates_'+e+'_'+s['sentence_id']]=[s['candidates'][0]['candidate']['candidate_id']]
 
@@ -38,28 +35,28 @@ class SessionTests(unittest.TestCase):
         self.state['semantic_consent_'+self.state['semantic_consent_epoch']]=True
         ss.action(self.state,self.root,'consent')
 
-    def fake_response(self,*args):return envelope(response_data(ss.prepare_current(self.state,self.root)))
+    def fake_response(self,*args):return review_answer(ss.prepare_current(self.state,self.root))
 
     def test_default_and_no_consent_never_calls(self):
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             ss.action(self.state,self.root,'execute')
             post.assert_not_called()
         self.assertNotIn('semantic_result',self.state)
 
     def test_preview_exact_content_consent_success_ack_does_not_change_editor(self):
-        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY}
+        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
         self.consent();p=self.state['semantic_preview'];body=json.loads(p['body'])
-        self.assertEqual(body['model'],MODEL)
+        self.assertEqual(body['model'],gemini.MODEL)
         self.assertEqual(p['input']['draft_title'],'가상 제목')
         c=p['input']['claims'][0]['candidates'][0]
         self.assertEqual(c['source_title'],'자료 제목')
         self.assertEqual(c['context']['text'],DRAFT)
-        with patch('openai_review.post_response',side_effect=self.fake_response) as post:
+        with patch(SEND,side_effect=self.fake_response) as post:
             ss.action(self.state,self.root,'execute');ss.action(self.state,self.root,'execute')
             self.assertEqual(post.call_count,1)
         result=self.state['semantic_result'];ss.action(self.state,self.root,'ack',result['request_revision'])
         self.assertEqual(self.state['semantic_ack_revision'],result['request_revision'])
-        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY})
+        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
         self.assertFalse(result['publication_ready'])
 
     def test_content_model_work_changes_and_A_B_A_clear_all_previous_state(self):
@@ -71,7 +68,7 @@ class SessionTests(unittest.TestCase):
             self.assertNotIn('semantic_consent_revision',self.state)
             self.state=state
         e=self.state['semantic_epoch'];self.consent()
-        with patch.dict(os.environ,{'OPENAI_REVIEW_MODEL':'gpt-6-luna'}):self.assertFalse(ss.synchronize(self.state))
+        with patch.object(gemini,'MODEL','다른 모델'):self.assertFalse(ss.synchronize(self.state))
         self.state['active_work_id']='B';ss.synchronize(self.state)
         self.state['active_work_id']='A';ss.synchronize(self.state)
         self.assertNotEqual(e,self.state['semantic_epoch'])
@@ -88,9 +85,9 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.state['evidence_candidates']['selections'],{'legacy':'unchanged'})
 
     def test_failure_requires_explicit_new_preview_and_consent(self):
-        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY}
+        old={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
         self.consent()
-        with patch('openai_review.post_response',side_effect=TimeoutError('private')) as post:
+        with patch(SEND,side_effect=TimeoutError('private')) as post:
             ss.action(self.state,self.root,'execute');ss.action(self.state,self.root,'execute')
             self.assertEqual(post.call_count,1)
         self.assertEqual(self.state['semantic_attempt']['phase'],'failed')
@@ -99,11 +96,11 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn('semantic_consent_revision',self.state)
         self.assertNotIn('semantic_preview',self.state)
         self.assertTrue(self.state['approval'])
-        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY})
+        self.assertEqual(old,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
 
     def test_interrupted_execution_latches_running_and_blocks_callback_retry(self):
         self.consent()
-        with patch('openai_review.post_response',side_effect=StopException()) as post:
+        with patch(SEND,side_effect=StopException()) as post:
             with self.assertRaises(StopException):ss.action(self.state,self.root,'execute')
             ss.action(self.state,self.root,'execute');ss.action(self.state,self.root,'retry')
             self.assertEqual(post.call_count,1)
@@ -124,7 +121,7 @@ class SessionTests(unittest.TestCase):
     def test_uncertain_retry_consumes_old_consent_without_auto_post(self):
         self.consent()
         self.state['semantic_attempt']={'phase':'uncertain'}
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             ss.action(self.state,self.root,'execute')
             ss.action(self.state,self.root,'retry')
             self.assertNotIn('semantic_consent_revision',self.state)
@@ -136,9 +133,9 @@ class SessionTests(unittest.TestCase):
     def test_failed_attempt_survives_mode_selection_and_context_changes(self):
         self.consent();self.state['semantic_attempt']={'phase':'failed'}
         e=self.state['semantic_epoch']
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             for key,value in [('semantic_mode_'+e,'외부 전송 꺼짐 (기본)'),
-                              ('semantic_mode_'+e,'OpenAI 실제 외부 전송'),
+                              ('semantic_mode_'+e,gemini.REVIEW_MODE),
                               ('semantic_radius_'+e,400)]:
                 self.state[key]=value;ss.action(self.state,self.root,'changed')
                 ss.action(self.state,self.root,'execute')
@@ -151,19 +148,19 @@ class SessionTests(unittest.TestCase):
     def test_preflight_provenance_or_revision_failure_preserves_editor_no_post(self):
         for failure in ('provenance','revision'):
             self.consent()
-            before={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY}
-            with patch('openai_review.post_response') as post:
+            before={k:deepcopy(v) for k,v in self.state.items() if not k.startswith('semantic_')}
+            with patch(SEND) as post:
                 if failure=='provenance':
-                    with patch('openai_review.check_web_provenance',return_value={'status':'error'}):
+                    with patch('gemini_operating.check_web_provenance',return_value={'status':'error'}):
                         ss.action(self.state,self.root,'execute')
                 else:
                     self.state['semantic_radius_'+self.state['semantic_epoch']]=400
                     ss.action(self.state,self.root,'execute')
                 post.assert_not_called()
-            self.assertEqual(before,{k:v for k,v in self.state.items() if not k.startswith('semantic_') and k != APPROVAL_KEY})
+            self.assertEqual(before,{k:v for k,v in self.state.items() if not k.startswith('semantic_')})
 
     def test_provenance_error_cannot_be_disabled_by_ui(self):
-        with patch('openai_review.check_web_provenance',return_value={'status':'error'}),patch('openai_review.post_response') as post:
+        with patch('gemini_operating.check_web_provenance',return_value={'status':'error'}),patch(SEND) as post:
             ss.action(self.state,self.root,'preview')
             self.assertNotIn('semantic_preview',self.state)
             ss.action(self.state,self.root,'execute');post.assert_not_called()
@@ -171,11 +168,10 @@ class SessionTests(unittest.TestCase):
 
 class ReviewUITests(unittest.TestCase):
     def setUp(self):
-        use_budget(self)
-        env=patch.dict(os.environ,{'OPENAI_REVIEW_MODEL':MODEL,'OPENAI_API_KEY':'FAKE'});env.start();self.addCleanup(env.stop)
+        use_gemini(self)
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         self.app=prepared_app(app_source(self.root),topic='가상 주제',draft=DRAFT,draft_title='가상 원고 제목')
-        self.app.session_state['manual_sources']=[make_source('가상 자료 제목','기관',text=DRAFT)]
+        self.app.session_state['manual_sources']=[make_source('가상 자료 제목','기관',url='https://www.example.org/notice',text=DRAFT)]
         self.app.run()
 
     def click(self,label):
@@ -184,14 +180,14 @@ class ReviewUITests(unittest.TestCase):
 
     def preview(self):
         self.click('4A 로컬 검토 실행');e=self.app.session_state['semantic_epoch']
-        self.app.radio(key='semantic_mode_'+e).set_value('OpenAI 실제 외부 전송').run()
+        self.app.radio(key='semantic_mode_'+e).set_value(gemini.REVIEW_MODE).run()
         s=self.app.session_state['semantic_review']['sentences'][0]
         self.app.multiselect(key='semantic_claims_'+e).set_value([s['sentence_id']]).run()
         self.app.multiselect(key='semantic_candidates_'+e+'_'+s['sentence_id']).set_value([s['candidates'][0]['candidate']['candidate_id']]).run()
         self.click('실제 전송 미리보기 생성')
 
     def test_default_zero_calls_preview_complete_and_execute_once(self):
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             self.app.run();self.click('4A 로컬 검토 실행');post.assert_not_called()
         self.preview()
         texts='\n'.join(t.value for t in self.app.text)
@@ -201,7 +197,7 @@ class ReviewUITests(unittest.TestCase):
         self.assertFalse(self.app.checkbox(key=key).value)
         self.app.checkbox(key=key).check().run()
         p=self.app.session_state['semantic_preview']
-        with patch('openai_review.post_response',return_value=envelope(response_data(p))) as post:
+        with patch(SEND,return_value=review_answer(p)) as post:
             self.click('AI 의미 대조 실행');self.app.run();self.assertEqual(post.call_count,1)
         self.click('이 결과를 사람이 확인함 (승인 아님)')
         self.assertFalse(self.app.session_state['publication_ready'])
@@ -209,7 +205,7 @@ class ReviewUITests(unittest.TestCase):
     def test_interrupted_attempt_becomes_uncertain_without_retry(self):
         self.preview()
         self.app.session_state['semantic_attempt']={'phase':'running'}
-        with patch('openai_review.post_response') as post:
+        with patch(SEND) as post:
             self.app.run();self.assertFalse(self.app.exception);post.assert_not_called()
         self.assertEqual(self.app.session_state['semantic_attempt']['phase'],'uncertain')
         notices = [item.value for item in self.app.error

@@ -17,7 +17,9 @@ from recovery_restore import RESTORE_TRANSACTION, RestoreTransaction, restore_in
 from storage import read_work_json
 import test_recovery_restore as recovery_tests
 import test_semantic_session as semantic_tests
-from test_semantic_review import envelope, response_data
+from gemini_fixture import SEND, review_answer
+from test_gemini_operating import response
+from test_semantic_review import response_data
 
 
 SOURCE_TEXT = '지원 금액은 월 60만 원입니다.'
@@ -165,7 +167,8 @@ class FinalReviewUITests(unittest.TestCase):
     def linked_semantic_fixture(self):
         semantic_tests.ReviewUITests.setUp(self)
         self.app.session_state['manual_sources'] = [
-            make_source('푸른꿈사업', '가상 기관', text=self.app.session_state['draft'])]
+            make_source('푸른꿈사업', '가상 기관', url='https://www.example.org/notice',
+                        text=self.app.session_state['draft'])]
         self.app.text_input(key='draft_title').set_value('푸른꿈사업').run()
         self.link_current_source()
         semantic_tests.ReviewUITests.preview(self)
@@ -254,7 +257,7 @@ class FinalReviewUITests(unittest.TestCase):
             self.submit(item)
         self.assert_status('검수 완료')
         with patch('semantic_session.prepare_current', side_effect=ValueError('가상 원본 오류')), \
-                patch('openai_review.post_response') as post:
+                patch(SEND) as post:
             self.click('실제 전송 미리보기 생성')
         post.assert_not_called()
         self.assertIn('semantic_error', self.app.session_state)
@@ -271,8 +274,8 @@ class FinalReviewUITests(unittest.TestCase):
         state = self.app.session_state
         key = 'semantic_consent_' + state['semantic_consent_epoch']
         self.app.checkbox(key=key).check().run()
-        with patch('openai_review.post_response',
-                   return_value=envelope(response_data(state['semantic_preview']))) as post:
+        with patch(SEND,
+                   return_value=review_answer(state['semantic_preview'])) as post:
             self.click('AI 의미 대조 실행')
         post.assert_called_once()
         for item in ITEMS:
@@ -280,7 +283,7 @@ class FinalReviewUITests(unittest.TestCase):
         self.assert_status('검수 완료')
 
         with patch('semantic_session.validate_result', side_effect=ValueError('가상 응답 오류')), \
-                patch('openai_review.post_response') as post:
+                patch(SEND) as post:
             self.app.run()
         post.assert_not_called()
         self.assertNotIn('semantic_result', state)
@@ -288,13 +291,15 @@ class FinalReviewUITests(unittest.TestCase):
         failure = state['semantic_failure']
         self.assertEqual(failure.stage, 'result')
         self.click('새 요청 준비 (새 동의 필요)')
+        # The same content is never sent twice, so the new request takes a wider context.
+        self.app.radio(key='semantic_radius_' + state['semantic_epoch']).set_value(400).run()
         self.click('실제 전송 미리보기 생성')
         self.assertEqual(state['semantic_failure'], failure)
         self.assert_status('보류')
         consent_key = 'semantic_consent_' + state['semantic_consent_epoch']
         self.app.checkbox(key=consent_key).check().run()
-        with patch('openai_review.post_response',
-                   return_value=envelope(response_data(state['semantic_preview']))) as post:
+        with patch(SEND,
+                   return_value=review_answer(state['semantic_preview'])) as post:
             self.click('AI 의미 대조 실행')
         post.assert_called_once()
         self.assertTrue(state['semantic_failure'].resolved)
@@ -314,10 +319,10 @@ class FinalReviewUITests(unittest.TestCase):
                 if case == 'bad_citation':
                     data = response_data(state['semantic_preview'])
                     data['assessments'][0]['citations'][0]['text'] = '가상 원문에 없는 인용'
-                    outcome = dict(return_value=envelope(data))
+                    outcome = dict(return_value=response(data))
                 else:
                     outcome = dict(side_effect=TimeoutError('가상 연결 시간 초과'))
-                with patch('openai_review.post_response', **outcome) as post:
+                with patch(SEND, **outcome) as post:
                     self.click('AI 의미 대조 실행')
                     self.app.run()
                 post.assert_called_once()

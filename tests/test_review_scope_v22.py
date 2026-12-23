@@ -120,7 +120,7 @@ class QuickReviewV22Tests(unittest.TestCase):
                 for key in ('source', 'numbers', 'dates', 'scope', 'conflicts', 'privacy', 'draft')}
 
     def test_normal_checks_keep_conflicts_unassessed_and_invalidate_on_edit(self):
-        with TemporaryDirectory() as root, patch('openai_review.post_response') as post:
+        with TemporaryDirectory() as root, patch('gemini_operating.post_gemini') as post:
             app = self.app(Path(root), copied=True)
             checks = self.checks(app)
             self.assertEqual({key for key, box in checks.items() if box.disabled}, {'conflicts'})

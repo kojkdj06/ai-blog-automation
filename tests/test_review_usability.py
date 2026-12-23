@@ -80,7 +80,7 @@ class ReviewUsabilityTests(unittest.TestCase):
         return app
 
     def test_partial_scope_stays_blocked_and_allows_explicit_manual_record(self):
-        with TemporaryDirectory() as root, patch('openai_review.post_response') as post:
+        with TemporaryDirectory() as root, patch('gemini_operating.post_gemini') as post:
             app = self.app(Path(root), GENERIC_TITLE, 'final')
             checks = {box.label: box.disabled for box in app.checkbox}
             self.assertEqual(sum(checks.values()), 5)

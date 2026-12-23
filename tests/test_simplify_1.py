@@ -167,7 +167,7 @@ class SimplifyAppBase(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         path = self.root / 'AIBlogAutomation' / 'gemini-free-v1' / 'usage.sqlite3'
         usage.initialize(path)
-        env = dict(AIBLOG_AI_MODE='free', GEMINI_API_KEY=KEY,
+        env = dict(GEMINI_API_KEY=KEY,
                    GEMINI_FREE_KEY_SHA256=sha256(KEY.encode()).hexdigest(),
                    GEMINI_FREE_CONFIRMED_AT=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
                    GEMINI_FREE_LIMITS=json.dumps(usage.APP_LIMITS))

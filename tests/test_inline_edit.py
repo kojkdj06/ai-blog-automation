@@ -233,7 +233,7 @@ class InlineEditPageTests(unittest.TestCase):
     def setUp(self):
         self.folder = TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.post = patch('openai_review.post_response').start()
+        self.post = patch('gemini_operating.post_gemini').start()
         self.addCleanup(patch.stopall)
         self.app = AppTest.from_string(app_source(Path(self.folder.name), routed=True), default_timeout=30)
         for key, value in make_state().items():

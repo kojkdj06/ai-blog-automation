@@ -2,13 +2,10 @@
 from contextlib import closing
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from openai_budget_fixture import use_budget
-from openai_work import APPROVAL_KEY
 from unittest.mock import MagicMock, Mock, patch
 
 from streamlit.testing.v1 import AppTest
@@ -17,20 +14,20 @@ from app_test_support import app_source, choose_mock_search
 from blogger_attempt_store import BloggerAttemptStore
 from blogger_oauth import BloggerConnection
 from final_review import EVIDENCE_ITEMS, ITEMS, STATE
+from gemini_fixture import SEND, draft_answer, review_answer, use_gemini
+import gemini_operating as gemini
 from recovery import RecoveryError, RecoveryStore
 from search_types import SearchResult
 from source_provenance import lookup_provenance
 from test_blogger_draft import response as blogger_response
 from test_blogger_oauth import CONFIG, FakeBlogs, FakeCredentials, FakeFlow
-from test_openai_writer import ENV, response as openai_response
-from test_semantic_review import MODEL, envelope, response_data
 from test_web_import import FakeFetcher, URL
 from workspace_ui import PAGE, widget_key
 
 
 class SearchToBloggerDraftTests(unittest.TestCase):
     def test_registered_web_source_reaches_review_and_private_draft(self):
-        use_budget(self)
+        use_gemini(self, verified_sources=False)  # the page collected below is checked against its stored original
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name) / 'project'
@@ -74,8 +71,6 @@ class SearchToBloggerDraftTests(unittest.TestCase):
 
         with (
             patch('web_import.get_document_fetcher', return_value=fetcher) as fetch_factory,
-            patch.dict(os.environ, dict(ENV, OPENAI_REVIEW_MODEL=MODEL)),
-            patch('openai_writer._post') as ai_post,
             patch('blogger_ui.BloggerConnection', side_effect=new_connection),
             patch('blogger_draft.BloggerAttemptStore', side_effect=lambda: BloggerAttemptStore(ledger_path)),
             patch('blogger_transport.request.build_opener', return_value=opener),
@@ -118,25 +113,21 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.assertEqual(provenance['metadata']['registered_text_sha256'], text_hash)
 
             draft = f'{fact[:-1]} [자료 ID: {source_id}].'  # the AI cites the registered source as instructed
-            ai_post.return_value = openai_response(draft)
             self.go('draft')
-            self.control('selectbox', 'generation_mode').select('OpenAI (실제 API)').run()
+            # The notice is one short sentence, so the app leaves the choice to the person.
             self.control('multiselect', 'ai_generation_source_ids').select(source_id).run()
-            self.click('AI 원고 생성 요청 준비')
-            self.widget('checkbox', 'ai_generation_consent_').check().run()
-            self.click('실제 AI 원고 생성')
+            with patch(SEND, return_value=draft_answer(draft, source_id)) as ai_post:
+                self.click('동의하고 원고 생성')
             ai_post.assert_called_once()
             request = json.loads(ai_post.call_args.args[0])
-            user_input = request['input'][0]['content'][0]['text']
+            user_input = request['contents'][0]['parts'][0]['text']
             excerpt, = json.loads(user_input)['evidence_excerpts']
             self.assertEqual((excerpt['source_id'], excerpt['source_sha256']), (source_id, text_hash))
             self.assertEqual(excerpt['excerpt'], row['text'][excerpt['start']:excerpt['end']])
             self.assertNotIn(summary_only, user_input)
             self.assertEqual(self.control('text_area', 'draft').value, draft)
             self.review_draft(row)
-            paid_work = self.app.session_state[APPROVAL_KEY].id
-            self.semantic_review(expected_approval=paid_work)
-            self.assertEqual(self.app.session_state[APPROVAL_KEY].id, paid_work)
+            self.semantic_review()
             self.complete_final_review()
             self.connect_blogger(config)
             self.approve_blogger()
@@ -197,7 +188,7 @@ class SearchToBloggerDraftTests(unittest.TestCase):
             self.assertTrue(self.control('button', 'blogger_send').disabled)
             opener.open.assert_not_called()
             self.record_review('source', 'clear')
-            self.semantic_review()
+            self.semantic_review(radius=400)  # the same request is never sent twice
             self.complete_final_review()
 
             self.go('blogger')
@@ -310,24 +301,22 @@ class SearchToBloggerDraftTests(unittest.TestCase):
         self.assertTrue(self.app.session_state['approved_version'])
         self.assertIsNotNone(self.app.session_state['checked'])
 
-    def semantic_review(self, *, expected_approval=None):
+    def semantic_review(self, *, radius=120):
         self.go('facts')
         self.click('4A 로컬 검토 실행')
         state = self.app.session_state
         epoch = state['semantic_epoch']
-        self.control('radio', 'semantic_mode_' + epoch).set_value('OpenAI 실제 외부 전송').run()
+        self.control('radio', 'semantic_mode_' + epoch).set_value(gemini.REVIEW_MODE).run()
         row = state['semantic_review']['sentences'][0]
         sid = row['sentence_id']
         self.control('multiselect', 'semantic_claims_' + epoch).set_value([sid]).run()
         cid = row['candidates'][0]['candidate']['candidate_id']
         self.control('multiselect', 'semantic_candidates_' + epoch + '_' + sid).set_value([cid]).run()
+        self.control('radio', 'semantic_radius_' + epoch).set_value(radius).run()
         self.click('실제 전송 미리보기 생성')
         preview = state['semantic_preview']
-        if expected_approval is not None:
-            self.assertTrue(state['semantic_budget_preview'].reuse)
-            self.assertEqual(state['semantic_budget_preview'].approval.id, expected_approval)
         self.control('checkbox', 'semantic_consent_' + state['semantic_consent_epoch']).check().run()
-        with patch('openai_review.post_response', return_value=envelope(response_data(preview))) as post:
+        with patch(SEND, return_value=review_answer(preview)) as post:
             self.click('AI 의미 대조 실행')
         post.assert_called_once()
         self.assertEqual(state['semantic_result']['status'], 'needs_review')

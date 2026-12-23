@@ -14,7 +14,7 @@ import stat
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from ai_mode import legacy_openai_enabled
+from ai_mode import gemini_free_enabled
 from gemini_wire import MODEL
 
 PACIFIC = ZoneInfo('America/Los_Angeles')
@@ -46,7 +46,7 @@ class Confirmation:
 
 
 def configuration(now=None):
-    if legacy_openai_enabled() or os.environ.get('GEMINI_FREE_ENABLE') != '1':
+    if not gemini_free_enabled():
         raise GeminiError('Gemini 무료 외부 전송이 비활성 상태입니다.')
     now = now or datetime.now(timezone.utc)
     try:

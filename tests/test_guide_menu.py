@@ -42,7 +42,7 @@ class GuideMenuTests(unittest.TestCase):
     def test_guide_screen_has_no_external_or_file_effects(self):
         before = self.files()
         with (
-            patch('openai_writer._post') as generate,
+            patch('gemini_operating.post_gemini') as generate,
             patch('research.get_search_provider') as search,
             patch('gemini_operating.quota_status') as quota,
             patch('blogger_ui.BloggerConnection.connect') as connect,

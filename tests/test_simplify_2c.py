@@ -30,7 +30,7 @@ class GenerationBase(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = self.root / 'AIBlogAutomation' / 'gemini-free-v1' / 'usage.sqlite3'
         usage.initialize(self.path)
-        env = dict(AIBLOG_AI_MODE='free', GEMINI_FREE_ENABLE='1', GEMINI_API_KEY=KEY,
+        env = dict(GEMINI_FREE_ENABLE='1', GEMINI_API_KEY=KEY,
                    GEMINI_FREE_KEY_SHA256=sha256(KEY.encode()).hexdigest(),
                    GEMINI_FREE_CONFIRMED_AT=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
                    GEMINI_FREE_LIMITS=json.dumps(usage.APP_LIMITS))

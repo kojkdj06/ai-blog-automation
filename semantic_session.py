@@ -5,17 +5,13 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 import re
 import uuid
 
 from claim_review import review_claims, validate_review
 from final_review import SemanticFailure, review_revision
 from manual_sources import revision
-from openai_review import OpenAIReviewError, prepare_review, run_review
-import openai_work
 import gemini_operating as gemini
-from ai_mode import legacy_openai_enabled
 from semantic_review import validate_result
 from recovery_restore import restore_incomplete
 from semantic_records import (SemanticRecordError, append_record, create_record,
@@ -48,8 +44,7 @@ def restore_keys(state):
 
 def identity(state):
     values=[state.get('active_work_id'),state.get('draft',''),state.get('draft_title',''),
-            revision(state.get('manual_sources',[])),
-            os.environ.get('OPENAI_REVIEW_MODEL','') if legacy_openai_enabled() else gemini.MODEL]
+            revision(state.get('manual_sources',[])), gemini.MODEL]
     return hashlib.sha256(json.dumps(values,ensure_ascii=False).encode()).hexdigest()
 
 
@@ -75,7 +70,7 @@ def clear_request(state):
         state.pop('semantic_consent_' + state['semantic_consent_epoch'], None)
     for key in ('semantic_preview', 'semantic_result', 'semantic_ack_revision', 'semantic_ack_at',
                 'semantic_ack_record_id', 'semantic_consent_revision', 'semantic_error', 'semantic_archive_error',
-                'semantic_budget_preview', 'semantic_budget_error', 'semantic_budget_permit'):
+                'semantic_budget_error', 'semantic_budget_permit'):
         state.pop(key,None)
     state['semantic_consent_epoch']=str(uuid.uuid4())
     # A running attempt is never made retryable by an ordinary widget change.
@@ -117,20 +112,12 @@ def options(state):
 
 def prepare_current(state,root):
     selections,radius=options(state)
-    if not legacy_openai_enabled():
-        return gemini.prepare_review(state['semantic_review'], state.get('draft',''), state.get('manual_sources',[]),
-                                     state.get('draft_title',''), selections=selections, context_radius=radius, root=root)
-    return prepare_review(state['semantic_review'],state.get('draft',''),state.get('manual_sources',[]),
-                          state.get('draft_title',''),selections=selections,context_radius=radius,
-                          provenance_root=root)
-
-
-def external_mode():
-    return 'OpenAI 실제 외부 전송' if legacy_openai_enabled() else gemini.REVIEW_MODE
+    return gemini.prepare_review(state['semantic_review'], state.get('draft',''), state.get('manual_sources',[]),
+                                 state.get('draft_title',''), selections=selections, context_radius=radius, root=root)
 
 
 def allowed(state):
-    return state.get('semantic_mode_'+state['semantic_epoch']) == external_mode()
+    return state.get('semantic_mode_'+state['semantic_epoch']) == gemini.REVIEW_MODE
 
 
 def _archive(state, root, token):
@@ -193,7 +180,6 @@ def action(state,root,name,token=None, *, widget_epoch=None):
             state['semantic_error']='로컬 검토에 실패했습니다. 입력 형식과 처리량 제한을 확인하세요.'
         return
     binding = _review_binding(state)
-    legacy = legacy_openai_enabled()
     stage = 'preflight'
     attempt = None
     try:
@@ -203,38 +189,17 @@ def action(state,root,name,token=None, *, widget_epoch=None):
             clear_request(state)
             _resolve_review_failure(state, binding)
             state['semantic_preview']=current
-            if current['input']['claims'] and legacy:
-                try:
-                    state['semantic_budget_preview'] = openai_work.prepare(
-                        state, 'review', current['body'], state['semantic_consent_epoch'])
-                except ValueError as failure:
-                    state['semantic_budget_error'] = str(failure)
         elif name=='consent':
             if not allowed(state): return
             key='semantic_consent_'+state.get('semantic_consent_epoch','')
             preview=state.get('semantic_preview')
             state.pop('semantic_consent_revision', None)
-            previous = state.pop('semantic_budget_permit', None)
-            budget_preview = state.get('semantic_budget_preview')
-            if state.get(key) is not True:
-                if previous and budget_preview and not budget_preview.reuse:
-                    try:
-                        openai_work.cancel(state, previous.approval)
-                    except openai_work.BudgetError as failure:
-                        state['semantic_budget_error'] = str(failure)
-                    else:
-                        clear_request(state)
-                return
+            state.pop('semantic_budget_permit', None)
             if preview and preview['request_revision']==current['request_revision'] and state.get(key) is True:
                 if current['input']['claims']:
                     try:
-                        if legacy:
-                            if budget_preview is None:
-                                return
-                            state['semantic_budget_permit'] = openai_work.consent(state, budget_preview, current['body'])
-                        else:
-                            state['semantic_budget_permit'] = gemini.approve(
-                                current['wire'], state['semantic_consent_epoch'], public_confirmed=state.get(key))
+                        state['semantic_budget_permit'] = gemini.approve(
+                            current['wire'], state['semantic_consent_epoch'], public_confirmed=True)
                     except ValueError as failure:
                         state['semantic_budget_error'] = str(failure)
                         return
@@ -245,30 +210,14 @@ def action(state,root,name,token=None, *, widget_epoch=None):
                     state.get('semantic_consent_revision')!=current['request_revision']):
                 clear_request(state)
                 return
-            permit = None
-            if current['input']['claims'] and legacy:
-                try:
-                    permit = openai_work.permit(state, state.pop('semantic_budget_permit', None), current['body'])
-                except ValueError as failure:
-                    state.pop('semantic_consent_revision', None)
-                    state['semantic_budget_error'] = str(failure)
-                    return
             stage = 'result'
             attempt = {'phase':'running','revision':current['request_revision'], 'review_binding': binding}
             state['semantic_attempt'] = attempt
             state.pop('semantic_consent_revision',None)
-            if legacy:
-                selections,radius=options(state)
-                result=run_review(state['semantic_review'],state.get('draft',''),state.get('manual_sources',[]),
-                                  state.get('draft_title',''),selections=selections,context_radius=radius,
-                                  allow_network=True,consent_revision=current['request_revision'],provenance_root=root,permit=permit)
-            else:
-                result = gemini.send_review(current, state.pop('semantic_budget_permit', None))
+            result = gemini.send_review(current, state.pop('semantic_budget_permit', None))
             if (not owns_response(state, owner) or draft_pending(state)
                     or state.get('semantic_attempt') != attempt or binding != _review_binding(state)):
                 return
-            if permit is not None and openai_work.refresh(state) != permit.approval:
-                raise OpenAIReviewError('검토 중 작업 또는 승인 범위가 변경되어 결과를 사용하지 않습니다.')
             latest=prepare_current(state,root)
             state['semantic_result']=validate_result(result,latest)
             _resolve_review_failure(state, binding, result_validated=True)
@@ -285,7 +234,7 @@ def action(state,root,name,token=None, *, widget_epoch=None):
             return
         if attempt is not None:
             state['semantic_attempt'] = {'phase': 'failed'}
-        detail = (str(failure) if isinstance(failure, (OpenAIReviewError, gemini.GeminiError)) else
+        detail = (str(failure) if isinstance(failure, gemini.GeminiError) else
                   '검토를 중단했습니다. 모델 설정·원본 추적·입력 변경·응답 오류를 확인하세요. 자동 재시도하지 않습니다.')
         if isinstance(failure, gemini.GeminiDiagnosticError) and failure.details:
             detail += '\n' + json.dumps(failure.details, ensure_ascii=False, indent=2)
@@ -359,11 +308,10 @@ def render(state, root, *, prepared_view=None):
                 st.text(record['numeric_review']['label']+' — '+record['numeric_review']['reason'])
     with st.expander('4A 전체 상세 JSON'):
         st.json(review)
-    legacy = legacy_openai_enabled()
-    st.subheader('OpenAI 의미 대조' if legacy else 'Gemini 무료 의미 대조')
+    st.subheader('Gemini 무료 의미 대조')
     st.warning('AI 판단은 사실 검증·게시 승인이 아닙니다. 제공 문맥이 주장을 뒷받침하는 것으로 보여도 사람의 확인이 필요합니다.')
     st.caption('검토 상태와 사람 확인은 세션에 표시됩니다. 보관하려면 확인한 결과를 과거 기록에 추가하세요.')
-    mode=bind(st.radio, '의미 대조 실행 모드',['외부 전송 꺼짐 (기본)',external_mode()],
+    mode=bind(st.radio, '의미 대조 실행 모드',['외부 전송 꺼짐 (기본)',gemini.REVIEW_MODE],
                   key='semantic_mode_'+epoch,on_change=callback,args=('changed',))
     sentences={s['sentence_id']:s for s in review['sentences']}
     selected=bind(st.multiselect, '전송할 주장 (최대 3개)',list(sentences),max_selections=3,
@@ -377,12 +325,11 @@ def render(state, root, *, prepared_view=None):
                        key='semantic_candidates_'+epoch+'_'+sid,on_change=callback,args=('changed',))
         if not candidates: st.info('후보 없음: 근거 부족으로 로컬 처리하며 해당 주장은 AI에 보내지 않습니다.')
     bind(st.radio, '근거 문맥 반경',[120,400],key='semantic_radius_'+epoch,on_change=callback,args=('changed',))
-    if mode == external_mode():
-        st.warning('제목·주장·자료 구절과 문맥이 외부로 전송됩니다. 비용이 발생할 수 있습니다.' if legacy else
-                   '제목·주장·자료 구절과 문맥이 Gemini로 전송됩니다. 공개 자료만 사용하세요.')
+    if mode == gemini.REVIEW_MODE:
+        st.warning('제목·주장·자료 구절과 문맥이 Gemini로 전송됩니다. 공개 자료만 사용하세요.')
         action_button(st.button, '실제 전송 미리보기 생성',key='semantic_prepare_'+epoch,on_click=callback,args=('preview',))
     if preview:
-        wire = preview.get('wire', preview['body'] if legacy else None)
+        wire = preview.get('wire')
         if wire is not None:
             st.caption('모델: ' + json.loads(preview['body'])['model'] + ' / 전송 크기: ' + str(len(wire)) + ' bytes')
         sent_ids = {claim['sentence_id'] for claim in preview['input']['claims']}
@@ -402,28 +349,16 @@ def render(state, root, *, prepared_view=None):
         if wire is not None:
             with st.expander('실제 전송 JSON 전체 (인증 헤더 제외)'):
                 st.json(json.loads(wire))
-        budget_preview = state.get('semantic_budget_preview')
-        if budget_preview and not state.get('semantic_budget_error'):
-            try:
-                openai_work.render_cost(st, 'review', preview['body'], budget_preview)
-            except openai_work.BudgetError as failure:
-                state['semantic_budget_error'] = str(failure)
         budget_error = state.get('semantic_budget_error')
-        if not legacy and wire is not None:
+        if wire is not None:
             try:
                 st.caption(gemini.quota_status())
             except gemini.GeminiError as failure:
                 budget_error = str(failure)
         if budget_error:
             st.error(budget_error)
-        if not preview['input']['claims']:
-            label = '근거 후보가 없어 외부 전송 없이 로컬로 처리합니다.'
-        elif not legacy:
-            label = gemini.PUBLIC_CONSENT
-        elif budget_preview and budget_preview.reuse:
-            label = '이 사실 검토 요청의 실제 전송 내용을 확인했습니다.'
-        else:
-            label = '전송 범위와 비용 한도를 확인했으며 이 작업의 OpenAI 호출을 승인합니다.'
+        label = (gemini.PUBLIC_CONSENT if preview['input']['claims'] else
+                 '근거 후보가 없어 외부 전송 없이 로컬로 처리합니다.')
         consent_epoch = state['semantic_consent_epoch']
         bind(st.checkbox, label, key='semantic_consent_'+consent_epoch,
              on_change=callback, args=('consent', consent_epoch), disabled=bool(budget_error))

@@ -19,7 +19,7 @@ class IntegratedReviewTests(unittest.TestCase):
                                    ('content', '개인정보와 최종 원고 확인 완료'))}
 
     def test_three_stage_route_and_single_source_ack_keep_separate_outcomes(self):
-        with TemporaryDirectory() as root, patch('openai_review.post_response') as post:
+        with TemporaryDirectory() as root, patch('gemini_operating.post_gemini') as post:
             app = self.app(Path(root))
             self.assertEqual([m.value for m in app.markdown if m.value.startswith('### ')],
                              ['### ' + title for title, _ in STAGES.values()])

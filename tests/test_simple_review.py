@@ -353,7 +353,7 @@ class SimpleReviewLogicTests(unittest.TestCase):
 
 class SimpleReviewPageTests(unittest.TestCase):
     def test_page_renders_and_finish_is_disabled_until_judged(self):
-        with TemporaryDirectory() as root, patch('openai_review.post_response') as post:
+        with TemporaryDirectory() as root, patch('gemini_operating.post_gemini') as post:
             # 기본 3초는 전체 앱 첫 실행(모듈 로드)에 빠듯해 부하에 따라 시간 초과가 났다(수정 전 코드도 3회 중 2회).
             app = AppTest.from_string(app_source(Path(root), routed=True), default_timeout=30)
             for key, value in make_state().items():

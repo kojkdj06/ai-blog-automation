@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from openai_budget_fixture import use_budget
+from gemini_fixture import SEND, draft_answer, use_gemini
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -16,7 +16,6 @@ from research import SCENARIOS, search_for_app
 from search_budget import CreditLedger
 from search_types import SearchResult
 from storage import read_work_json
-from test_openai_writer import ENV as FAKE_AI_ENV, response as fake_ai_response
 from tavily_provider import TavilyProvider
 from work_topic import REVIEW, item_key
 
@@ -212,31 +211,28 @@ class TopicTransitionTests(unittest.TestCase):
         transport.assert_not_called()
 
 
-    def test_openai_generation_blocks_quarantined_sources_and_discards_late_response(self):
-        use_budget(self)
-        self.enterContext(patch.dict('os.environ', FAKE_AI_ENV))
-        app = self.make(draft=DRAFT, manual_sources=[HIGH, UNKNOWN])
+    def test_generation_blocks_quarantined_sources_and_discards_late_response(self):
+        use_gemini(self)
+        related = make_source(HIGH['title'], HIGH['publisher'], url='https://www.example.org/notice', text=HIGH['text'])
+        app = self.make(draft=DRAFT, manual_sources=[related, UNKNOWN])
         self.topic(app, NEW)
         self.click(app, '동일 작업의 주제 수정')
         self.go(app, 'draft')
-        next(w for w in app.selectbox if w.label == '원고 생성 방식').select('OpenAI (실제 API)').run()
-        with patch('openai_writer._post') as post:
-            self.click(app, 'AI 원고 생성 요청 준비')
+        with patch(SEND) as post:
+            self.click(app, 'AI 원고 생성 요청 다시 준비')
             self.assertIsNone(app.session_state.get('ai_generation_prepared'))
             post.assert_not_called()
         self.go(app, 'home')
         self.click(app, '관련성 높은 자료 일괄 확인')
         self.go(app, 'draft')
-        next(w for w in app.multiselect if w.label == 'AI 원고 생성에 사용할 등록 자료').select(HIGH['source_id']).run()
-        self.click(app, 'AI 원고 생성 요청 준비')
-        next(w for w in app.checkbox if 'ai_generation_consent_' in (w.key or '')).check().run()
+        next(w for w in app.multiselect if w.label == 'AI 원고 생성에 사용할 등록 자료').select(related['source_id']).run()
 
         def delayed(*args, **kwargs):
             st.session_state['topic_epoch'] = str(uuid4())
-            return fake_ai_response('늦게 도착한 초안')
+            return draft_answer('늦게 도착한 초안 [자료 ID: ' + related['source_id'] + ']', related['source_id'])
 
-        with patch('openai_writer._post', side_effect=delayed) as post:
-            self.click(app, '실제 AI 원고 생성')
+        with patch(SEND, side_effect=delayed) as post:
+            self.click(app, '동의하고 원고 생성')
         post.assert_called_once()
         self.assertEqual(app.session_state['draft'], DRAFT)
         self.assertTrue(app.session_state[REVIEW]['draft_pending'])

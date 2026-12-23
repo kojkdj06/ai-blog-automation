@@ -30,10 +30,8 @@ from html_extraction import HTMLExtractionError
 from fetch_policy import FetchPolicyError, validate_url
 from web_import import collect_preview, confirmed_source, WebImportError
 from writer import generate_draft, validate_generation_text
-from openai_writer import prepare_draft_request, send_draft_request, OpenAIWriterError
-import openai_work
 import gemini_operating as gemini
-from ai_mode import gemini_free_enabled, legacy_openai_enabled
+from ai_mode import gemini_free_enabled
 import card_image
 import publication
 import tavily_free
@@ -70,7 +68,7 @@ AI_GENERATION_SESSION_KEYS = (
     'ai_generation_source_ids', 'ai_generation_selection_revision', 'ai_generation_review_needed',
     'ai_generation_auto_offered', 'ai_generation_auto_prepared',
 )
-AI_GENERATION_MODE = 'OpenAI (실제 API)' if legacy_openai_enabled() else gemini.GENERATION_MODE
+AI_GENERATION_MODE = gemini.GENERATION_MODE
 NO_TOPIC = '블로그 주제가 비어 있습니다. 왼쪽 메뉴 "1. 주제 정하기"에서 주제를 입력한 뒤 다시 누르세요.'
 NO_SOURCES_REGISTERED = ('등록된 자료가 없습니다. "2. 자료 모으기"에서 "자료 찾기" → "선택 자료 수집"(또는 URL을 넣고 '
                          '"웹 원문 일괄 수집·등록")을 먼저 하세요. 검색 결과만으로는 원고를 만들 수 없습니다.')
@@ -299,63 +297,21 @@ def invalidate_manual_review():
     st.session_state.update(manual_review_reset())
 
 
+class GenerationRequestError(ValueError):
+    """The request must not be sent as it stands. Fixed messages, safe to show."""
+
+
 def clear_generation_request():
-    prepared = st.session_state.pop('ai_generation_prepared', None)
-    if prepared:
-        st.session_state.pop('ai_generation_consent_' + prepared[0], None)
-    st.session_state.pop('ai_generation_consent_revision', None)
-    st.session_state.pop('ai_generation_budget_preview', None)
-    st.session_state.pop('ai_generation_permit', None)
+    st.session_state.pop('ai_generation_prepared', None)
 
 
 def invalidate_generation_selection():
-    openai_work.refresh(st.session_state)
     invalidate_manual_review()
     reset_semantic_review(st.session_state)
     reset_blogger_work(st.session_state, request_changed=True)
     clear_generation_request()
     if st.session_state.get('draft', '').strip():
         st.session_state['ai_generation_review_needed'] = True
-
-
-@guard_restore_callback
-def record_generation_consent(prepared, widget_key):
-    state = st.session_state
-    if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE or prepared is None
-            or prepared != state.get('ai_generation_prepared')):
-        return
-    state.pop('ai_generation_consent_revision', None)
-    previous = state.pop('ai_generation_permit', None)
-    budget_preview = state.get('ai_generation_budget_preview')
-    try:
-        if state.get(widget_key) is not True:
-            if previous is not None and budget_preview is not None and not budget_preview.reuse:
-                openai_work.cancel(state, previous.approval)
-                clear_generation_request()
-            return
-        body, binding = current_generation_request()
-        if binding != prepared[1]:
-            raise OpenAIWriterError(GENERATION_CHANGED)
-        if legacy_openai_enabled():
-            state['ai_generation_permit'] = openai_work.consent(state, budget_preview, body)
-        else:
-            state['ai_generation_permit'] = gemini.approve(body, prepared[0], public_confirmed=state.get(widget_key))
-        state['ai_generation_consent_revision'] = prepared
-        state.pop('ai_generation_error', None)
-    except ValueError as failure:
-        state['ai_generation_error'] = str(failure)
-
-
-@guard_restore_callback
-def approve_and_generate(prepared):
-    """One click = consent for the current request + exactly one generation call (no retry)."""
-    state = st.session_state
-    if prepared is None or prepared != state.get('ai_generation_prepared'):
-        return
-    key = 'ai_generation_consent_' + prepared[0]
-    state[key] = True
-    record_generation_consent(prepared, key)
-    execute_generation_request(prepared)
 
 
 def selected_generation_sources():
@@ -371,23 +327,19 @@ def missing_sources_message():
 def current_generation_request():
     state = st.session_state
     if transition_pending(state):
-        raise OpenAIWriterError(TOPIC_BLOCKED)
+        raise GenerationRequestError(TOPIC_BLOCKED)
     owner = request_owner(state)
     topic, references = state.get('topic', ''), state.get('references', '')
     draft_revision = (state.get('draft_title', ''), state.get('draft', ''))
     sources = selected_generation_sources()
     if not sources:
-        raise OpenAIWriterError(missing_sources_message())
+        raise GenerationRequestError(missing_sources_message())
     selection_revision = manual_revision(sources)
-    legacy = legacy_openai_enabled()
-    body = (prepare_draft_request(topic, references, sources) if legacy else
-            gemini.prepare_generation(topic, references, sources, root=data_dir.parent))
+    body = gemini.prepare_generation(topic, references, sources, root=data_dir.parent)
     if (not owns_response(state, owner) or references != state.get('references', '')
             or selection_revision != manual_revision(selected_generation_sources())):
-        raise OpenAIWriterError(GENERATION_CHANGED)
-    digest = hashlib.sha256(body).hexdigest() if legacy else gemini.request_hash(body)
-    binding = (digest, selection_revision, owner)
-    return body, binding if legacy else (*binding, draft_revision)
+        raise GenerationRequestError(GENERATION_CHANGED)
+    return body, (gemini.request_hash(body), selection_revision, owner, draft_revision)
 
 
 @guard_restore_callback
@@ -399,18 +351,15 @@ def prepare_generation_request():
     clear_generation_request()
     state.pop('ai_generation_error', None)
     try:
-        body, binding = current_generation_request()
-        request_id = str(uuid.uuid4())
-        if legacy_openai_enabled():
-            state['ai_generation_budget_preview'] = openai_work.prepare(state, 'generation', body, request_id)
+        _, binding = current_generation_request()
     except ValueError as error:
         state['ai_generation_error'] = str(error)
     else:
-        state['ai_generation_prepared'] = (request_id, binding)
+        state['ai_generation_prepared'] = (str(uuid.uuid4()), binding)
 
 
 def run_local_checks():
-    """After a generation: evidence candidates -> 4A local review. Local only: the Gemini/OpenAI meaning
+    """After a generation: evidence candidates -> 4A local review. Local only: the Gemini meaning
     review is never run here. A failure here never undoes the generated draft."""
     import semantic_session
     state = st.session_state
@@ -432,7 +381,8 @@ def run_local_checks():
 
 
 @guard_restore_callback
-def execute_generation_request(prepared):
+def approve_and_generate(prepared):
+    """One click = consent for the current request + exactly one generation call (no retry)."""
     state = st.session_state
     if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE
             or state.get('ai_generation_attempt', {}).get('phase') == 'running'):
@@ -444,23 +394,15 @@ def execute_generation_request(prepared):
     try:
         body, binding = current_generation_request()
         if prepared[1] != binding:
-            raise OpenAIWriterError(GENERATION_CHANGED)
+            raise GenerationRequestError(GENERATION_CHANGED)
     except ValueError as error:
         clear_generation_request()
         state['ai_generation_error'] = str(error)
         return
-    consent_key = 'ai_generation_consent_' + prepared[0]
-    if state.get('ai_generation_consent_revision') != prepared or state.get(consent_key) is not True:
-        state['ai_generation_error'] = '현재 요청의 외부 전송 내용을 확인하고 동의하세요.'
-        return
-
-    legacy = legacy_openai_enabled()
     try:
-        permit = (openai_work.permit(state, state.get('ai_generation_permit'), body) if legacy
-                  else state.get('ai_generation_permit'))
-    except ValueError as failure:
-        clear_generation_request()
-        state['ai_generation_error'] = str(failure)
+        permit = gemini.approve(body, prepared[0], public_confirmed=True)
+    except ValueError as error:  # nothing was sent; the prepared request stays as it is
+        state['ai_generation_error'] = str(error)
         return
     topic = state['topic']
     owner = binding[2]
@@ -471,32 +413,22 @@ def execute_generation_request(prepared):
     attempt = dict(id=prepared[0], phase='running')
     state['ai_generation_attempt'] = attempt
     try:
-        generated = (send_draft_request(body, allow_network=True, permit=permit) if legacy
-                     else gemini.send_generation(body, permit))
+        generated = gemini.send_generation(body, permit)
         if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
             return
-        if (current_generation_request()[1] != binding
-                or (legacy and openai_work.refresh(state) != permit.approval)):
-            raise OpenAIWriterError('요청 중 입력 또는 작업이 바뀌어 생성 결과를 반영하지 않았습니다.')
-        next_approval = None
-        try:
-            if legacy:
-                next_approval = openai_work.accept_generated(state, permit, topic, generated)
-        except openai_work.BudgetError as failure:
-            state['ai_generation_error'] = str(failure)
+        if current_generation_request()[1] != binding:
+            raise GenerationRequestError('요청 중 입력 또는 작업이 바뀌어 생성 결과를 반영하지 않았습니다.')
         updates = dict(draft=generated, draft_title=topic,
                        ai_generation_attempt=dict(attempt, phase='completed'), **manual_review_reset())
         if draft_pending(state):
             updates.update({REVIEW: {**state[REVIEW], 'draft_pending': False}})
-        if next_approval:
-            updates[openai_work.APPROVAL_KEY] = next_approval
         apply_session_patch(state, updates, ['ai_generation_review_needed'])
         run_local_checks()
     except Exception as error:
         if not owns_response(state, owner) or state.get('ai_generation_attempt') != attempt:
             return
         state['ai_generation_attempt'] = dict(attempt, phase='uncertain')
-        if isinstance(error, (OpenAIWriterError, openai_work.BudgetError, gemini.GeminiError)):
+        if isinstance(error, (GenerationRequestError, gemini.GeminiError)):
             state['ai_generation_error'] = str(error)
             if isinstance(error, gemini.GeminiDiagnosticError) and error.details:
                 # Fixed codes and counts only (no ids, text or keys), so the next failure can be diagnosed.
@@ -505,23 +437,14 @@ def execute_generation_request(prepared):
             state['ai_generation_error'] = 'AI 요청 또는 원고 반영 결과를 확인하지 못했습니다.'
 
 
-def one_click_generation():
-    """Single consent+generate button of the free mode."""
-    return not legacy_openai_enabled()
-
-
 def render_generation_request():
     state = st.session_state
-    legacy = legacy_openai_enabled()
     prepared = state.get('ai_generation_prepared')
     if prepared is not None:
         try:
             body, binding = current_generation_request()
-            if (binding != prepared[1] or (legacy and openai_work.work_binding(state) !=
-                    (state['ai_generation_budget_preview'].approval.work,
-                     state['ai_generation_budget_preview'].approval.scope,
-                     state['ai_generation_budget_preview'].approval.draft))):
-                raise OpenAIWriterError(GENERATION_CHANGED)
+            if binding != prepared[1]:
+                raise GenerationRequestError(GENERATION_CHANGED)
         except ValueError:
             clear_generation_request()
             state['ai_generation_error'] = GENERATION_CHANGED
@@ -529,9 +452,7 @@ def render_generation_request():
 
     attempt = state.get('ai_generation_attempt', {})
     if attempt.get('phase') == 'uncertain':
-        st.warning(('이전 요청은 서버에서 처리되거나 과금됐을 수 있습니다. ' if legacy else
-                    '이전 요청은 서버에서 처리됐을 수 있습니다. ') +
-                   '사용량을 확인하세요. 자동 재시도하지 않습니다.')
+        st.warning('이전 요청은 서버에서 처리됐을 수 있습니다. 사용량을 확인하세요. 자동 재시도하지 않습니다.')
     elif attempt.get('phase') == 'completed' and prepared is None and not state.get('ai_generation_error'):
         st.info('직전 AI 요청의 미검증 초안을 반영했습니다. 인용 ID를 원문과 대조하고 다시 검토하세요. '
                 '추가 생성에는 새 요청과 동의가 필요합니다.')
@@ -547,42 +468,28 @@ def render_generation_request():
         with st.expander('실제 AI 원고 생성 요청 (인증 정보 제외)', expanded=False):
             st.caption('요청 SHA-256 ' + prepared[1][0])
             st.json(json.loads(body))
-        consent_key = 'ai_generation_consent_' + prepared[0]
-        label = gemini.PUBLIC_CONSENT
-        if legacy:
-            budget_preview = state['ai_generation_budget_preview']
-            openai_work.render_cost(st, 'generation', body, budget_preview)
-            label = ('이 원고 생성 요청의 실제 전송 내용을 확인했습니다.' if budget_preview.reuse
-                     else '전송 범위와 비용 한도를 확인했으며 이 작업의 OpenAI 호출을 승인합니다.')
-        elif not one_click_generation():
-            try:
-                st.caption(gemini.quota_status())
-            except gemini.GeminiError as failure:
-                st.warning(str(failure))
-        if not one_click_generation():
-            bind(st.checkbox, label,
-                        key=consent_key, on_change=record_generation_consent, args=(prepared, consent_key))
     attempt_key = prepared[0] if prepared else 'unprepared'
-    repeated = prepared is not None and not legacy and gemini.already_sent(body)
+    repeated = prepared is not None and gemini.already_sent(body)
     if repeated:
         st.warning(gemini.SAME_REQUEST)
-    if one_click_generation():
-        if prepared is not None and not repeated:
-            summary = gemini.generation_summary(body)
-            st.caption(f"전송 내용 요약: 등록 자료 {summary.get('sources', '?')}건 · 전달 본문 {summary.get('chars', '?')}자 · "
-                       + gemini.quota_status())
-            if summary.get('clipped'):
-                st.caption(f"자료 {summary['clipped']}건은 길어서 {summary['clipped_to']:,}자까지만 보냅니다. "
-                           '보내지 않은 부분은 원고에 나오지 않습니다.')
-            st.caption('버튼을 누르면 위 전송 내용을 확인하고 "' + gemini.PUBLIC_CONSENT + '"에 동의한 것으로 처리하며, '
-                       'Gemini 호출을 정확히 1회 합니다. 자동 재시도는 없습니다.')
-        action_button(st.button, '동의하고 원고 생성', key='ai_generation_execute_' + attempt_key,
-                      on_click=approve_and_generate, args=(prepared,), disabled=prepared is None or repeated)
-    else:
-        action_button(st.button, '실제 AI 원고 생성', key='ai_generation_execute_' + attempt_key,
-                  on_click=execute_generation_request, args=(prepared,),
-                  disabled=(prepared is None or repeated
-                            or state.get('ai_generation_consent_revision') != prepared))
+    sendable = prepared is not None and not repeated
+    if sendable:
+        try:
+            quota = gemini.quota_status()
+        except gemini.GeminiError as failure:  # an offline run, or the launcher's confirmation has expired
+            st.warning(str(failure))
+            sendable = False
+    if sendable:
+        summary = gemini.generation_summary(body)
+        st.caption(f"전송 내용 요약: 등록 자료 {summary.get('sources', '?')}건 · 전달 본문 {summary.get('chars', '?')}자 · "
+                   + quota)
+        if summary.get('clipped'):
+            st.caption(f"자료 {summary['clipped']}건은 길어서 {summary['clipped_to']:,}자까지만 보냅니다. "
+                       '보내지 않은 부분은 원고에 나오지 않습니다.')
+        st.caption('버튼을 누르면 위 전송 내용을 확인하고 "' + gemini.PUBLIC_CONSENT + '"에 동의한 것으로 처리하며, '
+                   'Gemini 호출을 정확히 1회 합니다. 자동 재시도는 없습니다.')
+    action_button(st.button, '동의하고 원고 생성', key='ai_generation_execute_' + attempt_key,
+                  on_click=approve_and_generate, args=(prepared,), disabled=not sendable)
     if state.get('ai_generation_error'):
         st.error(state['ai_generation_error'])
 
@@ -2007,18 +1914,11 @@ def render_draft(semantic=None):
         bind(st.multiselect, 'AI 원고 생성에 사용할 등록 자료', list(registered_by_id),
                        format_func=names.get, key='ai_generation_source_ids')
         st.caption('등록 자료에서 최대 8건을 선택하세요. 검색 요약과 Mock 검색 결과는 선택할 수 없습니다.')
-        if legacy_openai_enabled():
-            st.warning('OpenAI에 주제·참고 메모·자료 제목·구절과 문맥이 전송되며 비용이 발생할 수 있습니다.')
-        else:
-            st.warning('Gemini에 주제·자료 제목·구절과 문맥을 전송합니다. HTTPS 공개 원문만 선택하세요. 참고 메모가 있으면 전송이 차단됩니다.')
+        st.warning('Gemini에 주제·자료 제목·구절과 문맥을 전송합니다. HTTPS 공개 원문만 선택하세요. 참고 메모가 있으면 전송이 차단됩니다.')
         st.caption('생성 결과는 미검증 초안입니다. 민감한 정보는 전송 전에 제외하세요. 자동 재시도하지 않습니다.')
         with st.expander('생성 한도·설정 상세', expanded=False):
-            if legacy_openai_enabled():
-                st.text('응답 256KiB · 원고 64KiB · 출력 2,000토큰 · 타임아웃 30초')
-            else:
-                st.text(chr(10).join(gemini.limit_details()))
-            st.caption('무료 모드는 모델과 전송 주소가 고정됩니다.' if not legacy_openai_enabled()
-                       else '모델과 키는 서버 환경변수로 설정합니다.')
+            st.text(chr(10).join(gemini.limit_details()))
+            st.caption('무료 모드는 모델과 전송 주소가 고정됩니다.')
         render_generation_request()
     else:
         if action_button(st.button, "예시 원고 생성") and owns_response(st.session_state, owner):
@@ -2289,7 +2189,7 @@ def refresh_generation():
         try:
             _, binding = current_generation_request()
             if binding != prepared[1]:
-                raise OpenAIWriterError(GENERATION_CHANGED)
+                raise GenerationRequestError(GENERATION_CHANGED)
         except ValueError:
             clear_generation_request()
             state['ai_generation_error'] = GENERATION_CHANGED
@@ -2309,7 +2209,6 @@ def refresh_work_readiness():
 def refresh_workspace():
     refresh_generation()
     state = st.session_state
-    openai_work.refresh(state)
     synchronize_scope(state)
     refresh_work_readiness()
     root = data_dir.parent
@@ -2468,14 +2367,11 @@ def render_settings():
     st.header(PAGES['settings'])
     st.caption('연결과 실행은 각 작업 화면에서 직접 선택합니다.')
     st.text('Tavily 실제 검색 · ' + ('활성 환경' if os.environ.get('TAVILY_ENABLE_NETWORK') == '1' else '비활성 환경'))
-    if legacy_openai_enabled():
-        st.caption('별도 승인 OpenAI 모드 · 사용량에 따라 비용 발생 가능')
-    else:
-        st.caption('무료 운영 · OpenAI 차단 · Gemini 결제 상태와 무료 한도는 운영자가 직접 확인합니다.')
-        try:
-            st.caption(gemini.quota_status())
-        except gemini.GeminiError as failure:
-            st.caption(str(failure))
+    st.caption('무료 운영 · 유료 AI 연결 없음 · Gemini 결제 상태와 무료 한도는 운영자가 직접 확인합니다.')
+    try:
+        st.caption(gemini.quota_status())
+    except gemini.GeminiError as failure:
+        st.caption(str(failure))
     st.caption('Google OAuth 연결과 전송은 Blogger 화면에서 관리합니다.')
 
 

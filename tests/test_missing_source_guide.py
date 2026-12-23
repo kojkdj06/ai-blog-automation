@@ -65,7 +65,7 @@ class FlowTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.post = patch('openai_review.post_response').start()
+        self.post = patch('gemini_operating.post_gemini').start()
         self.addCleanup(patch.stopall)
         self.block_network()
         self.app = AppTest.from_string(app_source(Path(folder.name), routed=True), default_timeout=60)

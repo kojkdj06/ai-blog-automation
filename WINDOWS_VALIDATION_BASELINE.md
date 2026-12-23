@@ -94,7 +94,7 @@ if ($LASTEXITCODE -ne 0) { throw '패키지 설치 실패' }
 if ($LASTEXITCODE -ne 0) { throw '의존성 검사 실패' }
 & $python -I -B -m streamlit version
 if ($LASTEXITCODE -ne 0) { throw 'Streamlit 검사 실패' }
-& $python -B .\tests\run_offline.py test_html_extraction test_source_provenance test_semantic_record_integration test_openai_writer test_blogger_ui test_search_to_blogger_draft
+& $python -B .\tests\run_offline.py test_html_extraction test_source_provenance test_semantic_record_integration test_generation_screen test_blogger_ui test_search_to_blogger_draft
 if ($LASTEXITCODE -ne 0) { throw '오프라인 테스트 실패 또는 시간초과' }
 & $python -B -m streamlit run .\app.py --server.address 127.0.0.1 --server.port 8502 --server.headless true --browser.gatherUsageStats false
 ```

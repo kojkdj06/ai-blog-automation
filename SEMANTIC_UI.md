@@ -1,5 +1,8 @@
 # v0.4-4C-1 Streamlit 검토 UI (세션 전용)
 
+> **2026-12-23:** 이 문서는 옛 OpenAI 경로로 만들 때의 설계 기록이다. OpenAI 코드(`openai_*.py`)는 지웠고, 지금은 `gemini_operating.py`가
+> 같은 요청 구성·동의·인용 검증 규칙으로 Gemini 무료 모델에만 보낸다. 현재 기준은 README.md를 따른다.
+
 ## 사용 순서
 
 ④ 영역의 기존 후보 선택/Mock 규칙 재검증과 별개로 **Python 4A 근거·수치 검토**를

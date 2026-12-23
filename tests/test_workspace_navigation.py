@@ -35,8 +35,7 @@ class WorkspaceNavigationTests(unittest.TestCase):
                                    '원고 재검증',
                                    '최종 검수 완료', '항목 검토 기록', 'OAuth 설정 불러오기'), strict=False))
         with (
-            patch('openai_writer._post') as generate,
-            patch('openai_review.post_response') as review,
+            patch('gemini_operating.post_gemini') as ask_ai,
             patch('research.get_search_provider') as search,
             patch('blogger_ui.BloggerConnection.connect') as connect,
             patch('blogger_ui.BloggerConnection.list_blogs') as list_blogs,
@@ -49,7 +48,7 @@ class WorkspaceNavigationTests(unittest.TestCase):
                     self.assertFalse(labels.intersection(set(markers.values()) - {markers.get(screen)}))
                     if screen in ('home', 'sources', 'draft', 'facts', 'blogger'):
                         self.assertIn(markers[screen], labels)
-            for call in (generate, review, search, connect, list_blogs, send):
+            for call in (ask_ai, search, connect, list_blogs, send):
                 call.assert_not_called()
         self.assertFalse(self.state['publication_ready'])
 
