@@ -81,6 +81,8 @@ NO_SOURCE_SELECTED = '실제 AI 원고 생성에 사용할 등록 자료를 한 
 GENERATION_CHANGED = '전송할 내용이 바뀌었습니다. 현재 요청을 다시 준비하고 외부 전송에 동의하세요.'
 REVIEW_RECORD_IGNORED = ('이 파일에 저장된 검수 기록은 지금 원고·자료와 맞지 않거나 형식이 달라 쓰지 않았습니다. '
                          '"4. 검수·게시용 원고"에서 다시 검수하세요.')
+REVIEW_WITHHELD = ('AI 의미 대조가 실패해 보류 중인 검수 판정은 작업 파일에 저장되지 않습니다. 고급 메뉴 "사실 검토"에서 '
+                   'AI 의미 대조를 다시 마치거나, "최종 검수(고급)"에서 해당 항목을 원문으로 직접 검토해 기록한 뒤 저장하세요.')
 
 
 def guard_restore_callback(callback):
@@ -1548,6 +1550,7 @@ def save_new_work():
     filename = file_path.name
     if not confirm_saved_work(file_path, data):
         return
+    withheld = review_record.withheld(st.session_state)
     previous_source = 'new:' + st.session_state.get('active_work_id', '')
     # Transfer permission only after successful manual creation. Tokens
     # remain in their old contexts; autosave allocates/checks a fresh UUID.
@@ -1560,6 +1563,8 @@ def save_new_work():
     st.session_state["recovery_loaded_manual"] = False
     st.session_state['workspace_saved_stamp'] = work_stamp()
     st.success(f"저장되었습니다: {filename}")
+    if withheld:
+        st.warning(REVIEW_WITHHELD)
     # The saved file now holds this content; drop our own matching autosave
     # and skip re-creating it under the new work ID until the content changes.
     archive_warning = archive_saved_autosave(previous_source, data)
@@ -1590,6 +1595,8 @@ def save_loaded_work(filename):
     if confirm_saved_work(file_path, data):
         state['workspace_saved_stamp'] = work_stamp()
         st.success(f"원고가 저장되었습니다: {filename}")
+        if review_record.withheld(state):
+            st.warning(REVIEW_WITHHELD)
         # Same rule as a new save: the file now holds this content.
         archive_warning = archive_saved_autosave('new:' + state.get('active_work_id', ''), data)
         state['recovery_manual_baseline'] = (state.get('active_work_id'), manual_fingerprint())
@@ -2355,6 +2362,9 @@ def work_saved():
 def render_review_save():
     """검수 기록은 수동 저장 파일에만 남는다. 1단계로 돌아가지 않고 여기서 같은 저장 함수를 쓴다."""
     state = st.session_state
+    if review_record.withheld(state):
+        st.warning(REVIEW_WITHHELD)
+        return
     if review_record.capture(state) is None:
         return
     editing = state.get('editing_work')

@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 from app_test_support import app_source
 import final_review as fr
 import simple_review as sr
+from review_comparison import selected_pairs
 from review_scope import commentary_candidates, confirm_commentary
 from evidence_candidates import spans
 from test_simplify_2d import make_state
@@ -45,6 +46,37 @@ def issues_of(state):
 
 def status(state):
     return fr.refresh_view(state)[4]
+
+
+def ai_answers(state, outcome, *, about='63%', relation=None):
+    """AI 의미 대조가 `about`이 든 문장과 앱이 연결한 근거에 outcome으로 답한 상태(외부 호출 없음). 화면도 한 번 그린다."""
+    sentence, candidate = next(pair for pair in selected_pairs(state)[0] if about in pair[0]['text'])
+    ids = dict(sentence_id=sentence['sentence_id'])
+    state['semantic_result'] = dict(ai_result=dict(
+        assessments=[dict(ids, candidate_id=candidate['candidate_id'], outcome=outcome)],
+        source_relations=[dict(ids, left_candidate_id='a', right_candidate_id='b', content_relation=relation)]
+        if relation else []))
+    left(state)
+
+
+def left(state):
+    """간편 화면의 '남은 확인' 목록."""
+    view = fr.refresh_view(state, None, state.get('semantic_result'))
+    return sr.progress(state, view[0], view[3][3])[0]
+
+
+def doubted(state):
+    """AI 의심이 함께 보이는 문장."""
+    issues = fr.refresh_view(state, None, state.get('semantic_result'))[3][3]
+    return [row for row in sr.fact_rows(state, issues) if any('AI 비교 의견' in text for text in row['findings'])]
+
+
+def judge_doubted(state):
+    """AI 의심을 화면에서 보고 그 문장과 자료 간 상충을 판정한다."""
+    epoch, meaning = start(state), state.get('semantic_result')
+    for row in doubted(state):
+        assert sr.set_row(state, epoch, row['sentence']['sentence_id'], sr.default_option(row), sr.MATCH, None, meaning)
+    assert sr.set_conflicts(state, epoch, sr.NO_CONFLICT, None, meaning)
 
 
 class SimpleReviewLogicTests(unittest.TestCase):
@@ -231,6 +263,45 @@ class SimpleReviewLogicTests(unittest.TestCase):
         self.assertIn('AI 비교 의견 · 모순 의심', found[0])
         for item in ('source', 'numbers', 'dates', 'scope'):
             self.assertIn(fr.ITEMS[item], found[0])
+
+    def test_every_ai_opinion_reaches_a_sentence_without_numbers_or_conditions(self):
+        """비교할 숫자·날짜·조건이 없는 문장에 '조건 누락 의심'이 와도 검수 화면이 멈추지 않는다."""
+        sentence = dict(sentence_id='s', text='행정안전부는 현장의 불편을 직접 해결하는 방식을 소개했습니다.')
+        candidate = dict(candidate_id='c', excerpt='현장의 불편을 직접 해결', title='자료')
+        for outcome, label in fr.AI_LABELS.items():
+            with self.subTest(outcome):
+                issues = fr.comparison_issues([(sentence, candidate)], None, {('s', ('c',)): outcome}, {('s', 'c')})
+                found = sr.row_findings(sentence['text'], issues)
+                self.assertEqual([label in text for text in found], [] if outcome == 'supports_in_context' else [True])
+
+    def test_a_judgment_made_before_an_ai_doubt_has_to_be_made_again(self):
+        for relation, waiting in ((None, ['② 문장 대조 1건', '② 자료 간 상충 확인']),
+                                  ('potential_conflict', ['② 자료 간 상충 확인'])):
+            with self.subTest(relation=relation):
+                state = make_state()
+                epoch = finish_everything(state)
+                self.assertEqual(left(state), [])
+                ai_answers(state, 'supports_in_context' if relation else 'contradicts_in_context', relation=relation)
+                self.assertEqual(left(state), waiting)
+                self.assertFalse(sr.commit(state, epoch, None, state['semantic_result'])[0])
+                judge_doubted(state)
+                self.assertEqual(sr.commit(state, epoch, None, state['semantic_result']), (True, 'recorded'))
+
+    def test_an_ai_doubt_leaves_only_with_a_newer_opinion_on_the_same_evidence(self):
+        """AI 결과 자체는 다음 요청을 준비하기만 해도 사라진다. 의심까지 사라지면 그 전에 누른 '일치'가 되살아난다."""
+        state = make_state()
+        finish_everything(state)
+        ai_answers(state, 'contradicts_in_context')
+        waiting = left(state)
+        state.pop('semantic_result')
+        self.assertEqual(left(state), waiting)
+        ai_answers(state, 'supports_in_context', about='만족도 조사')  # 다른 문장에 대한 새 의견
+        self.assertEqual(left(state), waiting)
+        ai_answers(state, 'supports_in_context')
+        self.assertEqual(left(state), [])
+        state.pop('semantic_result')
+        self.assertEqual(left(state), [])
+
 
 class SimpleReviewPageTests(unittest.TestCase):
     def test_page_renders_and_finish_is_disabled_until_judged(self):

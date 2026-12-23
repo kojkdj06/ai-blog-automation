@@ -12,14 +12,18 @@ from app_test_support import app_source
 from document_state import new_book
 import final_review as fr
 import final_review_record as record
+import gemini_operating
 from recovery import RecoveryStore
 import review_scope
 from review_scope_records import HISTORY
 import simple_review as sr
 from storage import read_work_json
-from test_simple_review import finish_everything, issues_of, status
+from test_gemini_operating import response as gemini_response
+from test_semantic_review import response_data
+from test_simple_review import ai_answers, doubted, finish_everything, issues_of, judge_doubted, left, status
 from test_simplify_1 import SimplifyAppBase
 from test_simplify_2d import make_state
+from workspace_ui import widget_key
 
 CONTENT_KEYS = ('active_work_id', 'topic', 'references', 'draft_title', 'draft', 'manual_sources',
                 'document_states', 'evidence_candidates', 'candidate_widget_epoch')
@@ -151,8 +155,12 @@ class SavedReviewTests(unittest.TestCase):
             '숫자가 있는 문장을 해설로': lambda r: dict(r, scope=[forged_scope]),
             '문장이 다른 범위 결정': lambda r: dict(r, scope=[dict(commentary, sentence='다른 문장')]),
             '없는 문장 판정': lambda r: dict(r, progress=dict(sources=[], rows={'none': ['x', 'match', []]},
-                                                        conflicts='', checks=[], carried=[])),
-            '모르는 진행 값': lambda r: dict(r, progress=dict(sources=[], rows={}, conflicts='yes', checks=[], carried=[])),
+                                                        conflicts=[], checks=[], carried=[])),
+            '모르는 진행 값': lambda r: dict(r, progress=dict(sources=[], rows={}, conflicts=['yes', ''], checks=[],
+                                                       carried=[])),
+            '없는 문장에 대한 AI 의심': lambda r: dict(r, doubts=[[-1, ['c'], 'contradicts_in_context']]),
+            '의심이 아닌 AI 의견': lambda r: dict(r, doubts=[[fact['start'], ['c'], 'supports_in_context']]),
+            '형식이 다른 AI 의심': lambda r: dict(r, doubts=[[fact['start'], 'c', 'contradicts_in_context']]),
         }
         for name, change in changes.items():
             with self.subTest(name):
@@ -191,6 +199,44 @@ class SavedReviewTests(unittest.TestCase):
         self.assertTrue(fr.apply_action(fresh, epoch, 'numbers', 'confirmed'))
         self.assertEqual(status(fresh), 'hold')  # 실패했던 항목은 되살린 뒤에도 직접 검토해야 통과한다
 
+    def test_an_ai_doubt_and_the_judgments_made_on_it_survive_every_save(self):
+        """독립 검토 재현: 저장하면 AI 경고가 사라지고, 경고를 보기 전에 누른 '일치'로 검수를 마칠 수 있었다."""
+        def reopen(state):
+            data = saved_file(state)
+            fresh = reopened(data)
+            self.assertEqual(record.restore(fresh, data), record.RESTORED)
+            return fresh
+
+        def new_id(state):
+            self.assertTrue(record.rebind(state, 'w2', new_book([], 'w2')))
+            state.pop('semantic_result')  # semantic_session은 작업 ID가 바뀌면 AI 결과를 지운다
+            return state
+
+        for name, save in (('다시 열기', reopen), ('새 작업 저장', new_id)):
+            for seen in (False, True):
+                with self.subTest(name, seen=seen):
+                    state = work_state()
+                    finish_everything(state)
+                    ai_answers(state, 'contradicts_in_context', relation='potential_conflict')
+                    if seen:
+                        judge_doubted(state)
+                    waiting = [] if seen else ['② 문장 대조 1건', '② 자료 간 상충 확인']
+                    self.assertEqual(left(state), waiting)
+                    state = save(state)
+                    self.assertNotIn('semantic_result', state)
+                    self.assertEqual(left(state), waiting)
+                    self.assertEqual(['63%' in row['sentence']['text'] for row in doubted(state)], [True])
+                    self.assertEqual(sr.commit(state, fr.synchronize(state).epoch)[0], seen)
+
+    def test_a_doubt_raised_after_the_approval_is_still_shown_after_reopening(self):
+        state = approved_state()
+        ai_answers(state, 'contradicts_in_context')
+        self.assertEqual(status(state), 'approved')  # 사람이 원문과 직접 대조해 기록한 검수는 유지된다
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'approved')
+        self.assertEqual(len(doubted(fresh)), 1)
 
 class RebindTests(unittest.TestCase):
     def test_new_work_id_keeps_finished_and_unfinished_reviews(self):
@@ -226,17 +272,19 @@ class RebindTests(unittest.TestCase):
 class SavedReviewScreenTests(SimplifyAppBase):
     """실제로 쓰는 무료 Gemini 모드 화면. 전송은 모두 막아 두고 0회인지 확인한다."""
 
+    expected_posts = 0
+
     def setUp(self):
         super().setUp()
         self.post = self.enterContext(patch('gemini_operating.post_gemini'))
-        self.addCleanup(self.post.assert_not_called)
+        self.addCleanup(lambda: self.assertEqual(self.post.call_count, self.expected_posts))
 
-    def open(self):
-        app = AppTest.from_string(app_source(self.root, routed=True, advanced=False), default_timeout=30)
+    def open(self, advanced=False):
+        app = AppTest.from_string(app_source(self.root, routed=True, advanced=advanced), default_timeout=30)
         return app
 
-    def written(self, **changes):
-        app = self.open()
+    def written(self, *, advanced=False, **changes):
+        app = self.open(advanced)
         state = dict(make_state(), **changes)
         state.pop('active_work_id')
         for key, value in state.items():
@@ -365,6 +413,60 @@ class SavedReviewScreenTests(SimplifyAppBase):
         chosen.set_value(chosen.value[:1]).run()
         self.assertFalse(app.exception)
         self.assertIsNone(app.session_state['evidence_candidates'])
+
+    def test_an_ai_doubt_keeps_waiting_for_a_person_after_saving_and_reopening(self):
+        """독립 검토가 화면에서 재현한 순서: 모두 판정 → AI가 모순 의심 → 검수까지 저장 → 완료 버튼이 켜졌다."""
+        app = self.written(advanced=True)
+        self.judge(app, commit=False)
+        self.go(app, 'facts')
+        self.click(app, '4A 로컬 검토 실행')
+        state = app.session_state
+
+        def control(kind, key):
+            return getattr(app, kind)(key=widget_key(state, key))
+
+        epoch = state['semantic_epoch']
+        control('radio', 'semantic_mode_' + epoch).set_value(gemini_operating.REVIEW_MODE).run()
+        sentence_id, candidate_id = next(iter(state['evidence_candidates']['selections'].items()))
+        control('multiselect', 'semantic_claims_' + epoch).set_value([sentence_id]).run()
+        control('multiselect', f'semantic_candidates_{epoch}_{sentence_id}').set_value([candidate_id]).run()
+        self.click(app, '실제 전송 미리보기 생성')
+        self.expected_posts = 1
+        self.post.return_value = gemini_response(response_data(state['semantic_preview'], 'contradicts_in_context'))
+        control('checkbox', 'semantic_consent_' + state['semantic_consent_epoch']).check().run()
+        self.click(app, 'AI 의미 대조 실행')
+
+        def assert_waiting(app):
+            self.go(app, 'final_simple')
+            self.assertIn('남은 확인 · ② 문장 대조 1건, ② 자료 간 상충 확인', [c.value for c in app.caption])
+            self.assertEqual(len([e for e in app.error if 'AI 비교 의견 · 모순 의심' in e.value]), 1)
+            self.assertTrue(next(b for b in app.button if b.label == '최종 검수 완료').disabled)
+
+        assert_waiting(app)
+        next(b for b in app.button if b.label == '검수까지 저장').click().run()
+        app.run()
+        self.assertIsNone(app.session_state.get('semantic_result'))  # AI 결과 자체는 새 작업 ID로 넘어가지 않는다
+        assert_waiting(app)
+        assert_waiting(self.load(self.files()[0].name))
+
+    def test_a_review_stopped_by_an_ai_failure_says_that_it_is_not_saved(self):
+        app = self.written()
+        self.judge(app)
+        app.session_state['semantic_failure'] = fr.SemanticFailure(
+            fr.review_revision(app.session_state), app.session_state['semantic_epoch'], 'result', 'event')
+        self.go(app, 'final_simple')
+        self.assert_status(app, '보류')
+
+        def told():
+            return any('검수 판정은 작업 파일에 저장되지 않습니다' in w.value for w in app.warning)
+
+        self.assertTrue(told())
+        self.assertFalse(any(b.label == '검수까지 저장' for b in app.button))
+        self.go(app, 'home')
+        self.assertFalse(told())
+        self.click(app, '새 작업 저장')
+        self.assertTrue(told())
+        self.assertNotIn(record.KEY, read_work_json(self.files()[0])['v0.2'])
 
     def test_automatic_recovery_copies_never_hold_the_review(self):
         app = self.written()

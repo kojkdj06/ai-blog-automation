@@ -81,7 +81,7 @@ def comparison_topics(text):
     return topics
 
 
-def card_evidence(pairs, local, meaning, sources):
+def card_evidence(pairs, local, opinions, sources):
     grouped = {item: [] for item in ('source', 'numbers', 'dates', 'scope', 'conflicts')}
     grouped['source'] = pairs
     for sentence, candidate in pairs:
@@ -98,10 +98,8 @@ def card_evidence(pairs, local, meaning, sources):
             candidate = entry['candidate']
             index[sid, candidate['candidate_id']] = (row, candidate)
         conflicts.extend((sid, *entry['candidate_ids']) for entry in row['source_conflicts'])
-    if meaning:
-        conflicts.extend((row['sentence_id'], row['left_candidate_id'], row['right_candidate_id'])
-                         for row in meaning['ai_result']['source_relations']
-                         if row['content_relation'] == 'potential_conflict')
+    conflicts.extend((sid, *evidence) for (sid, evidence), outcome in (opinions or {}).items()
+                     if outcome == 'potential_conflict')
     seen = set()
     for sid, first, second in conflicts:
         key = (sid, *sorted((first, second)))

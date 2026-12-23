@@ -27,6 +27,7 @@ ITEMS = {
 EVIDENCE_ITEMS = frozenset(('source', 'numbers', 'dates', 'scope', 'conflicts'))
 STATE = 'final_review_session'
 ACK = 'final_single_source_ack'
+DOUBTS = 'final_review_ai_doubts'  # {(sentence text, evidence IDs): outcome}
 BASIS_PREFIX = 'final_basis_'
 
 
@@ -102,6 +103,7 @@ def reset(state):
     state.pop(STATE, None)
     state.pop(SCOPE_STATE, None)
     state.pop(ACK, None)
+    state.pop(DOUBTS, None)
     for key in tuple(state):
         if key.startswith(BASIS_PREFIX):
             state.pop(key, None)
@@ -223,7 +225,52 @@ def pair_finding(message, sentence, candidate):
     return ComparisonFinding(message, sentence['text'], candidate['excerpt'], candidate['title'])
 
 
-def comparison_issues(pairs, local, meaning, auto=frozenset()):
+def _sentences(state):
+    return (state.get('evidence_candidates') or {}).get('sentences', ())
+
+
+def _result_opinions(meaning):
+    if not meaning:
+        return {}
+    result = meaning['ai_result']
+    opinions = {(row['sentence_id'], (row['candidate_id'],)): row['outcome'] for row in result['assessments']}
+    for row in result['source_relations']:
+        pair = tuple(sorted((row['left_candidate_id'], row['right_candidate_id'])))
+        opinions[row['sentence_id'], pair] = row['content_relation']
+    return opinions
+
+
+def ai_opinions(state, meaning=None):
+    """{(sentence ID, evidence IDs): outcome} of the AI comparison in hand and of the doubts earlier ones raised.
+
+    One evidence ID is an opinion on the sentence, two are an opinion on how the two sources relate."""
+    opinions = _result_opinions(meaning)
+    for row in _sentences(state):
+        for (text, evidence), outcome in (state.get(DOUBTS) or {}).items():
+            if text == row['text']:
+                opinions.setdefault((row['sentence_id'], evidence), outcome)
+    return opinions
+
+
+def remember_doubts(state, meaning):
+    """Keep the doubts of an AI comparison with the sentence and the evidence they are about.
+
+    The result itself disappears with the next request, a save under a new work ID, a sentence edit or a reload.
+    A judgment made before the doubt would then count again as if nothing had been raised. A newer opinion on the
+    same evidence replaces the doubt."""
+    if not meaning:
+        return
+    texts = {row['sentence_id']: row['text'] for row in _sentences(state)}
+    doubts = dict(state.get(DOUBTS) or {})
+    for (sid, evidence), outcome in _result_opinions(meaning).items():
+        if sid in texts:
+            doubts.pop((texts[sid], evidence), None)
+            if outcome == 'potential_conflict' or len(evidence) == 1 and outcome != 'supports_in_context':
+                doubts[texts[sid], evidence] = outcome
+    state[DOUBTS] = doubts
+
+
+def comparison_issues(pairs, local, opinions, auto=frozenset()):
     issues = {item: [] for item in EVIDENCE_ITEMS}
     selected = {(sentence['sentence_id'], candidate['candidate_id']): (sentence, candidate)
                 for sentence, candidate in pairs}
@@ -257,21 +304,18 @@ def comparison_issues(pairs, local, meaning, auto=frozenset()):
                 issues[item].append(pair_finding(' '.join(messages), sentence, candidate))
     if local and any(row['source_conflicts'] for row in local['sentences']):
         issues['conflicts'].append(ComparisonFinding('로컬 검토에서 자료 간 수치 충돌이 의심됩니다.'))
-    if meaning:
-        reviews = meaning['ai_result']
-        for row in reviews['assessments']:
-            key = row['sentence_id'], row['candidate_id']
-            if key not in selected or row['outcome'] == 'supports_in_context':
-                continue
-            sentence, candidate = selected[key]
-            topics = comparison_topics(sentence['text']) or EVIDENCE_ITEMS
-            if row['outcome'] == 'omits_qualifications':
-                topics.add('scope')
-            finding = pair_finding('AI 비교 의견 · ' + AI_LABELS[row['outcome']], sentence, candidate)
-            for item in topics | {'source', 'conflicts'}:
-                issues[item].append(finding)
-        if any(row['content_relation'] == 'potential_conflict' for row in reviews['source_relations']):
-            issues['conflicts'].append(ComparisonFinding('AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.'))
+    for (sid, evidence), outcome in opinions.items():
+        if (sid, *evidence) not in selected or outcome == 'supports_in_context':
+            continue
+        sentence, candidate = selected[sid, *evidence]
+        topics = set(comparison_topics(sentence['text']) or EVIDENCE_ITEMS)
+        if outcome == 'omits_qualifications':
+            topics.add('scope')
+        finding = pair_finding('AI 비교 의견 · ' + AI_LABELS[outcome], sentence, candidate)
+        for item in topics | {'source', 'conflicts'}:
+            issues[item].append(finding)
+    if 'potential_conflict' in opinions.values():
+        issues['conflicts'].append(ComparisonFinding('AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.'))
     return issues
 
 
@@ -279,7 +323,8 @@ def comparison_coverage(state, pairs, count, local, meaning):
     book = state.get('evidence_candidates') or {}
     sources = state.get('manual_sources', [])
     source_urls = {source['source_id']: source.get('url') for source in sources}
-    shown = card_evidence(pairs, local, meaning, sources)
+    opinions = ai_opinions(state, meaning)
+    shown = card_evidence(pairs, local, opinions, sources)
     needed = {item: [] for item in EVIDENCE_ITEMS}
     auto = auto_pairs(state)
     auto_sentences = {sid for sid, _ in auto}
@@ -295,7 +340,7 @@ def comparison_coverage(state, pairs, count, local, meaning):
         for item in items:
             needed[item].append(row)
 
-    issues = comparison_issues(pairs, local, meaning, auto)
+    issues = comparison_issues(pairs, local, opinions, auto)
     for item in EVIDENCE_ITEMS - {'conflicts'}:
         required = {row['sentence_id'] for row in needed[item]}
         shown[item] = [pair for pair in shown[item] if pair[0]['sentence_id'] in required]
@@ -396,6 +441,7 @@ def refresh_view(state, local=None, meaning=None):
     session = synchronize(state)
     if session is None:
         return None
+    remember_doubts(state, meaning)
     draft = state.get('draft', '')
     sources = {row['source_id']: row for row in state.get('manual_sources', [])}
     pairs, count = selected_pairs(state)
@@ -678,8 +724,7 @@ def _render_evidence(state, session, coverage, sources, local, meaning):
                 render_pair(left['excerpt'], right['excerpt'], labels=('자료 1 발췌', '자료 2 발췌'))
     st.caption('표의 일치는 표기된 값의 비교 결과입니다. 출처 맥락과 사실 여부를 직접 확인하세요.')
     if evidence['source']:
-        assessments = {(row['sentence_id'], row['candidate_id']): row['outcome']
-                       for row in meaning['ai_result']['assessments']} if meaning else {}
+        opinions = ai_opinions(state, meaning)
         automatic = auto_pairs(state)
         with st.expander('관련 원고 및 원문 발췌'):
             for sentence, candidate in evidence['source']:
@@ -687,7 +732,7 @@ def _render_evidence(state, session, coverage, sources, local, meaning):
                 st.caption('등록 자료 · ' + sources[candidate['source_id']]['title'])
                 if (sentence['sentence_id'], candidate['candidate_id']) in automatic:
                     st.caption('자동 연결 · 인용한 자료의 구절과 표현이 크게 겹치고 수치가 모두 있습니다. 사실 검증은 아닙니다.')
-                outcome = assessments.get((sentence['sentence_id'], candidate['candidate_id']))
+                outcome = opinions.get((sentence['sentence_id'], (candidate['candidate_id'],)))
                 if outcome:
                     st.caption('AI 비교 의견 · ' + AI_LABELS[outcome])
     if sources and state.get('draft', '').strip():

@@ -15,7 +15,7 @@ import inline_edit
 import simple_review as sr
 from review_scope import commentary_candidates, synchronize_scope, sentence_scope
 from evidence_candidates import spans
-from test_simple_review import finish_everything, issues_of, status
+from test_simple_review import ai_answers, doubted, finish_everything, issues_of, judge_doubted, status
 from test_simplify_2d import make_state
 
 MARK = '[자료 ID: c0bc083b-0ffe-4b41-9503-99dee9f524c9]'
@@ -137,6 +137,22 @@ class CarryOverTests(unittest.TestCase):
         self.assertIn(f'문장 수정 전 판정 이어받음 {carried}건', basis)
         self.assertIn('(문장 수정 전 판정 이어받음)', basis)
         self.assertEqual(status(self.state), 'approved')
+
+    def test_an_ai_doubt_on_an_unchanged_sentence_is_not_lost_by_editing_another_one(self):
+        """문장을 고치면 AI 결과가 지워진다. 의심을 보기 전에 누른 '일치'가 의심 없이 이어지면 안 된다."""
+        for seen in (False, True):
+            with self.subTest(seen=seen):
+                state = make_state()
+                finish_everything(state)
+                ai_answers(state, 'contradicts_in_context')
+                if seen:
+                    judge_doubted(state)
+                text = doubted(state)[0]['sentence']['text']
+                state.pop('semantic_result')
+                edit_like_app(state, self.target)
+                self.assertEqual([row['sentence']['text'] for row in doubted(state)], [text])
+                judged = sr.progress(state, fr.synchronize(state), issues_of(state))[2]
+                self.assertEqual(doubted(state)[0]['sentence']['sentence_id'] in judged, seen)
 
     def test_commentary_confirmations_carry_so_no_extra_click_resets_verdicts(self):
         confirmed = [row for row in self.state['evidence_candidates']['sentences']

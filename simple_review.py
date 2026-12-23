@@ -9,6 +9,9 @@
 - 자동 통과 없음: 모든 판정은 사람이 누른 값이다. 근거 후보 선택(evidence_candidates)은 바꾸지 않는다.
 - 외부 호출 없음.
 """
+from hashlib import sha256
+import json
+
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
 from final_review import (EVIDENCE_ITEMS, ITEMS, STATE as REVIEW_STATE, apply_action, comparison_coverage,
@@ -145,7 +148,7 @@ def explained_count(state):
 def _current(state, session):
     data = state.get(STATE)
     if not isinstance(data, dict) or data.get('epoch') != session.epoch:
-        data = dict(epoch=session.epoch, sources={}, rows={}, conflicts='', checks={})
+        data = dict(epoch=session.epoch, sources={}, rows={}, conflicts='', conflicts_seen='', checks={})
         state[STATE] = data
     return data
 
@@ -241,11 +244,24 @@ def clear_row(state, epoch, sentence_id):
     return True
 
 
-def set_conflicts(state, epoch, outcome):
+def conflict_stamp(issues):
+    """화면에 있는 자료 간 상충 의견 전체를 가리키는 값."""
+    found = sorted({(f.message, f.claim, f.excerpt, f.source) for f in issues.get('conflicts', ())})
+    return sha256(json.dumps(found, ensure_ascii=False).encode()).hexdigest()
+
+
+def conflict_verdict(data, issues):
+    """자료 간 상충 판정. 판정한 뒤 앱의 상충 의견이 달라졌으면 무효('')."""
+    return data['conflicts'] if data['conflicts_seen'] == conflict_stamp(issues) else ''
+
+
+def set_conflicts(state, epoch, outcome, local=None, meaning=None):
+    """판정과 함께 그때 화면에 있던 상충 의견을 기록한다."""
     session = _session(state, epoch)
-    if session is None or outcome not in (NO_CONFLICT, CONFLICT, ''):
+    issues = current_issues(state, local, meaning)
+    if session is None or issues is None or outcome not in (NO_CONFLICT, CONFLICT, ''):
         return False
-    _current(state, session)['conflicts'] = outcome
+    _current(state, session).update(conflicts=outcome, conflicts_seen=conflict_stamp(issues))
     return True
 
 
@@ -295,7 +311,7 @@ def progress(state, session, issues):
     failed = failed_items(session)
     if failed:
         todo.append('AI 검토 실패 항목 직접 검토 필요(고급 화면) · ' + ', '.join(ITEMS[item] for item in failed))
-    if not data['conflicts']:
+    if not conflict_verdict(data, issues):
         todo.append('② 자료 간 상충 확인')
     for item in ('privacy', 'draft'):
         if data['checks'].get(item) is not True:
@@ -611,13 +627,14 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                     st.caption('앱이 함께 보여 줄 문장·원문 구절이 없는 의견입니다. 위 ② 문장별 대조에서 본 내용으로 판단하세요.')
         else:
             st.caption(NO_CONFLICT_GUIDE)
+        conflicts = conflict_verdict(data, issues)
         cols = st.columns([3, 3, 4])
         cols[0].button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),
-                       type='primary' if data['conflicts'] == NO_CONFLICT else 'secondary',
-                       on_click=guard(set_conflicts, state, epoch, NO_CONFLICT))
+                       type='primary' if conflicts == NO_CONFLICT else 'secondary',
+                       on_click=guard(set_conflicts, state, epoch, NO_CONFLICT, local, meaning))
         cols[1].button('상충 있음', key=widget_key(state, f'simple_conflict_{epoch}'),
-                       type='primary' if data['conflicts'] == CONFLICT else 'secondary',
-                       on_click=guard(set_conflicts, state, epoch, CONFLICT))
+                       type='primary' if conflicts == CONFLICT else 'secondary',
+                       on_click=guard(set_conflicts, state, epoch, CONFLICT, local, meaning))
 
     with st.container(border=True):
         st.markdown('### ③ 마무리')
@@ -639,7 +656,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
         todo, fixes, _ = progress(state, session, issues)
         if todo and status != 'approved':  # 완료 뒤에는 임시 판정이 비어 있어 남은 일처럼 보인다
             st.caption('남은 확인 · ' + ', '.join(todo))
-        rejecting = bool(fixes) or data['conflicts'] == CONFLICT
+        rejecting = bool(fixes) or conflicts == CONFLICT
         label = '수정 필요로 기록(반려)' if rejecting else '최종 검수 완료'
 
         def finish():
