@@ -191,11 +191,14 @@
      - [그대로 둠] AI 답을 기다리는 사이 원고·작업이 바뀌면 답을 버리는 확인 2곳은 작동하지만 테스트가 없음(드묾).
    - 함께 고침(2940228): 원문·원고 비교 화면에서 "89%가" 같은 백분율에 별표(**)가 그대로 보이던 것.
    - 검토 반영 뒤 테스트: 클라우드 Mock 전체 회귀 1,098개 통과·실패 0·건너뜀 0(커밋 0a4a9eb), 비교 시험 도구 7개 통과. 2940228은 관련 4개 파일 46개만 통과 확인(전체는 Windows에서).
-   - 미확인: Windows 회귀, 집 PC 화면, 실제 Gemini 호출.
+   - 집 PC Windows(12/23, 8e014e5, 임시 worktree 4개에 86개 모듈을 나눠 실행): Mock 전체 1,099개 중 통과 1,094·실패 0·건너뜀 5(이 계정에서 심볼릭 링크를 만들 수 없음), 약 4분. 첫 실행에서 새 프로세스를 띄우는 테스트 5개(test_save_policy 2, test_blogger_attempt_store 3)가 나눠 돌리는 임시 스크립트 탓에 실패로 나왔고, 원래 tests/run_offline.py로 두 모듈만 다시 돌려 모두 통과(16개·8개).
+     저장소 data/와 원장 해시 전후 동일. release 7cba4d2는 8e014e5의 조상(--ff-only 가능).
+     집 PC 저장소 폴더에는 Git이 무시하는 옛 tests/test_tls_diagnostics.py·test_tls_offline.py·test_tls_probe.py가 남아 있음(지우지 않음). 그 폴더에서 전체 테스트를 바로 돌리면 지워진 모듈 때문에 실패로 나오므로 임시 worktree에서 돌린다.
+   - 미확인: 집 PC 화면, 실제 Gemini 호출.
 
 ## 다음 작업 (우선순위 순)
 0. ChatGPT 시절 설계 개선 순서(12/23 koj 결정 "추천 순서대로 전부"): 1차 = 완료 22번(release 반영). 2차 = 자료량 늘리기는 완료 23번, 새 원고 방식 시험은 도구만 준비(실제 4건은 승인 후, 나을 때만 채택). 3차 = 완료 24번.
-   남은 순서: koj가 AI Studio 분당 입력 한도 확인 → 집 PC Windows 회귀 → release 반영·v310 갱신(koj 승인) → 새 원고 방식 비교 4건(koj 승인) → 실제 글로 Blogger 비공개 초안 1건 모양 확인(koj 승인).
+   남은 순서: koj가 AI Studio 분당 입력 한도 확인 → release 반영·v310 갱신(koj 승인) → 새 원고 방식 비교 4건(koj 승인) → 실제 글로 Blogger 비공개 초안 1건 모양 확인(koj 승인).
    보류: PDF 수집, 저장·자동 저장·복구 통합. Streamlit 유지. release 반영·실제 AI 호출·Blogger 실제 전송·테스트 삭제는 각각 따로 승인.
 1. 간편 최종 검수 화면: 구현 완료(feature/simple-final-review, 12/06). 남은 일 = ① (재검토 완료, 권장 2건 수정함) ② 앱에서 두 번째 글로 직접 확인 ③ release 반영(사용자 승인 후 --ff-only).
    - Opus 독립 검토(12/06, df34696): release 반영 보류 권고. 회귀 1020 OK(skipped 5).
