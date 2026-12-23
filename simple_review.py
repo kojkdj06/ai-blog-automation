@@ -428,6 +428,9 @@ NO_SOURCE_STEPS = (
     '2. 원고가 없거나 원문 없이 만든 원고라면 왼쪽 메뉴 "3. 원고 만들기"에서 원고를 다시 만듭니다.\n'
     '3. 이 화면으로 돌아와 "근거 다시 연결"을 누르면 문장마다 "일치"·"수정 필요"·"이 문장 고치기"가 나옵니다.')
 NO_DRAFT_STEPS = '원고가 비어 있습니다. 왼쪽 메뉴 "3. 원고 만들기"에서 원고를 만든 뒤 이 화면으로 돌아오세요.'
+APPROVED_GUIDE = (
+    '최종 검수를 마쳤습니다. 누른 판정은 검수 기록으로 옮겨져 아래 ①②③ 칸은 비어 보입니다. 다시 누르지 않아도 됩니다.\n'
+    '원고나 자료를 바꾸면 처음부터 다시 검수합니다. 다음은 이 화면 아래쪽의 "게시용 원고 만들기"입니다.')
 
 
 def missing_input_guide(state):
@@ -485,6 +488,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
     st.write('최종 검수 상태: ' + status_label)
     st.caption('모든 판정은 직접 누른 값만 기록됩니다. 원고·자료·근거 선택이 바뀌면 판정이 초기화됩니다. '
                '세부 기록은 "최종 검수(고급)" 화면에서 볼 수 있습니다.')
+    if status == 'approved':
+        st.success(APPROVED_GUIDE)
     if status == 'rejected':
         reasons = [ITEMS[item] + ' · ' + review.basis for item, review in session.reviews.items()
                    if review.outcome == 'issue']
@@ -632,7 +637,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             st.checkbox(label, value=data['checks'].get(item) is True, key=key,
                         on_change=guard(lambda item=item, key=key: set_check(state, epoch, item, state.get(key))))
         todo, fixes, _ = progress(state, session, issues)
-        if todo:
+        if todo and status != 'approved':  # 완료 뒤에는 임시 판정이 비어 있어 남은 일처럼 보인다
             st.caption('남은 확인 · ' + ', '.join(todo))
         rejecting = bool(fixes) or data['conflicts'] == CONFLICT
         label = '수정 필요로 기록(반려)' if rejecting else '최종 검수 완료'

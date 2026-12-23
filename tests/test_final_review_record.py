@@ -269,6 +269,11 @@ class SavedReviewScreenTests(SimplifyAppBase):
 
     def assert_status(self, app, text):
         self.assertIn('최종 검수 상태: ' + text, [m.value for m in app.markdown])
+        # 검수를 마친 화면에 '남은 확인'이 보이면 처음부터 다시 해야 하는 것으로 읽힌다.
+        finished = text == '검수 완료'
+        self.assertEqual(sr.APPROVED_GUIDE in [s.value for s in app.success], finished)
+        if finished:
+            self.assertFalse(any(c.value.startswith('남은 확인') for c in app.caption))
 
     def load(self, name):
         app = self.open().run()
