@@ -12,7 +12,9 @@ import final_review as fr
 import simple_review as sr
 from review_comparison import selected_pairs
 from review_scope import commentary_candidates, confirm_commentary
-from evidence_candidates import spans
+from case_evidence import auto_link
+from evidence_candidates import CURRENT_METHOD, build_candidates, spans
+from manual_sources import make_source
 from test_simplify_2d import make_state
 
 
@@ -327,7 +329,8 @@ class SimpleReviewLogicTests(unittest.TestCase):
 
     def test_a_doubt_about_a_passage_the_app_did_not_choose_is_shown(self):
         """날짜가 든 문장은 로컬 검토가 AI에 앱이 고르지 않은 구절을 보낼 수 있다. 그 의심도 4단계에 보여야 한다."""
-        for linked, outcome, shown in ((True, 'contradicts_in_context', True), (True, 'insufficient_evidence', False),
+        for linked, outcome, shown in ((True, 'contradicts_in_context', True), (True, 'omits_qualifications', True),
+                                       (True, 'insufficient_evidence', False),
                                        (False, 'insufficient_evidence', True), (False, 'supports_in_context', False)):
             with self.subTest(linked=linked, outcome=outcome):
                 state = make_state()
@@ -340,6 +343,42 @@ class SimpleReviewLogicTests(unittest.TestCase):
                     dict(sentence_id=sid, candidate_id='앱이 고르지 않은 구절', outcome=outcome)]))
                 self.assertEqual(left(state), ['② 문장 대조 1건'] if shown else [])
                 self.assertEqual(['89%' in row['sentence']['text'] for row in doubted(state)], [True] * shown)
+
+    def test_the_same_doubt_about_another_passage_is_a_new_question(self):
+        """독립 검토 재현: 두 번째 '모순 의심'의 문구가 첫 번째와 같아서 앞서 누른 '일치'가 그대로 유효했다."""
+        state = make_state()
+        finish_everything(state)
+        row = next(r for r in state['evidence_candidates']['sentences'] if '89%' in r['text'])
+        for passage in row['review_candidates'][:2]:
+            state['semantic_result'] = dict(ai_result=dict(source_relations=[], assessments=[
+                dict(sentence_id=row['sentence_id'], candidate_id=passage['candidate_id'],
+                     outcome='contradicts_in_context')]))
+            self.assertEqual(left(state), ['② 문장 대조 1건'])
+            self.assertIn(' '.join(passage['excerpt'].split()), ' '.join(doubted(state)[0]['findings']))
+            judge_doubted(state)
+            self.assertEqual(left(state), [])
+
+    def test_a_doubted_sentence_is_never_set_aside_as_commentary(self):
+        """독립 검토 재현: 숫자·인용이 없는 문장은 AI가 모순을 의심해도 '해설로 확인'만 누르면 검수가 끝났다."""
+        for confirmed in (False, True):
+            with self.subTest(confirmed_before_the_doubt=confirmed):
+                state = make_state()
+                eligible = commentary_candidates(state, spans(state['draft']))
+                target, text = eligible[0]
+                if confirmed:
+                    finish_everything(state)
+                    self.assertEqual((left(state), sr.explained_count(state)), ([], len(eligible)))
+                row = next(r for r in state['evidence_candidates']['sentences'] if r['start'] == target)
+                state['semantic_result'] = dict(ai_result=dict(source_relations=[], assessments=[
+                    dict(sentence_id=row['sentence_id'], candidate_id='구절', outcome='contradicts_in_context')]))
+                left(state)
+                self.assertEqual([r['sentence']['text'] for r in doubted(state)], [text])
+                self.assertNotIn(target, [start for start, _ in commentary_candidates(state, spans(state['draft']))])
+                self.assertEqual(sr.explained_count(state), len(eligible) - 1 if confirmed else 0)
+                if confirmed:
+                    self.assertEqual(left(state), ['② 문장 대조 1건'])
+                    judge_doubted(state)
+                    self.assertEqual(left(state), [])
 
     def test_a_conflict_reported_on_another_sentence_is_a_new_question(self):
         state = make_state()
@@ -370,6 +409,29 @@ class SimpleReviewPageTests(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertEqual(len(app.session_state[sr.STATE]['rows']), 1)
             post.assert_not_called()
+
+    def test_a_passage_from_the_web_is_shown_as_plain_text_in_the_warning(self):
+        """의심 문구에는 수집한 원문 구절이 들어간다. 그 안의 기호가 화면에서 그림이나 링크로 바뀌면 안 된다."""
+        picture = '![안내](https://www.example.org/a.png)'
+        source = make_source('가상 조사', '가상 기관', url='https://www.example.org/1', published_at='2026-12-01',
+                             text='이용자의 89%가 만족한다고 답했습니다.\n' + picture + ' 이용자의 만족 비율은 98%입니다.')
+        draft = f'이용자의 89%가 만족한다고 답했습니다 [자료 ID: {source["source_id"]}].'
+        state = dict(draft=draft, draft_title='가상 조사 안내', topic='가상 조사', references='', active_work_id='w1',
+                     manual_sources=[source], evidence_candidates=auto_link(
+                         build_candidates(draft, [source], '가상 조사 안내', method=CURRENT_METHOD)))
+        row, = state['evidence_candidates']['sentences']
+        passage = next(c for c in (*row['candidates'], *row['review_candidates']) if picture in c['excerpt'])
+        state[fr.DOUBTS] = {(row['text'], (passage['candidate_id'],)): 'contradicts_in_context'}
+        with TemporaryDirectory() as root:
+            app = AppTest.from_string(app_source(Path(root), routed=True), default_timeout=30)
+            for key, value in state.items():
+                app.session_state[key] = value
+            app.run()
+            app.sidebar.radio(key='workspace_page').set_value('final_simple').run()
+            self.assertFalse(app.exception)
+            shown, = [box.value for box in app.error if '모순 의심' in box.value]
+            self.assertIn('98%', shown)
+            self.assertNotIn(picture, shown)
 
 
 if __name__ == '__main__':

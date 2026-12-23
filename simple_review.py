@@ -14,11 +14,10 @@ import json
 
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
-from final_review import (EVIDENCE_ITEMS, ITEMS, STATE as REVIEW_STATE, apply_action, comparison_coverage,
-                          synchronize)
+from final_review import (EVIDENCE_ITEMS, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
 from final_review_display import compare_claim, privacy_findings
-from review_comparison import comparison_topics, selected_pairs
-from review_scope import commentary_candidates, sentence_scope
+from review_comparison import comparison_topics, escape, selected_pairs
+from review_scope import commentary_candidates, doubted_texts, sentence_scope
 
 STATE = 'simple_review'
 MAX_BASIS = 500
@@ -76,7 +75,11 @@ def row_findings(text, issues):
     for item in ISSUE_ITEMS:
         for finding in (issues or {}).get(item, ()):
             if finding.claim == text and finding.message:
-                grouped.setdefault(finding.message, []).append(ITEMS[item])
+                message = finding.message
+                if message.startswith(OTHER_PASSAGE) and finding.excerpt:
+                    # 판정은 이 문구를 함께 보관한다. 어느 구절인지 적지 않으면 다른 구절에 온 새 의심이 이미 본 것과 같아 보인다.
+                    message += f' · 「{finding.source}」 ' + ' '.join(finding.excerpt.split())
+                grouped.setdefault(message, []).append(ITEMS[item])
     return tuple(sorted(message + ' (관련 항목: ' + ', '.join(dict.fromkeys(items)) + ')'
                         for message, items in grouped.items()))
 
@@ -97,6 +100,13 @@ def failed_items(session):
             and not ((review := session.reviews.get(item)) and review.outcome == 'manual' and review.basis.strip())]
 
 
+def _set_aside(state, book):
+    """해설·안내로 확인해 대조에서 뺀 문장의 위치. AI가 모순·조건 누락을 의심한 문장은 빼지 않고 문장 줄로 보여 준다."""
+    doubted = doubted_texts(state)
+    return {s['start'] for s in book['sentences'] if s['text'] not in doubted
+            and sentence_scope(state, s['start'], s['text'])[0] in ('transition', 'commentary')}
+
+
 def fact_rows(state, issues=None):
     """검증 범위(사실·판단 불확실) 문장. 해설 확인 후보는 따로 묶으므로 제외한다. 근거 묶음이 낡았으면 None.
 
@@ -106,10 +116,9 @@ def fact_rows(state, issues=None):
         return None
     sources = {row['source_id']: row for row in state.get('manual_sources', [])}
     eligible = {start for start, _ in commentary_candidates(state, spans(state.get('draft', '')))}
-    rows = []
+    aside, rows = _set_aside(state, book), []
     for number, sentence in enumerate(book['sentences'], 1):
-        kind, _ = sentence_scope(state, sentence['start'], sentence['text'])
-        if kind in ('transition', 'commentary') or sentence['start'] in eligible:
+        if sentence['start'] in aside or sentence['start'] in eligible:
             continue
         selected = book['selections'].get(sentence['sentence_id'], '')
         rows.append(dict(number=number, sentence=sentence, selected=selected,
@@ -139,10 +148,7 @@ def option_warning(row, option_id):
 
 def explained_count(state):
     book = _book(state)
-    if book is None:
-        return 0
-    return sum(sentence_scope(state, s['start'], s['text'])[0] in ('transition', 'commentary')
-               for s in book['sentences'])
+    return len(_set_aside(state, book)) if book else 0
 
 
 def _current(state, session):
@@ -575,8 +581,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                 st.markdown(f'**문장 {row["number"]}**')
                 if row['findings']:
                     st.error(f'앱이 감지한 의심 사항 {len(row["findings"])}건 · 따로 적지 않으면 앱이 고른 근거 기준입니다. '
-                             '원문과 직접 대조한 뒤 판정하세요. 판정과 함께 이 경고를 확인했다고 기록됩니다.\n'
-                             + '\n'.join('· ' + text for text in row['findings']))
+                             '원문과 직접 대조한 뒤 판정하세요. 판정과 함께 이 경고를 확인했다고 기록됩니다.\n\n'
+                             + '\n\n'.join('· ' + escape(text) for text in row['findings']))
                 labels = {o[0]: f'{o[1]} · {_source_name(state, o[4])}' for o in row['options']}
                 choice_key = widget_key(state, f'simple_option_{epoch}_{sid}')
                 current = verdict[0] if verdict and verdict[0] in labels else state.get(choice_key, default_option(row))

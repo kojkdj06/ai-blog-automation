@@ -211,6 +211,7 @@ AI_LABELS = {
     'insufficient_evidence': '근거 부족',
     'undetermined': '판단 불가',
 }
+OTHER_PASSAGE = 'AI 비교 의견(고른 근거가 아닌 원문 구절 기준) · '
 
 
 @dataclass(frozen=True)
@@ -334,16 +335,16 @@ def other_passage_doubts(book, pairs, local, opinions):
     """{item: findings} of the AI's doubts about a passage that is not the evidence chosen for the sentence.
 
     The local review can hand the AI a passage the app did not choose, for one when a sentence states dates. A
-    contradiction counts wherever in the sources it is; any other doubt only while no evidence is chosen, because
-    choosing better evidence is how a person answers it."""
+    contradiction or a dropped condition counts wherever in the sources it is; any other doubt only while no evidence
+    is chosen, because choosing better evidence is how a person answers it."""
     texts, passages = _listed(book, local)
     chosen = {sentence['sentence_id']: candidate['candidate_id'] for sentence, candidate in pairs}
     issues = {item: [] for item in EVIDENCE_ITEMS}
     for (sid, evidence), outcome in opinions.items():
         if (sid not in texts or len(evidence) != 1 or outcome == 'supports_in_context' or chosen.get(sid) == evidence[0]
-                or sid in chosen and outcome != 'contradicts_in_context'):
+                or sid in chosen and outcome not in ('contradicts_in_context', 'omits_qualifications')):
             continue
-        message = 'AI 비교 의견(고른 근거가 아닌 원문 구절 기준) · ' + AI_LABELS[outcome]
+        message = OTHER_PASSAGE + AI_LABELS[outcome]
         passage = passages.get((sid, evidence[0]))
         finding = (pair_finding(message, dict(text=texts[sid]), passage) if passage
                    else ComparisonFinding(message, texts[sid]))

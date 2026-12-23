@@ -14,7 +14,7 @@ import sqlite3
 import ssl
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
@@ -23,6 +23,7 @@ from manual_sources import make_source
 from claim_review import review_claims
 import gemini_operating as gemini
 import gemini_usage as usage
+import gemini_wire as wire
 from gemini_wire import ENDPOINT, GeminiHTTPBody, encoded
 import semantic_session as session
 from tavily_provider import TavilyError, live_search
@@ -69,6 +70,82 @@ class FreeGeminiTests(unittest.TestCase):
     def rows(self):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute('SELECT purpose,status,input,output,thoughts FROM attempts ORDER BY rowid').fetchall()
+
+    def reserve(self, number, *, input_reserve=1000, output_reserve=1000):
+        usage.reserve(self.path, usage.configuration(), purpose='generation', request_id=str(number),
+                      digest=str(number), input_reserve=input_reserve, output_reserve=output_reserve)
+
+    def test_wire_uses_the_fixed_address_once_and_never_follows_a_redirect(self):
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value.read.return_value = b'{}'
+        opener.open.return_value.__enter__.return_value.status = 200
+        with patch('gemini_wire.request.build_opener', return_value=opener) as factory:
+            wire.post_gemini(b'{}', KEY)
+        request, = opener.open.call_args.args
+        self.assertEqual((opener.open.call_count, request.full_url), (1, wire.ENDPOINT))
+        self.assertNotIn(KEY, request.full_url)
+        self.assertEqual(opener.open.call_args.kwargs, {'timeout': wire.TIMEOUT_SECONDS})
+        redirect, = [h for h in factory.call_args.args if isinstance(h, type) and hasattr(h, 'redirect_request')]
+        self.assertIsNone(redirect().redirect_request(request, None, 302, '', {}, 'https://invalid.example'))
+        opener.open.return_value.__enter__.return_value.read.assert_called_once_with(wire.MAX_RESPONSE_BYTES + 1)
+
+    def test_an_oversized_answer_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'size limit'):
+            wire.decode(b' ' * wire.MAX_RESPONSE_BYTES + b'{}')
+
+    def test_confirmation_ends_after_eight_hours_and_at_pacific_midnight(self):
+        stamp = datetime(2026, 12, 23, 9, tzinfo=timezone.utc)  # 01:00 in Pacific time
+        late = datetime(2026, 12, 24, 7, 59, tzinfo=timezone.utc)  # 23:59 the same Pacific day
+        for confirmed, now, valid in ((stamp, stamp + timedelta(hours=7, minutes=59), True),
+                                      (stamp, stamp + timedelta(hours=8), False),
+                                      (stamp, stamp - timedelta(seconds=1), False),
+                                      (late, late + timedelta(minutes=2), False)):
+            with self.subTest(now=now), patch.dict(os.environ, {'GEMINI_FREE_CONFIRMED_AT': confirmed.isoformat()}):
+                if valid:
+                    usage.configuration(now)
+                else:
+                    self.assertRaises(usage.GeminiError, usage.configuration, now)
+
+    def test_a_launcher_value_above_the_app_cap_is_lowered_to_it(self):
+        huge = json.dumps({name: value * 1000 for name, value in usage.APP_LIMITS.items()})
+        with patch.dict(os.environ, {'GEMINI_FREE_LIMITS': huge}):
+            self.assertEqual(usage.configuration().limits, usage.APP_LIMITS)
+
+    def test_each_daily_token_cap_stops_the_next_request(self):
+        for name in ('input_tpd', 'output_tpd'):
+            limits = json.dumps(dict(usage.APP_LIMITS, rpm=10, **{name: 2000}))
+            with self.subTest(cap=name), patch.dict(os.environ, {'GEMINI_FREE_LIMITS': limits}):
+                with patch.dict(usage.APP_LIMITS, rpm=10):
+                    self.reserve(name + '-1', input_reserve=900, output_reserve=900)
+                    with self.assertRaisesRegex(usage.GeminiError, '상한'):
+                        self.reserve(name + '-2', input_reserve=1200, output_reserve=1200)
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute('DELETE FROM attempts')
+
+    def test_a_clock_set_back_does_not_free_the_quota(self):
+        self.reserve(1)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('UPDATE attempts SET started = started + 7200')
+        with self.assertRaisesRegex(usage.GeminiError, '시스템 시간'):
+            self.reserve(2)
+
+    def test_a_missing_or_damaged_ledger_sends_nothing(self):
+        body = self.body()
+        consent = self.approval(body)
+        for name, damage in (('damaged', lambda: self.path.write_bytes(b'not a ledger' * 100)),
+                             ('missing', self.path.unlink)):
+            damage()
+            with self.subTest(name), patch('gemini_operating.post_gemini') as post:
+                self.assertRaises(usage.GeminiError, gemini.send_generation, body, consent)
+                post.assert_not_called()
+
+    def test_the_ledger_keeps_no_key_or_text(self):
+        body = self.body()
+        with patch('gemini_operating.post_gemini', return_value=response(self.value)):
+            gemini.send_generation(body, self.approval(body))
+        raw = self.path.read_bytes()
+        for text in (KEY, '가상 정책 안내', '가상 공개 안내', '가상 정책을 안내합니다'):
+            self.assertNotIn(text.encode(), raw)
 
     def test_generation_keeps_korean_citations_usage_and_blocks_replay(self):
         body = self.body()

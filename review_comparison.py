@@ -16,10 +16,12 @@ HIGHLIGHTS = re.compile(
 )
 
 
-def highlighted(text):
-    def escape(s):
-        return re.sub(r'([\\`*_{}\[\]()#+.!<>|~&-])', r'\\\1', s)
+def escape(text):
+    """The text as plain characters inside Markdown: source text must not become a link, an image or formatting."""
+    return re.sub(r'([\\`*_{}\[\]()#+.!<>|~&-])', r'\\\1', text)
 
+
+def highlighted(text):
     parts = []
     cursor = 0
     for match in HIGHLIGHTS.finditer(text):

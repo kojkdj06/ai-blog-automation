@@ -79,12 +79,22 @@ def can_confirm_commentary(text):
     return bool(text) and not re.search(r'\d|\[자료 ID|[「『“"\'#]', text) and not comparison_topics(text)
 
 
+def doubted_texts(state):
+    """Sentences the AI comparison found to contradict a source or drop a condition: a person judges them with the
+    doubt in view, never as commentary only. Too little evidence is what one expects of real commentary."""
+    # final_review.DOUBTS; that module imports this one.
+    return {text for (text, _), outcome in (state.get('final_review_ai_doubts') or {}).items()
+            if outcome in ('contradicts_in_context', 'omits_qualifications')}
+
+
 def commentary_candidates(state, sentences):
     """(start, text) of sentences that are in scope, unlinked and eligible for a one-click commentary check."""
     selected = set((state.get('evidence_candidates') or {}).get('selections', {}))
     book = {row['start']: row for row in (state.get('evidence_candidates') or {}).get('sentences', ())}
+    doubted = doubted_texts(state)
     return [(start, text) for start, _, text in sentences
-            if sentence_scope(state, start, text)[0] in ('claim', 'uncertain') and can_confirm_commentary(text)
+            if text not in doubted and can_confirm_commentary(text)
+            and sentence_scope(state, start, text)[0] in ('claim', 'uncertain')
             and not (book.get(start) and book[start]['sentence_id'] in selected)]
 
 
