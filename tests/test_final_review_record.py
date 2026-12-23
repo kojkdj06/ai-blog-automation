@@ -199,6 +199,24 @@ class SavedReviewTests(unittest.TestCase):
         self.assertTrue(fr.apply_action(fresh, epoch, 'numbers', 'confirmed'))
         self.assertEqual(status(fresh), 'hold')  # 실패했던 항목은 되살린 뒤에도 직접 검토해야 통과한다
 
+    def test_reviewing_every_failed_item_by_hand_is_enough_to_save(self):
+        """안내대로 실패 항목을 모두 직접 기록했으면, 개인정보 확인 같은 다른 항목이 남아 있어도 저장된다."""
+        state = approved_state()
+        fail_ai(state)
+        epoch = fr.synchronize(state).epoch
+        self.assertTrue(fr.apply_action(state, epoch, 'privacy', 'clear'))
+        for item in sorted(fr.EVIDENCE_ITEMS):
+            self.assertTrue(record.withheld(state))
+            self.assertNotIn(record.KEY, saved_file(state)['v0.2'])
+            self.assertTrue(fr.apply_action(state, epoch, item, 'manual', '원문을 직접 대조함'))
+        self.assertFalse(record.withheld(state))
+        data = saved_file(state)
+        fresh = reopened(data)
+        self.assertEqual(record.restore(fresh, data), record.RESTORED)
+        self.assertEqual(status(fresh), 'hold')
+        self.assertTrue(fr.apply_action(fresh, fr.synchronize(fresh).epoch, 'privacy', 'confirmed'))
+        self.assertEqual(status(fresh), 'approved')
+
     def test_an_ai_doubt_and_the_judgments_made_on_it_survive_every_save(self):
         """독립 검토 재현: 저장하면 AI 경고가 사라지고, 경고를 보기 전에 누른 '일치'로 검수를 마칠 수 있었다."""
         def reopen(state):
@@ -458,7 +476,7 @@ class SavedReviewScreenTests(SimplifyAppBase):
         self.assert_status(app, '보류')
 
         def told():
-            return any('검수 판정은 작업 파일에 저장되지 않습니다' in w.value for w in app.warning)
+            return any('작업 파일에 저장되지 않습니다' in w.value for w in app.warning)
 
         self.assertTrue(told())
         self.assertFalse(any(b.label == '검수까지 저장' for b in app.button))

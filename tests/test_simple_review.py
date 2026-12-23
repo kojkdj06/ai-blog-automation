@@ -302,6 +302,38 @@ class SimpleReviewLogicTests(unittest.TestCase):
         state.pop('semantic_result')
         self.assertEqual(left(state), [])
 
+    def test_a_doubt_raised_before_the_evidence_is_linked_again_is_kept(self):
+        """3단계에서 원고를 고치고 AI 의미 대조부터 하면 그때는 근거 묶음이 없다. 4단계에서 다시 연결하면 보여야 한다."""
+        state = make_state()
+        ai_answers(state, 'supports_in_context')
+        state['semantic_result']['ai_result']['assessments'][0]['outcome'] = 'contradicts_in_context'
+        book = state.pop('evidence_candidates')
+        state['semantic_review'] = dict(sentences=book['sentences'])
+        fr.refresh_view(state, None, state['semantic_result'])
+        del state['semantic_result'], state['semantic_review']
+        state['evidence_candidates'] = book
+        self.assertEqual(['63%' in row['sentence']['text'] for row in doubted(state)], [True])
+
+    def test_a_doubt_wins_when_one_answer_disagrees_on_two_identical_sentences(self):
+        rows = [dict(sentence_id=sid, text='같은 문장입니다.') for sid in ('s1', 's2')]
+        for outcomes in (('contradicts_in_context', 'supports_in_context'),
+                         ('supports_in_context', 'contradicts_in_context')):
+            with self.subTest(outcomes):
+                state = dict(evidence_candidates=dict(sentences=rows))
+                fr.remember_doubts(state, dict(ai_result=dict(source_relations=[], assessments=[
+                    dict(sentence_id=row['sentence_id'], candidate_id='c', outcome=outcome)
+                    for row, outcome in zip(rows, outcomes)])))
+                self.assertEqual(state[fr.DOUBTS], {('같은 문장입니다.', ('c',)): 'contradicts_in_context'})
+
+    def test_a_conflict_reported_on_another_sentence_is_a_new_question(self):
+        state = make_state()
+        finish_everything(state)
+        for about in ('63%', '만족도 조사'):
+            ai_answers(state, 'supports_in_context', about=about, relation='potential_conflict')
+            self.assertEqual(left(state), ['② 자료 간 상충 확인'])
+            judge_doubted(state)
+            self.assertEqual(left(state), [])
+
 
 class SimpleReviewPageTests(unittest.TestCase):
     def test_page_renders_and_finish_is_disabled_until_judged(self):

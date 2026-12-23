@@ -108,9 +108,17 @@ class PublicationBuildTests(unittest.TestCase):
         a = self.a['source_id']
         usual = publication.build('제목', f'사실입니다. [자료 ID: {a}]', self.rows, DAY)
         for draft in (f'사실입니다. [자료 ID:{a}]', f'사실입니다. [자료ID : {a} ]', f'사실입니다. [자료 ID:\n{a}]',
-                      f'사실입니다.\n[자료 ID: {a}]', f'사실입니다.\n\n- [자료 ID: {a}]', f'사실입니다. ([자료 ID: {a}])'):
+                      f'사실입니다. [자료 id: {a}]', f'사실입니다.\n[자료 ID: {a}]', f'사실입니다.\n\n- [자료 ID: {a}]',
+                      f'사실입니다. ([자료 ID: {a}])', f'사실입니다([자료 ID: {a}]).'):
             with self.subTest(draft=draft):
                 self.assertEqual(publication.build('제목', draft, self.rows, DAY), usual)
+
+    def test_a_bracketed_list_of_citations_stays_with_its_own_sentence(self):
+        a, b = self.a['source_id'], self.b['source_id']
+        for marks in (f'[자료 ID: {a}][자료 ID: {b}]', f'([자료 ID: {a}], [자료 ID: {b}])', f'[자료 ID: {a}], [자료 ID: {b}]'):
+            with self.subTest(marks=marks):
+                result = publication.build('제목', f'하나입니다. 둘입니다. {marks} 셋입니다. 넷입니다.', self.rows, DAY)
+                self.assertTrue(result.html.startswith('<p>하나입니다. 둘입니다. [1][2]</p><p>셋입니다. 넷입니다.</p>'))
 
     def test_a_citation_in_or_under_a_heading_stays_with_the_heading(self):
         a, b = self.a['source_id'], self.b['source_id']
@@ -133,6 +141,7 @@ class PublicationBuildTests(unittest.TestCase):
                               (f'사실입니다.\n[자료 ID: {uuid4()}]', '등록 자료에 없는 자료 ID'),
                               (f'사실입니다. (자료 ID: {a})', '읽을 수 없는 인용 표기'),
                               (f'사실입니다. [자료 ID {a}]', '읽을 수 없는 인용 표기'),
+                              (f'사실입니다. ({a})', '읽을 수 없는 인용 표기'),
                               ('사실입니다. [자료 ID: ]', '읽을 수 없는 인용 표기')):
             with self.subTest(draft=draft), self.assertRaisesRegex(publication.PublicationError, reason):
                 publication.build('제목', draft, self.rows, DAY)

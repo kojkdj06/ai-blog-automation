@@ -260,13 +260,15 @@ def remember_doubts(state, meaning):
     same evidence replaces the doubt."""
     if not meaning:
         return
-    texts = {row['sentence_id']: row['text'] for row in _sentences(state)}
+    reviewed = (state.get('semantic_review') or {}).get('sentences', ())  # the evidence book may be missing or old
+    texts = {row['sentence_id']: row['text'] for row in (*_sentences(state), *reviewed)}
     doubts = dict(state.get(DOUBTS) or {})
-    for (sid, evidence), outcome in _result_opinions(meaning).items():
-        if sid in texts:
-            doubts.pop((texts[sid], evidence), None)
-            if outcome == 'potential_conflict' or len(evidence) == 1 and outcome != 'supports_in_context':
-                doubts[texts[sid], evidence] = outcome
+    opinions = {key: outcome for key, outcome in _result_opinions(meaning).items() if key[0] in texts}
+    for sid, evidence in opinions:
+        doubts.pop((texts[sid], evidence), None)
+    for (sid, evidence), outcome in opinions.items():  # the same sentence can stand twice in a draft
+        if outcome == 'potential_conflict' or len(evidence) == 1 and outcome != 'supports_in_context':
+            doubts[texts[sid], evidence] = outcome
     state[DOUBTS] = doubts
 
 
@@ -314,9 +316,27 @@ def comparison_issues(pairs, local, opinions, auto=frozenset()):
         finding = pair_finding('AI 비교 의견 · ' + AI_LABELS[outcome], sentence, candidate)
         for item in topics | {'source', 'conflicts'}:
             issues[item].append(finding)
-    if 'potential_conflict' in opinions.values():
-        issues['conflicts'].append(ComparisonFinding('AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.'))
     return issues
+
+
+def reported_conflicts(book, local, opinions):
+    """Conflicts between two sources that the AI comparison reported, each with its sentence and both passages.
+
+    A new report on another sentence must not look like one already judged. A passage that is no longer listed (its
+    source was removed) is left out, the report itself is not."""
+    texts, passages = {}, {}
+    for row in (*book.get('sentences', ()), *(local['sentences'] if local else ())):
+        texts[row['sentence_id']] = row['text']
+        for entry in (*row['candidates'], *row.get('review_candidates', ())):
+            candidate = entry.get('candidate', entry)
+            passages[row['sentence_id'], candidate['candidate_id']] = candidate
+    message, findings = 'AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.', []
+    for (sid, evidence), outcome in opinions.items():
+        if outcome == 'potential_conflict':
+            found = [passages[sid, one] for one in evidence if (sid, one) in passages]
+            findings += ([pair_finding(message, dict(text=texts[sid]), candidate) for candidate in found]
+                         or [ComparisonFinding(message, texts.get(sid, ''))])
+    return findings
 
 
 def comparison_coverage(state, pairs, count, local, meaning):
@@ -341,6 +361,7 @@ def comparison_coverage(state, pairs, count, local, meaning):
             needed[item].append(row)
 
     issues = comparison_issues(pairs, local, opinions, auto)
+    issues['conflicts'] += reported_conflicts(book, local, opinions)
     for item in EVIDENCE_ITEMS - {'conflicts'}:
         required = {row['sentence_id'] for row in needed[item]}
         shown[item] = [pair for pair in shown[item] if pair[0]['sentence_id'] in required]

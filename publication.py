@@ -16,8 +16,10 @@ from zoneinfo import ZoneInfo
 from case_evidence import split_inline_heading
 
 MARKER = re.compile(r'\[자료 ID: ([^\]\r\n]+)\]')
-_MARKER_SPELLINGS = re.compile(r'\[\s*자료\s*ID\s*[:：]\s*([^\]\r\n]+?)\s*\]')
-_UNREAD_MARKER = re.compile(r'(?:\[\s*자료\s*ID|자료\s*ID\s*[:：]).{0,20}', re.S)
+_MARKER_SPELLINGS = re.compile(r'\[\s*자료\s*ID\s*[:：]\s*([^\]\r\n]+?)\s*\]', re.I)
+_MARKER_LIST = re.compile(r'(\[자료 ID: [^\]\r\n]+\])\s*[,;·]\s*(?=\[자료 ID: )')
+_MARKERS_IN_BRACKETS = re.compile(r'\(\s*((?:\[자료 ID: [^\]\r\n]+\]\s*)+)\)')
+_UNREAD_MARKER = re.compile(r'(?:\[\s*자료\s*ID|자료\s*ID\s*[:：]).{0,20}', re.S | re.I)
 NOTICE_SUPPORT = '신청·이용 전 공식 자료를 확인하세요.'
 NOTICE_GENERAL = '자세한 내용은 아래 공식 자료를 확인하세요.'
 NOTICE = NOTICE_SUPPORT  # kept for older callers
@@ -297,6 +299,7 @@ def build(title, draft, sources, base_date=None):
         raise PublicationError('작성 기준일이 올바르지 않습니다.')
     registered = {row['source_id']: citation(row) for row in sources}
     draft = _MARKER_SPELLINGS.sub(lambda found: f'[자료 ID: {found.group(1)}]', draft)
+    draft = _MARKERS_IN_BRACKETS.sub(r'\1', _MARKER_LIST.sub(r'\1', draft))  # "([자료 ID: …], [자료 ID: …])"
     cited = _cited_ids(draft)
     if any(source_id not in registered for source_id in cited):
         raise PublicationError('등록 자료에 없는 자료 ID가 원고에 있습니다. 최종 검수를 다시 확인하세요.')
@@ -346,9 +349,10 @@ def build(title, draft, sources, base_date=None):
         else:
             text_parts.append('## ' + content if kind == 'h' else content)
     text = '\n\n'.join(text_parts) + '\n\n작성 기준일: ' + day + '\n' + notice
-    unread = _UNREAD_MARKER.search(text)
+    unread = [found.group(0) for found in _UNREAD_MARKER.finditer(text)]
+    unread += [source_id for source_id in registered if source_id in title + ' ' + text]
     if unread:
-        raise PublicationError('읽을 수 없는 인용 표기가 원고에 있습니다: "' + ' '.join(unread.group(0).split()) + '…" '
+        raise PublicationError('읽을 수 없는 인용 표기가 원고에 있습니다: "' + ' '.join(unread[0].split()) + '…" '
                                '"3. 원고 작성 및 편집"에서 [자료 ID: …] 형식으로 고치거나 지운 뒤 다시 검수하세요.')
     lines = [f'[{number}] ' + _label(registered[source_id]) + (
         ' · ' + registered[source_id]['url'] if registered[source_id]['url'] else '')

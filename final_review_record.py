@@ -38,14 +38,14 @@ def _current(state):
     return session, scope
 
 
-def _failing(state, session):
-    """AI 검토 실패가 풀리지 않아 보류 중인 검수. 남기지도 옮기지도 않고 처음부터 검수하게 한다.
+def _failing(session):
+    """AI 검토 실패 때문에 보류 중인 검수. 남기지도 옮기지도 않고 처음부터 검수하게 한다.
 
-    실패 사실은 세션에만 있어서, 판정만 남기면 다시 열었을 때 실패가 없던 것처럼 보인다."""
+    실패 사실은 세션에만 있어서, 판정만 남기면 다시 열었을 때 실패가 없던 것처럼 보인다. 실패한 항목을 사람이 모두
+    직접 검토해 기록했으면 실패 때문에 보류하는 것이 아니다."""
     failure = session.observed_failure
-    return failure is not None and not failure.resolved and decide(
-        session.reviews, failed_items=session.pending_items, has_draft=bool(state.get('draft', '').strip()),
-        has_source=bool(state.get('manual_sources')))[0] == 'hold'
+    reasons = decide(session.reviews, failed_items=session.pending_items)[1]
+    return failure is not None and not failure.resolved and any(code == 'ai_failure' for code, _ in reasons)
 
 
 def _progress(data, epoch):
@@ -78,13 +78,13 @@ def _record(state, session, scope):
 def capture(state):
     """지금 검수에서 파일에 남길 판정(JSON 값). 남길 것이 없으면 None. 세션은 바꾸지 않는다."""
     current = _current(state)
-    return None if current is None or _failing(state, current[0]) else _record(state, *current)
+    return None if current is None or _failing(current[0]) else _record(state, *current)
 
 
 def withheld(state):
     """판정이 있는데도 AI 검토 실패로 보류 중이라 파일에 남기지 않는 상태(화면 안내용)."""
     current = _current(state)
-    return current is not None and _failing(state, current[0]) and _record(state, *current) is not None
+    return current is not None and _failing(current[0]) and _record(state, *current) is not None
 
 
 def content_revision(data):
@@ -107,7 +107,7 @@ def attach(state, data):
 def rebind(state, work_id, documents):
     """'새 작업 저장'으로 작업 ID만 바뀔 때 현재 검수를 새 ID로 옮긴다. 옮길 검수가 없으면 ID만 바꾼다."""
     current = _current(state)
-    movable = current is not None and not _failing(state, current[0])
+    movable = current is not None and not _failing(current[0])
     state['active_work_id'], state['document_states'] = work_id, documents
     if not movable:
         return False
