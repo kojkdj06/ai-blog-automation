@@ -38,6 +38,13 @@ class SourceFirstPairTests(unittest.TestCase):
         self.assertEqual(texts[0], '**원고**')
         self.assertEqual(texts[2], '**등록 원문 발췌**')
 
+    def test_percent_followed_by_a_letter_does_not_leave_asterisks_on_the_screen(self):
+        """'**89%**가'는 굵게 바뀌지 않고 별표가 그대로 보인다(마크다운 규칙). 기호는 굵은 글씨 밖에 둔다."""
+        from review_comparison import highlighted
+        for text, shown in (('조사에서는 89%가 만족', '조사에서는 **89**%가 만족'), ('100％다', '**100**％다'),
+                            ('직원 63% 이상의', '직원 **63**% **이상**의')):
+            self.assertEqual(highlighted(text), shown)
+
 
 class ConflictFindingTests(unittest.TestCase):
     def test_groups_by_message_with_pairs_once(self):

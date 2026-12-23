@@ -25,8 +25,10 @@ def highlighted(text):
     parts = []
     cursor = 0
     for match in HIGHLIGHTS.finditer(text):
-        parts.extend((escape(text[cursor:match.start()]), '**' + escape(match[0]) + '**'))
-        cursor = match.end()
+        # Markdown does not close bold between '%' and a letter ("89%가"), so the sign stays outside.
+        value = match[0].rstrip('%％ ')
+        parts.extend((escape(text[cursor:match.start()]), '**' + escape(value) + '**'))
+        cursor = match.start() + len(value)
     parts.append(escape(text[cursor:]))
     return ''.join(parts)
 
