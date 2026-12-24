@@ -163,7 +163,10 @@ def _usage(request_id):
 
 
 def run(method, body, topic, rows, target):
-    """한 건 보내고 성공·실패와 관계없이 결과를 파일로 남긴다. 다시 보내지 않는다."""
+    """한 건 보내고 성공·실패와 관계없이 결과를 파일로 남긴다. 다시 보내지 않는다.
+
+    보내기 전에 막히면(하루 한도, 확인 시간 만료 등) 원장에 기록이 없다. 그때는 파일을 남기지 않아 나중에 다시 누를 수 있다.
+    """
     request_id, raw = str(uuid4()), []
     result = dict(method=method, at=datetime.now(timezone.utc).isoformat(timespec='seconds'), topic=topic,
                   request_sha256=request_hash(body), request_bytes=len(body),
@@ -183,6 +186,8 @@ def run(method, body, topic, rows, target):
     except GeminiError as error:
         result['error'] = str(error)
     result.update(raw=raw[0] if raw else '', usage=_usage(request_id))
+    if not result['usage']:
+        return result
     target.parent.mkdir(exist_ok=True)
     with target.open('x', encoding='utf-8') as output:
         json.dump(result, output, ensure_ascii=False, indent=1)
@@ -249,6 +254,9 @@ def main():
                 with st.spinner('만드는 중입니다. 창을 닫지 마세요.'):
                     result = run(method, body, topic, rows, target)
             else:
+                continue
+            if not target.exists():
+                st.error(f'{result["error"]} 아직 보내지 않았습니다(호출 0건). 시간이나 창 상태를 확인한 뒤 다시 누를 수 있습니다.')
                 continue
             st.caption(f'결과 파일: {target.name} · 사용량 {result["usage"]}')
             if result.get('error'):

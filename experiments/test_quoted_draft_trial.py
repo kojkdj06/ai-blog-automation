@@ -181,6 +181,21 @@ class ScreenTests(unittest.TestCase):
             self.ledger.unlink()
             usage.initialize(self.ledger)
 
+    def test_a_refusal_before_sending_leaves_the_button(self):
+        ids = [row['source_id'] for row in ROWS]
+        value = dict(draft=f'가상 원고 문장입니다 [자료 ID: {ids[0]}].', source_ids=ids[:1])
+        with patch('gemini_operating.post_gemini', return_value=response(value)) as post:
+            with patch.dict(usage.APP_LIMITS, output_tpd=4000), patch.dict(
+                    os.environ, GEMINI_FREE_LIMITS=json.dumps(dict(usage.APP_LIMITS, output_tpd=4000))):
+                app = self.open()
+                self.click(app)
+                self.assertEqual((post.call_count, self.attempts(), len(app.error)), (0, [], 1))
+                self.assertIn('호출 0건', app.error[0].value)
+            self.assertFalse(list((self.root / 'trial_results').glob('*-3.json')))
+            self.click(self.open())
+            self.assertEqual(post.call_count, 1)
+        self.assertEqual(self.saved()['draft'], value['draft'])
+
     def test_the_quoted_request_names_sources_without_their_ids(self):
         body = json.loads(trial.prepare_quoted('가상 비교 주제', ROWS, root=self.root))
         sent = body['contents'][0]['parts'][0]['text']
