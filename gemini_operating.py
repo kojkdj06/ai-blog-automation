@@ -72,7 +72,7 @@ DIAGNOSTIC_MESSAGES = {
     'HTTP_401': 'Gemini 인증 또는 접근 권한이 거부됐습니다.',
     'HTTP_403': 'Gemini 인증 또는 접근 권한이 거부됐습니다.',
     'HTTP_404': 'Gemini 요청 경로 또는 모델을 확인하세요.',
-    'HTTP_429': 'Gemini HTTP 429. 무료 한도를 확인하세요. 오늘 자동 재시도하지 않습니다.',
+    'HTTP_429': 'Gemini HTTP 429. 무료 한도를 확인하세요. 다음 초기화까지 앱이 전송을 막습니다.',
     'HTTP_5XX': 'Gemini 서버가 오류를 반환했습니다. 시도 기록을 유지합니다.',
     'RESPONSE_JSON': 'Gemini 외부 응답을 제한된 JSON 객체로 읽을 수 없습니다.',
     'USAGE_MISSING': 'Gemini 사용량 필드가 없거나 유효하지 않습니다.',
@@ -267,7 +267,7 @@ def _input_reservation(body, kind):
 
 def prepare_generation(topic, references, sources, *, root):
     if references.strip():
-        raise GeminiError('확인되지 않은 참고 메모는 전송할 수 없습니다. 공개 원문을 선택하거나 수동 작성하세요.')
+        raise GeminiError('1단계 "참고자료" 칸에 내용이 있으면 전송하지 않습니다. 칸을 비우고 공개 원문을 선택하세요.')
     if type(topic) is str and len(topic.strip()) > MAX_TOPIC_CHARS:
         raise GeminiError(TOPIC_TOO_LONG)  # the topic check allows privacy words, so keep it a title, not a body
     build_generation_input(topic, '', sources, max_chars=1)  # validates the sources before any further work
@@ -373,8 +373,9 @@ def limit_details(now=None):
     ]
     try:
         lines.append(quota_status())
-    except GeminiError:
-        lines.append('오늘 사용 건수: 오늘 한도 확인 전이라 표시할 수 없습니다. 초기화 뒤에는 앱을 다시 실행하세요.')
+    except GeminiError as failure:
+        lines.append('오늘 사용 건수: 표시할 수 없습니다. ' + str(failure) +
+                     ' 한도가 초기화됐거나 앱을 켠 지 8시간이 넘었으면 앱을 다시 실행하세요.')
     return lines
 
 

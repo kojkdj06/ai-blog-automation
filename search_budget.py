@@ -39,7 +39,7 @@ class CreditLedger:
     def connect(self):
         # Read/write existing file only, even if it disappears during connection.
         if not self.path.is_file():
-            raise BudgetError('무료 사용량 원장이 없습니다. 사용 기간·기존 사용량·예약량을 먼저 확인해야 합니다.')
+            raise BudgetError('이번 달 무료 사용량 원장이 아직 없습니다. 2단계 맨 위 "자료 찾기"로 이번 달 첫 검색을 하면 만들어집니다.')
         return sqlite3.connect(self.path.absolute().as_uri() + '?mode=rw', uri=True, timeout=5)
 
     @contextmanager

@@ -36,7 +36,7 @@ def validate_generation_text(topic, references):
     if type(references) is not str:
         raise ValueError('참고자료는 문자열이어야 합니다.')
     if len(topic) > 500 or len(references) > 10000:
-        raise ValueError('주제는 500자, 참고 메모는 10,000자 이내로 입력하세요.')
+        raise ValueError('주제는 500자, 참고자료는 10,000자 이내로 입력하세요.')
 
 
 MAX_EXCERPT_CHARS = 8000
@@ -54,11 +54,11 @@ def build_generation_input(topic, references, manual_sources, *, max_chars=600):
     validate_generation_text(topic, references)
     validate_sources(manual_sources)
     if not manual_sources:
-        raise ValueError('원문 텍스트가 있는 사용자 자료를 먼저 등록하세요. URL이나 참고 메모만으로 원문을 확인하지 않습니다.')
+        raise ValueError('원문 텍스트가 있는 사용자 자료를 먼저 등록하세요. URL이나 참고자료 칸의 글만으로 원문을 확인하지 않습니다.')
     if type(max_chars) is not int or not 1 <= max_chars <= MAX_EXCERPT_CHARS:
         raise ValueError('자료당 전달 글자 수가 올바르지 않습니다.')
     if len(manual_sources) > 8:
-        raise ValueError('가상 원고 생성은 등록 자료 8개까지 지원합니다.')
+        raise ValueError('원고 생성은 등록 자료 8개까지 지원합니다.')
     excerpts = []
     for row in manual_sources:
         # The noise-trimmed copy is what the model sees; offsets refer to it. Evidence review keeps using

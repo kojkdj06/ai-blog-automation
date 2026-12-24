@@ -126,7 +126,7 @@ class RevisionAppTests(unittest.TestCase):
     def test_editor_guidance_and_distinct_edit_history_behaviors(self):
         section = next(c for c in self.app.main.children.values()
                        if c.type == 'flex_container' and any(
-                           h.value == '3. 원고 작성 및 편집' for h in c.get('header')))
+                           h.value == '3. 원고 만들기' for h in c.get('header')))
         self.assertIn(
             "전체 원고 입력창에서 직접 수정한 내용은 문장 수정 이력에 기록되지 않습니다. 수정 이력을 남기려면 4. 검수·게시용 원고 화면의 문장별 '이 문장 고치기'를 이용하세요.",
             [c.value for c in section.get('caption')])

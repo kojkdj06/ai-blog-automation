@@ -78,6 +78,7 @@ REVIEW_RECORD_IGNORED = ('이 파일에 저장된 검수 기록은 지금 원고
                          '"4. 검수·게시용 원고"에서 다시 검수하세요.')
 REVIEW_WITHHELD = ('AI 의미 대조가 실패해 보류 중인 검수 판정과 AI 의심 표시는 작업 파일에 저장되지 않습니다. 고급 메뉴 "사실 검토"에서 '
                    'AI 의미 대조를 다시 마치거나, "최종 검수(고급)"에서 해당 항목을 원문으로 직접 검토해 기록한 뒤 저장하세요.')
+SAVE_HINT = '1단계의 "새 작업 저장"(이미 저장한 작업이면 "기존 작업 변경사항 저장")을 누르세요.'
 
 
 def guard_restore_callback(callback):
@@ -377,7 +378,8 @@ def run_local_checks():
             raise RuntimeError('local review missing')
         state['auto_check_order'].append('local_review')
     except Exception:
-        state['auto_check_error'] = '자동 점검 일부를 실행하지 못했습니다. 4. 근거 확인 화면에서 직접 실행하세요.'
+        state['auto_check_error'] = ('자동 점검 일부를 실행하지 못했습니다. 왼쪽 아래 "고급 메뉴 보기"를 켜고 '
+                                     f'"{PAGES["facts"]}" 화면에서 직접 실행하세요.')
 
 
 @guard_restore_callback
@@ -670,7 +672,7 @@ def submit_manual(prefix, source_id=None):
         rows = rows + [row]
     st.session_state['manual_sources'] = rows
     invalidate_manual_review()
-    st.session_state['manual_success'] = "자료를 반영했습니다. 작업 저장 버튼으로 파일에 저장하세요."
+    st.session_state['manual_success'] = '자료를 반영했습니다. 파일에 남기려면 ' + SAVE_HINT
 
 
 @guard_restore_callback
@@ -1479,7 +1481,7 @@ def save_loaded_work(filename):
 
 
 def render_home_controls():
-    st.header("1. 작업 입력 및 저장·불러오기")
+    st.header(PAGES['home'])
     bind(st.text_input, "블로그 주제", key="topic", on_change=propose_topic)
     render_topic_transition()
     render_topic_review()
@@ -1580,7 +1582,8 @@ def render_tavily_approval(topic):
 
 
 def show_tavily_status():
-    kind, message = st.session_state.get('tavily_status', ('warning', '실제 검색을 먼저 승인하세요.'))
+    kind, message = st.session_state.get('tavily_status', (
+        'warning', '아직 승인한 Tavily 검색이 없습니다. 맨 위 "자료 찾기"를 썼다면 여기서 따로 검색하지 않아도 됩니다.'))
     {'success': st.success, 'error': st.error, 'warning': st.warning, 'pending': st.info}[kind](message)
 
 
@@ -1676,7 +1679,7 @@ SEARCH_MODE_LABELS = {"tavily": "Tavily (기본 · 1회 승인 후 실행)", "mo
 
 
 def render_sources():
-    st.header("2. 자료 검색 및 원문 수집")
+    st.header(PAGES['sources'])
     if transition_pending(st.session_state):
         st.warning(TOPIC_BLOCKED)
         return
@@ -1736,11 +1739,16 @@ def render_sources():
     if mode == 'tavily':
         show_tavily_status()
     sources = st.session_state.get("sources", [])
+    if mode == "mock" or sources:
+        st.warning("Mock 자료 안내: 연습용 자료 — 실제 원문 아님. Mock 검색 결과는 실제 글의 근거로 쓸 수 없습니다.")
     if st.session_state.get("common_search_results"):
         st.warning("실제 검색 결과의 요약 — 원문 미확보 / 사실 검증 미완료. Mock 검증기로 전달하지 않습니다.")
     book = ensure_document_states()
     results = active_results()
-    if not results:
+    if not results and mode == "tavily" and st.session_state.get("find_results"):
+        st.info("자료 찾기 결과는 이 화면 맨 위 목록에 있습니다. 체크를 확인하고 \"선택 자료 수집\"을 누르세요. "
+                "여기에는 \"Tavily 검색 실행\"의 결과만 나옵니다.")
+    elif not results:
         st.info("검색 자료가 없습니다. 맨 위 \"자료 찾기\"를 누르거나 Tavily 검색을 승인·실행하세요."
                 if mode == "tavily" else "검색 자료가 없습니다. Mock 검색을 실행하거나 다른 시나리오를 선택하세요.")
     else:
@@ -1766,17 +1774,22 @@ def render_sources():
             # Reserve the status position before the action while showing its latest outcome.
             status = st.empty()
             availability = st.empty()
-            label = "Mock 원문 수집" if result.provider == "mock" else "실제 수집 비활성 사유 기록"
+            label = "Mock 원문 수집" if result.provider == "mock" else "원문 수집 방법 보기"
             if action_button(st.button, label, key="collect_" + book["search_run_id"] + "_" + key):
                 book = attempt_mock(book, result)
                 st.session_state["document_states"] = book
                 st.session_state["checked"] = None
             entry = book["results"][key]
-            status.write("원문 수집: " + state_label(entry))
-            availability.caption("원문 근거 사실 검증: 미완료 / 문서 참조: " + {
-                "unavailable": "확보되지 않음", "mock_fixture": "연습용 자료만 확보",
-                "unconfirmed_reference": "저장된 원문 참조 확인 필요",
-            }[document_availability(entry)])
+            if result.provider == "mock":
+                status.write("원문 수집: " + state_label(entry))
+                availability.caption("원문 근거 사실 검증: 미완료 / 문서 참조: " + {
+                    "unavailable": "확보되지 않음", "mock_fixture": "연습용 자료만 확보",
+                    "unconfirmed_reference": "저장된 원문 참조 확인 필요",
+                }[document_availability(entry)])
+            else:
+                # A real page is fetched and registered below, never from this card, so the card cannot show that state.
+                status.write("원문 수집: 이 칸에서는 하지 않습니다. 아래 \"웹 원문 일괄 수집·등록\"을 쓰세요.")
+                availability.caption("원문 근거 사실 검증: 미완료 / 수집한 원문은 이 화면 아래쪽 등록 자료 목록에 나옵니다.")
             if entry["attempts"]:
                 doc = entry["attempts"][-1]["document"]
                 if doc.get("error_reason"):
@@ -1809,8 +1822,8 @@ def render_sources():
         with st.container(border=True):
             st.text(row['title'])
             st.text('출처: ' + row['publisher'])
-            st.info('사용자 제공 원문 — 사실 검증 전')
-            st.text(('URL 미확인: ' + row['url']) if row['url'] else '원문 URL: 미입력')
+            st.info('등록 원문 — 사실 검증 전')
+            st.text('원문 URL: ' + (row['url'] or '미입력'))
             st.text('발행일: ' + (row['published_at'] or '미입력'))
             st.caption('자료 등록 시각: ' + row['registered_at'])
             with st.expander('등록 원문 보기', expanded=False):
@@ -1862,7 +1875,7 @@ def render_check_summary(review):
         columns[3].metric('수치·날짜 불일치 의심', summary['mismatches'])
         if book and summary['auto_linked']:
             st.caption(f"자동 연결 {summary['auto_linked']}문장 · 인용한 자료의 구절과 표현이 크게 겹치고 수치가 모두 있는 문장입니다. "
-                       '최종 검수 화면에서 원문과 나란히 볼 수 있습니다.')
+                       f'"{PAGES["final_simple"]}" 화면에서 원문과 나란히 볼 수 있습니다.')
         if summary['commentary']:
             st.caption(f"사람이 해설·의견 문장으로 확인한 문장 {summary['commentary']}개")
         for warning in summary['quality_warnings']:
@@ -1884,11 +1897,15 @@ def render_check_summary(review):
                           key='confirm_commentary_' + book['context_revision'],
                           on_click=confirm_commentary_sentences, args=([start for start, _ in eligible],))
             st.caption('직접 읽고 사실 주장이 없는 경우에만 누르세요. 확인한 문장은 최종 검수의 근거 연결 대상에서 빠집니다.')
-        st.caption('근거 후보는 원문과 글자가 겹치는 구절일 뿐입니다. 원문 대조와 최종 검수 3단계는 사람이 합니다.')
+        st.caption('근거 후보는 원문과 글자가 겹치는 구절일 뿐입니다. 원문 대조와 최종 검수는 사람이 합니다.')
+
+
+# 'Mock (기본)'은 세션에 쓰이는 값이라 그대로 두고 화면 이름만 바꾼다. 무료 모드에서는 Gemini가 처음 값이다.
+GENERATION_MODE_LABELS = {'Mock (기본)': 'Mock (연습용 예시 원고 · 외부 호출 없음)', AI_GENERATION_MODE: AI_GENERATION_MODE}
 
 
 def render_draft(semantic=None):
-    st.header("3. 원고 작성 및 편집")
+    st.header(PAGES['draft'])
     render_check_summary(semantic[0] if semantic else None)
     pending = transition_pending(st.session_state)
     owner = request_owner(st.session_state)
@@ -1896,7 +1913,8 @@ def render_draft(semantic=None):
     references = st.session_state.get("references", "")
     sources = st.session_state.get("sources", [])
 
-    generation_mode = bind(st.selectbox, '원고 생성 방식', ['Mock (기본)', AI_GENERATION_MODE], key='generation_mode')
+    generation_mode = bind(st.selectbox, '원고 생성 방식', list(GENERATION_MODE_LABELS),
+                           format_func=GENERATION_MODE_LABELS.get, key='generation_mode')
     registered = st.session_state.get('manual_sources', [])
     if pending:
         st.warning(TOPIC_BLOCKED)
@@ -1914,7 +1932,7 @@ def render_draft(semantic=None):
         bind(st.multiselect, 'AI 원고 생성에 사용할 등록 자료', list(registered_by_id),
                        format_func=names.get, key='ai_generation_source_ids')
         st.caption('등록 자료에서 최대 8건을 선택하세요. 검색 요약과 Mock 검색 결과는 선택할 수 없습니다.')
-        st.warning('Gemini에 주제·자료 제목·구절과 문맥을 전송합니다. HTTPS 공개 원문만 선택하세요. 참고 메모가 있으면 전송이 차단됩니다.')
+        st.warning('Gemini에 주제·자료 제목·구절과 문맥을 전송합니다. HTTPS 공개 원문만 선택하세요. 1단계 "참고자료" 칸에 내용이 있으면 전송이 차단됩니다.')
         st.caption('생성 결과는 미검증 초안입니다. 민감한 정보는 전송 전에 제외하세요. 자동 재시도하지 않습니다.')
         with st.expander('생성 한도·설정 상세', expanded=False):
             st.text(chr(10).join(gemini.limit_details()))
@@ -1927,10 +1945,10 @@ def render_draft(semantic=None):
                 if registered:
                     generated = generate_draft(topic, references, sources, manual_sources=registered)
                 else:
-                    st.info('등록된 사용자 원문이 없어 기존 Mock 예시를 생성합니다. 참고 메모·URL은 수집하거나 검증하지 않습니다.')
+                    st.info('등록된 사용자 원문이 없어 기존 Mock 예시를 생성합니다. 참고자료 칸의 글과 URL은 수집하거나 검증하지 않습니다.')
                     generated = generate_draft(topic, references, sources)
             except ValueError:
-                st.error(NO_TOPIC if not topic.strip() else '생성 입력을 확인하세요. 주제는 필수이며 500자, 참고 메모는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
+                st.error(NO_TOPIC if not topic.strip() else '생성 입력을 확인하세요. 주제는 필수이며 500자, 참고자료는 10,000자, 등록 자료는 8개까지 지원합니다. 자료 형식과 원문도 확인하세요.')
             else:
                 if not owns_response(st.session_state, owner):
                     return
@@ -1972,7 +1990,7 @@ def render_draft(semantic=None):
 
 
 def render_facts(semantic):
-    st.header("4. 근거 확인 및 원고 검토")
+    st.header(PAGES['facts'])
     sources = st.session_state.get("sources", [])
     st.subheader('문장별 근거 후보 확인')
     if 'revision_error' in st.session_state:
@@ -2092,7 +2110,7 @@ def render_facts(semantic):
                              on_change=guarded(st.session_state, st.session_state.get(VISIT), choose_candidate,
                                                (choice_key, sentence['sentence_id'], candidates['context_revision'])))
                 render_sentence_revision(sentence, candidates)
-        st.caption('선택은 검토용 연결입니다. 작업 저장 버튼으로 파일에 저장하세요. 실제 사실 검증은 미완료이며 게시할 수 없습니다.')
+        st.caption('선택은 검토용 연결이며 사실 검증이 아닙니다. 파일에 남기려면 ' + SAVE_HINT)
     st.subheader("Mock 규칙 재검증 — 실제 원문 검증 아님")
     if action_button(st.button, "원고 재검증"):
         st.session_state["verification"] = validate(st.session_state["draft"], sources)
@@ -2120,7 +2138,8 @@ def render_facts(semantic):
     readiness = evidence_status(ensure_document_states(),
         st.session_state.get("approval", False) and st.session_state.get("approved_version") == draft_version())
     st.write("사용자 승인 (현재 원고 버전): " + ("승인됨" if readiness["user_approval_current"] else "미승인"))
-    st.info("게시 가능 여부: 불가 — 근거 재검토가 필요합니다.")
+    st.info('이 화면의 재검증과 사용자 승인은 게시 조건이 아닙니다. '
+            f'게시용 원고와 Blogger 비공개 초안은 "{PAGES["final_simple"]}"에서 최종 검수를 마쳐야 만들 수 있습니다.')
 
     render_semantic_review(st.session_state, data_dir.parent, prepared_view=semantic)
     render_records(st.session_state)
@@ -2418,7 +2437,6 @@ if visible('home'):
     next_step_button(state, 'home')
 if visible('sources'):
     source_stamp = work_stamp()
-    st.warning("Mock 자료 안내: 연습용 자료 — 실제 원문 아님. Mock 규칙 검증과 사용자 승인만으로는 게시할 수 없습니다.")
     with ui_style.card(st, 'sources'):
         render_sources()
     if source_stamp != work_stamp():

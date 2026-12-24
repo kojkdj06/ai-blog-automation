@@ -9,6 +9,7 @@ import re
 from candidate_analysis import missing_schedule_dates, numeric_values
 from case_evidence import is_heading_line
 from evidence_candidates import spans
+from review_comparison import KINDS
 
 MISMATCH = '수치·날짜 불일치 의심'
 NO_EVIDENCE = '근거 후보 없음'
@@ -88,7 +89,7 @@ def build(review, *, title='', draft='', topic='', sources=(), book=None, commen
     if diagnostics['duplicates']:
         warnings.append(f"같은 문장이 반복됩니다 ({len(diagnostics['duplicates'])}종)")
     for key in diagnostics['differences']:
-        warnings.append('제목과 본문의 수치·날짜가 다릅니다: ' + key)
+        warnings.append('제목과 본문의 수치·날짜가 다릅니다: ' + KINDS[key])
     missing = missing_schedule_dates(topic, draft, list(sources))
     if missing:
         warnings.append(f'일정 관련 원문의 날짜 {len(missing)}개가 원고에 없습니다')

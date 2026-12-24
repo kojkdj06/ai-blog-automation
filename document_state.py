@@ -82,7 +82,7 @@ def attempt_mock(book,source,fetcher=None):
     # UI 경로는 Mock 수집기만 사용합니다. 실제 공급자는 호출하지 않습니다.
     if source.provider!='mock' or source.metadata.get('mock') is not True:
         document=FetchedDocument(source.source_id,original_url=source.url,method='real',access_status='blocked',
-            error_type='actual_collection_disabled',error_reason='앱의 실제 원문 수집은 비활성입니다. 검색 요약은 원문을 대신하지 않습니다.')
+            error_type='actual_collection_disabled',error_reason='실제 원문은 이 칸이 아니라 아래 "웹 원문 일괄 수집·등록"에서 수집합니다. 검색 요약은 원문을 대신하지 않습니다.')
     else:
         try:
             document=(fetcher or MockDocumentFetcher()).fetch(source)

@@ -265,7 +265,7 @@ class GeminiDefaultsTests(SimplifyAppBase):
         with patch('gemini_operating.post_gemini') as post:
             app = self.start([self.source], references='참고 메모')
             self.assertIsNone(app.session_state.get('ai_generation_prepared'))
-            self.assertTrue(any('참고 메모' in e.value for e in app.error))
+            self.assertTrue(any('"참고자료" 칸' in e.value for e in app.error))
             self.assertIsNotNone(self.button(app, 'AI 원고 생성 요청 다시 준비'))
             post.assert_not_called()
 
