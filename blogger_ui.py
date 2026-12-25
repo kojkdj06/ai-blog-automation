@@ -18,9 +18,13 @@ from manual_sources import revision as sources_revision
 import publication
 from recovery_restore import restore_incomplete
 from review_scope import scope_binding
-from workspace_ui import action_button, bind
+from workspace_ui import PAGES, action_button, bind
 
 MAX_CONFIG_BYTES = 64 * 1024
+# The other launchers start with Google's hosts blocked (network_guard), so connecting there always fails.
+LAUNCHER_HINT = ('Google 연결은 "AI블로그-Gemini무료-Blogger초안-실행"으로 켠 앱에서만 됩니다. '
+                 '다른 실행 파일로 켰다면 앱을 끄고 이 파일로 다시 켜세요. '
+                 f'연결하지 않아도 "{PAGES["final_simple"]}"의 게시용 원고를 복사해 직접 올릴 수 있습니다.')
 CONTENT_CHANGED = '전송 내용이 변경되었습니다. 내용을 다시 확인하고 승인해 주세요.'
 RECONFIRMATION_NEEDED = ('원고·검토 입력·등록 자료·작성 기준일 또는 대상이 바뀌어 이전 확인이 해제됐습니다. '
                          '현재 미리보기를 확인한 뒤 다시 승인하세요.')
@@ -362,7 +366,7 @@ def summary(state):
     if runtime is not None and runtime.uncertain:
         return '결과 불확정', 'Blogger 관리자에서 초안 생성 여부를 먼저 확인하세요.'
     if runtime is None or not runtime.connection.connected:
-        return '연결 전', 'Blogger 화면에서 Google 계정을 연결하세요.'
+        return '연결 전', '4단계의 게시용 원고를 복사해 직접 올리거나, Blogger 화면에서 Google 계정을 연결하세요.'
     if runtime.selection is None:
         return '대상 선택 전', 'Blogger 화면에서 블로그를 조회하고 선택하세요.'
     try:
@@ -388,7 +392,7 @@ def render(state, root):
     import streamlit as st
     if restore_incomplete(state):
         return '확인 불가', '복구 상태를 확인하세요.'
-    st.header('7. Blogger 비공개 초안 임시저장')
+    st.header(PAGES['blogger'])
     st.warning('Blogger 서버에 비공개 초안으로만 전송합니다. 핵심 사실·수치·날짜를 직접 확인한 뒤 별도로 동의하세요.')
     st.caption('연결과 승인은 세션에서만 유지됩니다. 같은 사용자·원장 경로의 이전 전송 시도는 앱을 다시 열어도 차단합니다.')
     try:
@@ -404,6 +408,8 @@ def render(state, root):
         if key not in state:
             state[key] = str(uuid.uuid4())
     callback = lambda name, token=None: action(state, root, name, token)
+    if not runtime.connection.connected:
+        st.info(LAUNCHER_HINT)
     bind(st.text_input, '저장소 밖 Desktop OAuth JSON 파일의 절대 경로', key='blogger_config_path',
                   on_change=callback, args=('path',))
     st.caption('설정은 이 PC의 신뢰 가능한 사용자 전용 폴더에 두세요. 경로 입력만으로 파일을 읽거나 로그인하지 않습니다.')

@@ -309,7 +309,7 @@ def build(title, draft, sources, base_date=None):
                           [(' '.join(MARKER.sub(' ', content).split()), _cited_ids(content))]))
     used = [source_id for _, content in structure for _, ids in content for source_id in ids]
     if sorted(used) != sorted(cited):
-        raise PublicationError('원고 맨 앞에 문장 없이 인용 표기만 있습니다. "3. 원고 작성 및 편집"에서 해당 문장 끝으로 옮긴 뒤 '
+        raise PublicationError('원고 맨 앞에 문장 없이 인용 표기만 있습니다. "3. 원고 만들기"에서 해당 문장 끝으로 옮긴 뒤 '
                                '다시 검수하세요.')
     numbers = {}
     for source_id in used:
@@ -353,7 +353,7 @@ def build(title, draft, sources, base_date=None):
     unread += [source_id for source_id in registered if source_id in title + ' ' + text]
     if unread:
         raise PublicationError('읽을 수 없는 인용 표기가 원고에 있습니다: "' + ' '.join(unread[0].split()) + '…" '
-                               '"3. 원고 작성 및 편집"에서 [자료 ID: …] 형식으로 고치거나 지운 뒤 다시 검수하세요.')
+                               '"3. 원고 만들기"에서 [자료 ID: …] 형식으로 고치거나 지운 뒤 다시 검수하세요.')
     lines = [f'[{number}] ' + _label(registered[source_id]) + (
         ' · ' + registered[source_id]['url'] if registered[source_id]['url'] else '')
         for number, source_id in ordered]

@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, choose_mock_search
 from search_types import SearchResult
+from workspace_ui import PAGES
 
 
 class UserInterfaceTests(unittest.TestCase):
@@ -31,9 +32,7 @@ class UserInterfaceTests(unittest.TestCase):
 
     def test_five_sections_and_save_controls_in_first_section(self):
         self.assertEqual([h.value for h in self.app.header], [
-            '1. 작업 입력 및 저장·불러오기', '2. 자료 검색 및 원문 수집',
-            '3. 원고 작성 및 편집', '4. 근거 확인 및 원고 검토',
-            '7. Blogger 비공개 초안 임시저장'])
+            PAGES[page] for page in ('home', 'sources', 'draft', 'facts', 'blogger')])
         sections = [c for c in self.app.main.children.values() if c.type == 'flex_container']
         # Streamlit containers contain all save controls before the search section.
         first = next(c for c in sections if any(
@@ -130,7 +129,7 @@ class UserInterfaceTests(unittest.TestCase):
         self.app.checkbox(key='approval').check().run()
         self.assertTrue(any('사용자 승인 (현재 원고 버전): 승인됨' == m.value
                             for m in self.app.markdown))
-        self.assertIn('게시 가능 여부: 불가 — 근거 재검토가 필요합니다.', [i.value for i in self.app.info])
+        self.assertTrue(any('사용자 승인은 게시 조건이 아닙니다' in i.value for i in self.app.info))
         self.assertFalse(self.app.session_state['publication_ready'])
         self.assertTrue(self.app.session_state['evidence_review_required'])
 
@@ -144,7 +143,7 @@ class UserInterfaceTests(unittest.TestCase):
             self.click('Tavily 검색 실행')
         self.assertTrue(any(m.value == '검색 요약: 검색 요약만 있음' for m in self.app.markdown))
         self.assertTrue(any(c.value == '출처: https://example.org/article' for c in self.app.caption))
-        self.click('실제 수집 비활성 사유 기록')
+        self.click('원문 수집 방법 보기')
         self.assertTrue(any('수집 안내:' in i.value for i in self.app.info))
         self.assertFalse(self.app.session_state['publication_ready'])
         self.assertEqual(self.app.session_state['sources'], [])

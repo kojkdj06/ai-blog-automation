@@ -133,8 +133,8 @@ class ManualAppTests(unittest.TestCase):
         self.assertEqual(row['text'], TEXT)
         # Streamlit trims display whitespace; the stored text above remains byte-exact.
         self.assertTrue(any(t.value.strip() == TEXT.strip() for t in self.app.text))
-        self.assertTrue(any(i.value == '사용자 제공 원문 — 사실 검증 전' for i in self.app.info))
-        self.assertTrue(any(t.value.startswith('URL 미확인:') for t in self.app.text))
+        self.assertTrue(any(i.value == '등록 원문 — 사실 검증 전' for i in self.app.info))
+        self.assertTrue(any(t.value.startswith('원문 URL: http') for t in self.app.text))
         self.assertFalse(self.app.session_state['publication_ready'])
 
     def test_missing_each_required_field_does_not_mutate_state(self):

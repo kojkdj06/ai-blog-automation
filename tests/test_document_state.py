@@ -212,7 +212,7 @@ class DocumentStateAppTests(unittest.TestCase):
                     self.click('Tavily 검색 1회 승인')
                     self.click('Tavily 검색 실행')
                 self.assertFalse(any('검색 자료가 없습니다' in item.value for item in self.app.info))
-                self.click('실제 수집 비활성 사유 기록')
+                self.click('원문 수집 방법 보기')
                 entry=next(iter(self.app.session_state['document_states']['results'].values()))
                 self.assertEqual(entry['state'],'blocked');self.assertEqual(entry['attempts'][0]['document']['error_type'],'actual_collection_disabled')
                 self.assertFalse(self.app.session_state['publication_ready'])

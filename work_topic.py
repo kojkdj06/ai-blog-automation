@@ -10,11 +10,12 @@ from manual_sources import validate_sources
 REVIEW = 'topic_review'
 MATERIALS = ('manual_sources', 'sources', 'common_search_results')
 TOPIC_CHOICES = ('기존 작업 저장 후 새 작업 시작', '동일 작업의 주제 수정', '변경 취소')
-# Says why the screen is paused and which home buttons end it (the labels are the buttons' own text).
+# Says why the screen is paused and which step 1 buttons end it (the labels are the buttons' own text).
+# The menu name is written out: workspace_ui imports this module, so PAGES cannot be used here.
 TOPIC_BLOCKED = ('주제를 바꾸는 중이라 이 작업을 잠시 멈췄습니다. 지금까지 모은 자료와 원고가 어느 주제의 것인지 섞이지 않게 하려는 것입니다. '
-                 '홈에서 주제 변경을 먼저 정해 주세요. ' + ', '.join(f"'{label}'" for label in TOPIC_CHOICES)
+                 '왼쪽 메뉴 "1. 주제 정하기"에서 주제 변경을 먼저 정해 주세요. ' + ', '.join(f"'{label}'" for label in TOPIC_CHOICES)
                  + ' 중 하나를 누르면 다시 진행할 수 있습니다.')
-DRAFT_BLOCKED = '이전 원고입니다. 홈에서 현재 주제에 맞는지 직접 확인하거나 새 원고를 작성하세요.'
+DRAFT_BLOCKED = '이전 원고입니다. 왼쪽 메뉴 "1. 주제 정하기"에서 현재 주제에 맞는지 직접 확인하거나 새 원고를 작성하세요.'
 
 
 def transition_pending(state):

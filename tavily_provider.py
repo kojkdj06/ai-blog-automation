@@ -194,7 +194,7 @@ class TavilyProvider:
                                   'Tavily 사용량을 확인하세요. 자동 재시도하지 않습니다.')
             self.ledger.settle(attempt_id, actual, approval_id=approval_id)
             if actual > 1:
-                raise TavilyError('unexpected_usage','예상보다 많은 사용량이 보고되었습니다. 원장 확인 후 다시 시도하세요.')
+                raise TavilyError('unexpected_usage','예상보다 많은 사용량이 보고되어 앱이 이번 달 남은 Tavily 검색을 막습니다. Tavily 사용량을 확인하세요.')
             return rows
         except error.HTTPError as exc:
             code={401:'authentication',403:'authentication',429:'rate_limit',432:'budget',433:'budget'}.get(exc.code,'http_error')
