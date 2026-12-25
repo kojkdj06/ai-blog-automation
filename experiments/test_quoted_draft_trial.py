@@ -109,12 +109,12 @@ class ScreenTests(unittest.TestCase):
         self.work = self.root / 'data' / name
         self.work.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
         self.before = self.work.read_bytes()
-        self.first_round(1, trial.CURRENT)
+        self.earlier_round(3)
 
-    def first_round(self, number, method, name=None):
-        path = self.root / 'trial_results' / f'{name or self.work.stem}-{number}.json'
+    def earlier_round(self, number):
+        path = self.root / 'trial_results' / f'{self.work.stem}-{number}.json'
         path.parent.mkdir(exist_ok=True)
-        path.write_text(json.dumps(dict(method=method, draft=f'가상 1차 원고 {number}', measures={}, usage={}),
+        path.write_text(json.dumps(dict(method='가상', draft=f'가상 앞선 원고 {number}', measures={}, usage={}),
                                    ensure_ascii=False), encoding='utf-8')
         return path
 
@@ -134,18 +134,18 @@ class ScreenTests(unittest.TestCase):
         self.assertFalse(app.exception)
 
     def saved(self):
-        path = self.root / 'trial_results' / f'{self.work.stem}-3.json'
+        path = self.root / 'trial_results' / f'{self.work.stem}-4.json'
         return json.loads(path.read_text(encoding='utf-8'))
 
-    def test_the_only_button_sends_one_request_and_the_first_round_stays_beside_it(self):
+    def test_the_only_button_sends_one_request_and_the_earlier_rounds_stay_beside_it(self):
         ids = [row['source_id'] for row in ROWS]
         value = dict(draft=f'가상 원고 문장입니다 [자료 ID: {ids[0]}].', source_ids=ids[:1])
-        first = [self.first_round(1, trial.CURRENT), self.first_round(2, trial.QUOTED)]
-        before = [path.read_bytes() for path in first]
+        earlier = [self.earlier_round(1), self.earlier_round(3)]
+        before = [path.read_bytes() for path in earlier]
         with patch('gemini_operating.post_gemini', return_value=response(value)) as post:
             app = self.open()
             self.assertEqual(self.labels(app), [f'{trial.REVISED}으로 1건 만들기'])
-            self.assertIn('가상 1차 원고 2', [text.value for text in app.text])
+            self.assertLessEqual({'가상 앞선 원고 1', '가상 앞선 원고 3'}, {text.value for text in app.text})
             self.assertEqual(post.call_count, 0)  # opening the page sends nothing
             self.click(app)
             self.assertEqual(self.labels(self.open()), [])
@@ -157,14 +157,15 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual((result['method'], result['draft']), (trial.REVISED, value['draft']))
         self.assertEqual(result['usage'], dict(status='completed', input=80, output=100, thoughts=7))
         self.assertNotIn(KEY, json.dumps(result))
-        self.assertEqual([path.read_bytes() for path in first], before)
+        self.assertEqual([path.read_bytes() for path in earlier], before)
         self.assertEqual(self.work.read_bytes(), self.before)
 
-    def test_a_topic_outside_the_first_round_has_no_button(self):
-        (self.root / 'trial_results' / f'{self.work.stem}-1.json').unlink()
+    def test_a_topic_outside_the_round_before_has_no_button(self):
+        self.earlier_round(1)
+        (self.root / 'trial_results' / f'{self.work.stem}-3.json').unlink()
         app = self.open()
         self.assertEqual(self.labels(app), [])
-        self.assertEqual([row.value for row in app.warning], ['1차 결과가 있는 저장 작업이 없습니다.'])
+        self.assertEqual([row.value for row in app.warning], ['앞선 결과가 있는 저장 작업이 없습니다.'])
 
     def test_a_failed_or_unusable_answer_is_kept_and_never_sent_again(self):
         for reply, raw, status in ((URLError('가상 연결 실패'), '', 'uncertain'),
@@ -177,7 +178,7 @@ class ScreenTests(unittest.TestCase):
                 self.assertTrue(result['error'])
                 self.assertIn(raw, result['raw'])  # kept for reading even though it was refused
                 self.assertEqual(result['usage']['status'], status)
-            (self.root / 'trial_results' / f'{self.work.stem}-3.json').unlink()  # start over for the next case
+            (self.root / 'trial_results' / f'{self.work.stem}-4.json').unlink()  # start over for the next case
             self.ledger.unlink()
             usage.initialize(self.ledger)
 
@@ -191,7 +192,7 @@ class ScreenTests(unittest.TestCase):
                 self.click(app)
                 self.assertEqual((post.call_count, self.attempts(), len(app.error)), (0, [], 1))
                 self.assertIn('호출 0건', app.error[0].value)
-            self.assertFalse(list((self.root / 'trial_results').glob('*-3.json')))
+            self.assertFalse(list((self.root / 'trial_results').glob('*-4.json')))
             self.click(self.open())
             self.assertEqual(post.call_count, 1)
         self.assertEqual(self.saved()['draft'], value['draft'])
