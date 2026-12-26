@@ -145,7 +145,7 @@ def _archive(state, root, token):
         state['semantic_archive_error'] = '현재 AI 결과 또는 입력·원본 상태를 다시 확인하세요.'
 
 
-def action(state,root,name,token=None, *, widget_epoch=None):
+def action(state,root,name,token=None, *, widget_epoch=None, resend_of=None):
     """Callbacks run before Streamlit's script; repeat recovery/owner gates here."""
     import streamlit as st
     if transition_pending(state) or draft_pending(state):
@@ -199,7 +199,8 @@ def action(state,root,name,token=None, *, widget_epoch=None):
                 if current['input']['claims']:
                     try:
                         state['semantic_budget_permit'] = gemini.approve(
-                            current['wire'], state['semantic_consent_epoch'], public_confirmed=True)
+                            current['wire'], state['semantic_consent_epoch'], public_confirmed=True,
+                            resend_of=resend_of)
                     except ValueError as failure:
                         state['semantic_budget_error'] = str(failure)
                         return
@@ -287,7 +288,7 @@ def render(state, root, *, prepared_view=None):
         return
     review, preview, result, current = prepared_view if prepared_view is not None else refresh_view(state, root)
     epoch=state['semantic_epoch']
-    callback=lambda name,token=None: action(state,root,name,token,widget_epoch=epoch)
+    callback=lambda name,token=None,resend_of=None: action(state,root,name,token,widget_epoch=epoch,resend_of=resend_of)
     st.subheader('Python 4A 근거·수치 검토')
     action_button(st.button, '4A 로컬 검토 실행',key='semantic_local_'+epoch,on_click=callback,args=('local',))
     if review is None:
@@ -359,9 +360,13 @@ def render(state, root, *, prepared_view=None):
             st.error(budget_error)
         label = (gemini.PUBLIC_CONSENT if preview['input']['claims'] else
                  '근거 후보가 없어 외부 전송 없이 로컬로 처리합니다.')
+        _, resend = gemini.already_sent(wire) if wire is not None else (False, None)
+        if resend is not None:
+            st.warning(gemini.resend_notice(resend))
+            label += ' ' + gemini.RESEND_CONFIRM
         consent_epoch = state['semantic_consent_epoch']
-        bind(st.checkbox, label, key='semantic_consent_'+consent_epoch,
-             on_change=callback, args=('consent', consent_epoch), disabled=bool(budget_error))
+        bind(st.checkbox, label, key='semantic_consent_'+consent_epoch, on_change=callback,
+             args=('consent', consent_epoch, resend and resend.attempt_id), disabled=bool(budget_error))
         action_button(st.button, 'AI 의미 대조 실행', key='semantic_execute_'+epoch,
                       on_click=callback, args=('execute', consent_epoch),
                       disabled=bool(budget_error) or state.get('semantic_consent_revision')!=preview['request_revision']

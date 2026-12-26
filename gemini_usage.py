@@ -28,6 +28,10 @@ SCHEMA = """CREATE TABLE attempts(
     status TEXT NOT NULL, reserved_input INTEGER NOT NULL, reserved_output INTEGER NOT NULL,
     input INTEGER, output INTEGER, thoughts INTEGER)"""
 APP_ID = 0x47454D31
+# The only outcomes after which a person may send the same request again: Google answered with an error and its
+# API error page says to wait and retry. Every other outcome keeps the request blocked for good. 504 and a client
+# timeout may have been processed, 502 is not documented, and an old plain 'http_error' row does not say which it was.
+RESENDABLE = {'http_error_500': 500, 'http_error_503': 503}
 
 
 class GeminiError(ValueError):
@@ -43,6 +47,15 @@ class Confirmation:
     def valid_at(self, now):
         return (self.stamp <= now < self.stamp + timedelta(hours=8)
                 and self.stamp.astimezone(PACIFIC).date() == now.astimezone(PACIFIC).date())
+
+
+@dataclass(frozen=True)
+class Resend:
+    """The failed attempt a person may follow with one more send of the same request."""
+    attempt_id: str
+    http_status: int
+    started: int  # Unix time of that attempt
+    sends: int  # how many times this request was sent so far
 
 
 def configuration(now=None):
@@ -176,19 +189,40 @@ def next_reset(now=None):
     return tomorrow.astimezone(timezone.utc)
 
 
+def _sends(db, digest):
+    """Every attempt of this request, oldest first. The first is stored under its digest and later ones under
+    'digest:2', 'digest:3', …, so the table format is unchanged and an older app still finds, and refuses, the request."""
+    prefix = digest + ':'
+    return db.execute('SELECT id, status, started FROM attempts WHERE hash=? OR substr(hash,1,?)=? ORDER BY rowid',
+                      (digest, len(prefix), prefix)).fetchall()
+
+
+def _resend(sends):
+    if not sends or any(status not in RESENDABLE for _, status, _ in sends):
+        return None
+    attempt_id, status, started = sends[-1]
+    return Resend(attempt_id, RESENDABLE[status], started, len(sends))
+
+
 def recorded(path, digest):
-    """True when the ledger already holds this exact request (it would be refused, never re-sent)."""
+    """(already sent?, the failure a person may follow with another send or None). Read-only."""
     with _transaction(path) as db:
-        return db.execute('SELECT 1 FROM attempts WHERE hash=?', (digest,)).fetchone() is not None
+        sends = _sends(db, digest)
+        return bool(sends), _resend(sends)
 
 
-def reserve(path, confirmation, *, purpose, request_id, digest, input_reserve, output_reserve):
+def reserve(path, confirmation, *, purpose, request_id, digest, input_reserve, output_reserve, resend_of=None):
+    """Record the attempt before it is sent. The same request is refused unless resend_of names its latest attempt
+    and all of its attempts ended in a server error (RESENDABLE). A resend is a new row and counts in full."""
     with _transaction(path) as db:
         now = datetime.now(timezone.utc)
         if not confirmation.valid_at(now):
             raise GeminiError('Gemini 무료 프로젝트 확인이 만료됐습니다.')
         day = now.astimezone(PACIFIC).date().isoformat()
-        if db.execute('SELECT 1 FROM attempts WHERE id=? OR hash=?', (request_id, digest)).fetchone():
+        sends = _sends(db, digest)
+        resend = _resend(sends)
+        allowed = resend is not None and resend.attempt_id == resend_of if sends else resend_of is None
+        if not allowed or db.execute('SELECT 1 FROM attempts WHERE id=?', (request_id,)).fetchone():
             raise GeminiError('같은 Gemini 요청의 기록이 있습니다. 자동 재전송하지 않습니다.')
         if db.execute("SELECT 1 FROM attempts WHERE day=? AND status IN ('rate_limited','over_limit')", (day,)).fetchone():
             raise GeminiError('오늘 Gemini 사용량 제한이 기록되어 전송을 중단했습니다.')
@@ -203,7 +237,8 @@ def reserve(path, confirmation, *, purpose, request_id, digest, input_reserve, o
                 or daily[2] + output_reserve > limits['output_tpd']):
             raise GeminiError('Gemini 무료 요청 또는 토큰의 앱 사용 상한에 도달했습니다.')
         db.execute('INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)',
-                   (request_id, MODEL, purpose, digest, int(now.timestamp()), day, 'reserved',
+                   (request_id, MODEL, purpose, f'{digest}:{len(sends) + 1}' if sends else digest,
+                    int(now.timestamp()), day, 'reserved',
                     input_reserve, output_reserve))
 
 

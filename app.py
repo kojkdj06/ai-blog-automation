@@ -383,8 +383,10 @@ def run_local_checks():
 
 
 @guard_restore_callback
-def approve_and_generate(prepared):
-    """One click = consent for the current request + exactly one generation call (no retry)."""
+def approve_and_generate(prepared, resend_of=None):
+    """One click = consent for the current request + exactly one generation call (no retry).
+
+    resend_of: the failed attempt shown on the screen, once the person confirmed that another send counts again."""
     state = st.session_state
     if (transition_pending(state) or state.get('generation_mode') != AI_GENERATION_MODE
             or state.get('ai_generation_attempt', {}).get('phase') == 'running'):
@@ -402,7 +404,7 @@ def approve_and_generate(prepared):
         state['ai_generation_error'] = str(error)
         return
     try:
-        permit = gemini.approve(body, prepared[0], public_confirmed=True)
+        permit = gemini.approve(body, prepared[0], public_confirmed=True, resend_of=resend_of)
     except ValueError as error:  # nothing was sent; the prepared request stays as it is
         state['ai_generation_error'] = str(error)
         return
@@ -452,8 +454,9 @@ def render_generation_request():
             state['ai_generation_error'] = GENERATION_CHANGED
             prepared = None
 
+    repeated, resend = gemini.already_sent(body) if prepared is not None else (False, None)
     attempt = state.get('ai_generation_attempt', {})
-    if attempt.get('phase') == 'uncertain':
+    if attempt.get('phase') == 'uncertain' and resend is None:
         st.warning('이전 요청은 서버에서 처리됐을 수 있습니다. 사용량을 확인하세요. 자동 재시도하지 않습니다.')
     elif attempt.get('phase') == 'completed' and prepared is None and not state.get('ai_generation_error'):
         st.info('직전 AI 요청의 미검증 초안을 반영했습니다. 인용 ID를 원문과 대조하고 다시 검토하세요. '
@@ -471,10 +474,12 @@ def render_generation_request():
             st.caption('요청 SHA-256 ' + prepared[1][0])
             st.json(json.loads(body))
     attempt_key = prepared[0] if prepared else 'unprepared'
-    repeated = prepared is not None and gemini.already_sent(body)
-    if repeated:
+    if resend is not None:
+        st.warning(gemini.resend_notice(resend))
+    elif repeated:
         st.warning(gemini.SAME_REQUEST)
-    sendable = prepared is not None and not repeated
+    sendable = prepared is not None and (not repeated or resend is not None)
+    resend_of = None
     if sendable:
         try:
             quota = gemini.quota_status()
@@ -490,8 +495,12 @@ def render_generation_request():
                        '보내지 않은 부분은 원고에 나오지 않습니다.')
         st.caption('버튼을 누르면 위 전송 내용을 확인하고 "' + gemini.PUBLIC_CONSENT + '"에 동의한 것으로 처리하며, '
                    'Gemini 호출을 정확히 1회 합니다. 자동 재시도는 없습니다.')
+        if resend is not None:  # a new failure or a newly prepared request asks again
+            sendable = st.checkbox(gemini.RESEND_CONFIRM, key=widget_key(
+                state, f'ai_generation_resend_{attempt_key}_{resend.attempt_id}'))
+            resend_of = resend.attempt_id if sendable else None
     action_button(st.button, '동의하고 원고 생성', key='ai_generation_execute_' + attempt_key,
-                  on_click=approve_and_generate, args=(prepared,), disabled=not sendable)
+                  on_click=approve_and_generate, args=(prepared, resend_of), disabled=not sendable)
     if state.get('ai_generation_error'):
         st.error(state['ai_generation_error'])
 

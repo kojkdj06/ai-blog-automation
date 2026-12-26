@@ -2,6 +2,7 @@
 
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime
 import errno
 from hashlib import sha256
 from http.client import HTTPException
@@ -15,8 +16,8 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from claim_review import check_web_provenance
-from gemini_usage import (APP_LIMITS, GeminiError, configuration, ledger_path, next_reset, recorded, reserve, settle,
-                          snapshot)
+from gemini_usage import (APP_LIMITS, RESENDABLE, GeminiError, configuration, ledger_path, next_reset, recorded, reserve,
+                          settle, snapshot)
 from gemini_wire import (ENDPOINT, MAX_RESPONSE_BYTES, TIMEOUT_SECONDS, MISSING, MODEL, GeminiResponseIssue, build_body, decode,
                          bind_review_wire, encoded, post_gemini, request_hash, response_text, semantic_envelope)
 from semantic_review import SemanticReviewError, SemanticSourceError, build_request, parse_response
@@ -111,6 +112,8 @@ DIAGNOSTIC_MESSAGES = {
 SERVER_STATUS_MEANINGS = {500: '서버 내부 오류', 502: '서버 중계 오류', 503: '서버 일시 과부하', 504: '서버 처리 시간 초과'}
 SERVER_RETRY_HINT = ('몇 분 뒤 자료 조합을 바꿔 다시 시도하세요. 같은 요청은 다시 보낼 수 없고, '
                      '앱은 자동으로 다시 보내지 않습니다. 실패한 시도도 하루 한도 1건으로 셉니다.')
+RESEND_HINT = ('몇 분 뒤 요청을 다시 준비하면 같은 내용을 직접 다시 보낼 수 있습니다. '
+               '앱은 자동으로 다시 보내지 않습니다. 실패한 시도도 하루 한도 1건으로 셉니다.')
 
 
 def _http_status(value):
@@ -123,7 +126,8 @@ def diagnostic_message(code, http_status=None):
     if code == 'HTTP_5XX':
         meaning = SERVER_STATUS_MEANINGS.get(status, '서버 오류')
         label = f'HTTP {status}: {meaning}' if status is not None else meaning
-        message = f'{code} · Gemini 서버가 오류를 반환했습니다({label}). {SERVER_RETRY_HINT}'
+        message = f'{code} · Gemini 서버가 오류를 반환했습니다({label}). ' + (
+            RESEND_HINT if status in RESENDABLE.values() else SERVER_RETRY_HINT)
     return message
 
 
@@ -153,6 +157,7 @@ class Consent:
     request_id: str
     digest: str
     policy: str
+    resend_of: str | None = None  # the failed attempt the person saw when agreeing to send the same request again
 
 
 def _policy(confirmed):
@@ -353,14 +358,24 @@ SEOUL = ZoneInfo('Asia/Seoul')
 SAME_REQUEST = '같은 내용은 다시 보내지 않습니다. 주제나 자료를 바꾸세요. (이 요청은 이미 한 번 보낸 기록이 있습니다.)'
 
 
+RESEND_CONFIRM = '같은 내용을 다시 보내면 1건 더 차감되는 것을 확인했습니다.'
+
+
 def already_sent(body):
-    """Read-only ledger lookup so the screen can say the same request will be refused. Any doubt -> False
-    (the send path still refuses duplicates on its own)."""
+    """(already sent?, the server error a person may follow with another send or None), for the screen only.
+    Any doubt -> (False, None): the send path checks the ledger again on its own."""
     try:
         configuration()
         return recorded(ledger_path(), request_hash(body))
     except GeminiError:
-        return False
+        return False, None
+
+
+def resend_notice(resend):
+    at = datetime.fromtimestamp(resend.started, SEOUL)
+    return (f'같은 내용을 {at.month}월 {at.day}일 {at:%H:%M}에 보냈지만 Gemini 서버 오류(HTTP {resend.http_status}: '
+            f'{SERVER_STATUS_MEANINGS[resend.http_status]})로 결과를 받지 못했습니다(지금까지 {resend.sends}번 보냄). '
+            '몇 분 기다린 뒤 직접 다시 보낼 수 있습니다. 다시 보내면 1건 더 차감됩니다. 또 실패해도 차감됩니다.')
 
 
 def limit_details(now=None):
@@ -389,12 +404,13 @@ def limit_details(now=None):
     return lines
 
 
-def approve(body, request_id, *, public_confirmed):
+def approve(body, request_id, *, public_confirmed, resend_of=None):
+    """resend_of: only when the person confirmed another send after that failed attempt (already_sent)."""
     if public_confirmed is not True:
         raise GeminiError('전송 자료의 공개 여부와 전송 권한을 확인하세요.')
     confirmed = configuration()
     snapshot(ledger_path())
-    return Consent(request_id, request_hash(body), _policy(confirmed))
+    return Consent(request_id, request_hash(body), _policy(confirmed), resend_of)
 
 
 def _dispatch(kind, body, consent, *, parse):
@@ -406,7 +422,7 @@ def _dispatch(kind, body, consent, *, parse):
     path = ledger_path()
     input_reserve = _input_reservation(body, kind)
     reserve(path, confirmed, purpose=kind, request_id=request_id, digest=digest,
-            input_reserve=input_reserve, output_reserve=LIMITS[kind])
+            input_reserve=input_reserve, output_reserve=LIMITS[kind], resend_of=consent.resend_of)
     metadata = {'request_sha256': digest} if kind == 'review' else {}
 
     def failure(code, stage, state, *, usage=None, details=None):

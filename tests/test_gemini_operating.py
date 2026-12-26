@@ -300,7 +300,8 @@ class FreeGeminiTests(unittest.TestCase):
                 self.assertEqual(details, {'http_status': status})
                 message = gemini.diagnostic_message('HTTP_5XX', status)
                 self.assertIn(f'HTTP {status}: {meaning}', message)
-                self.assertIn('몇 분 뒤 자료 조합을 바꿔 다시 시도', message)
+                again = '같은 내용을 직접 다시 보낼 수 있습니다' if status in (500, 503) else '같은 요청은 다시 보낼 수 없고'
+                self.assertIn(again, message)
                 self.assertNotIn('provider says', message)
                 payload.read.assert_not_called()
 
