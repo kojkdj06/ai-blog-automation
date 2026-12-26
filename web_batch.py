@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from html_extraction import HTMLExtractionError, extract_html
 from manual_sources import make_source
-from site_notice import body_short, is_site_notice
+from site_notice import body_short, is_page_control, is_site_notice
 from source_provenance import ProvenanceError, save_provenance
 from web_import import WebImportError, collect_preview
 
@@ -202,7 +202,9 @@ def clean_text(title, text):
                and (_NOISE.match(paragraphs[start].strip()) or len(paragraphs[start].strip()) <= 12)):
             start += 1
     kept = paragraphs[start:]
-    head = [p for p in kept[:15] if not (_NOISE.match(p.strip()) or (found is not None and _HEAD_NOISE.match(p.strip())))]
+    noise = lambda line: (_NOISE.match(line) or (found is not None and _HEAD_NOISE.match(line))
+                          or (is_page_control(line) and not _TAIL.match(line)))  # "목록보기" is the footer marker for (3)
+    head = [p for p in kept[:15] if not noise(p.strip())]
     kept = head + kept[15:]
     size = 0
     for index, paragraph in enumerate(kept):

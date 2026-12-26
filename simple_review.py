@@ -13,6 +13,7 @@ from hashlib import sha256
 import json
 
 import claim_points
+from case_evidence import MARKER
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
 from final_review import (EVIDENCE_ITEMS, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
@@ -25,7 +26,7 @@ MAX_BASIS = 500
 MATCH, FIX = 'match', 'fix'
 NO_CONFLICT, CONFLICT = 'none', 'conflict'
 FULL_PREFIX = 'full:'  # 선택지: 등록 원문 전체에서 사람이 직접 확인
-PAIR_LABELS = ('원고 (확인할 문장)', '등록 원문 발췌 (근거)')
+PAIR_LABELS = ('원고 (확인할 문장)', '원문 (근거)')
 CONFLICT_GUIDE = ('자료 간 상충은 여러 자료가 같은 대상을 서로 다르게 말하는지 보는 칸입니다. 아래는 앱이 자동으로 '
                   '판단하지 못해 사람에게 넘긴 내용입니다. "동일성을 확정할 수 없다"는 말은 틀렸다는 뜻이 아니라 '
                   '이름·약칭이 달라 같은 대상인지 앱이 확정하지 못했다는 뜻입니다. 같은 사실을 서로 다르게 적은 곳이 '
@@ -130,15 +131,22 @@ def fact_rows(state, issues=None):
 
 
 def default_option(row, sources=()):
-    """처음 보여 줄 구절. 앱이 고른 근거가 없으면 같은 종류의 후보 중 확인할 말이 가장 많이 든 구절."""
+    """처음 보여 줄 구절. 앱이 고른 근거가 없으면 같은 종류의 후보 중 확인할 말이 가장 많이 든 구절.
+
+    후보가 없거나 확인할 말이 하나도 없는 후보뿐이면, 문장과 가장 가까운 구절이 있는 자료의 '원문 전체'를 고른다."""
     if not row['options']:
         return ''
-    first = row['options'][0]
-    if not sources or first[3] == 'full' or first[0] == row['selected']:
+    first, claim = row['options'][0], row['sentence']['text']
+    if not sources or first[0] == row['selected']:
         return first[0]
     owners = {s['source_id']: s for s in sources}
-    return max((o for o in row['options'] if o[3] == first[3]),
-               key=lambda o: claim_points.coverage(row['sentence']['text'], o[2], owners.get(o[4])))[0]
+    ranked = [(claim_points.coverage(claim, o[2], owners.get(o[4])), o[0]) for o in row['options']
+              if o[3] == first[3] != 'full']
+    best = max(ranked, key=lambda entry: entry[0], default=((0,), first[0]))
+    if best[0][0]:
+        return best[1]
+    found = claim_points.compare(claim, '', sources).passages
+    return FULL_PREFIX + found[0].source_id if found else best[1]
 
 
 def option_warning(row, option_id):
@@ -452,13 +460,67 @@ def commit(state, epoch, local=None, meaning=None):
 
 
 POINTS_GUIDE = (
-    '색이 칠해진 말부터 비교하세요. :green-background[초록]은 바로 위 원문 발췌에, :blue-background[파랑]은 원문의 다른 구절에 있는 말이고, '
+    '색이 칠해진 말부터 비교하세요. :green-background[초록]은 그 문장의 원문 구절에, :blue-background[파랑]은 원문의 다른 구절에 있는 말이고, '
     ':orange-background[주황]은 등록 원문에서 못 찾은 말입니다. 구절을 모두 합쳐 읽어 문장 전체가 뒷받침되면 "일치", 원문에 없는 대상·숫자·주장이 '
     '있으면 "수정 필요"를 누르세요.  \n'
     '앱은 낱말만 찾습니다. 색이 초록·파랑이어도 내용이 다를 수 있고, 주황이어도 원문에 다른 말로 적혀 있을 수 있습니다.')
-POINT_LINES = (('here', '위 원문 발췌에 있음'), ('listed', '아래 구절에 있음'), ('other', '원문의 다른 곳에 있음'),
+POINT_LINES = (('here', '위 원문 구절에 있음'), ('listed', '아래 구절에 있음'), ('other', '원문의 다른 곳에 있음'),
                ('missing', '원문에서 못 찾음'))
 ALL_FOUND = '못 찾은 말은 없습니다. 늘었는지 줄었는지, 예정인지 확정인지, 빠진 조건이 없는지 뜻을 확인하세요.'
+COLOR_LEGEND = (':green-background[왼쪽 구절에 있는 말] :blue-background[원문의 다른 곳에 있는 말] :orange-background[원문에서 못 찾은 말]  \n'
+                '색은 낱말을 찾은 결과일 뿐입니다. 판정은 뜻을 읽고 하세요.')
+SAME_IDENTITY = '같은 사업·제도 이야기인지'
+
+
+def _around(point, text, source):
+    """구절에서 찾은 말 앞뒤만 짧게."""
+    hit = claim_points.locate(point, text, claim_points._base_year(source or {}))
+    start, end = max(0, hit[0] - 12), min(len(text), hit[1] + 34)
+    return ('…' if start else '') + text[start:end].strip('◆◇■□●○▲△▶▷※☞ ') + ('…' if end < len(text) else '')
+
+
+def check_line(comparison, sources, unsure_identity=False):
+    """문장마다 펼치지 않고 보이는 '확인할 점' 한 줄. 이 구절에 없는 숫자·대상·이름을 먼저, 그런 말이 없으면 낱말을 적는다."""
+    away = [f for f in comparison.findings if f.state != 'here']
+    strong = [f for f in away if f.point.kind != 'word']
+    away = strong or away
+    lost = [f for f in away if f.state in ('missing', 'outside')]
+    moved = [f for f in away if f.state in ('listed', 'other')]
+    more = lambda found: f' 외 {len(found) - 3}개' if len(found) > 3 else ''
+    parts = []
+    if lost:
+        parts.append(('원문에서 못 찾음: ' if strong else '같은 말을 못 찾은 낱말: ') + ', '.join(
+            colored(f.point.text, f.state) + (f' ({escape(f.note)})' if f.note else '') for f in lost[:3]) + more(lost))
+    if moved:
+        first, quote = moved[0], moved[0].note
+        if first.numbers:
+            passage = comparison.passages[first.numbers[0] - 1]
+            quote = _around(first.point, passage.text, next((s for s in sources if s['source_id'] == passage.source_id), None))
+            quote = ('' if passage.cited else '인용하지 않은 자료 · ') + quote
+        parts.append(f'원문의 다른 곳에 있음: {colored(first.point.text, first.state)} “{escape(quote)}”'
+                     + ''.join(', ' + colored(f.point.text, f.state) for f in moved[1:3]) + more(moved))
+    if strong or moved:
+        return ' · '.join(parts)
+    # 숫자·대상에 걸리는 것이 없을 때 그냥 넘기기 쉬우므로, 앱이 확정하지 못한 점을 여기서 알려 준다.
+    clear = '찾은 말이 모두 이 구절에 있습니다.' if comparison.findings else '앱이 따로 짚을 말이 없습니다.'
+    return ' · '.join(parts or [clear]) + (
+        ' · ' if parts else ' ') + '뜻이 같은지' + (', ' + SAME_IDENTITY if unsure_identity else '') + ' 보세요.'
+
+
+def short_citations(text, marks, sources):
+    """화면에서만 긴 [자료 ID: …]를 ①의 번호인 [자료 1]로 줄인다. 색 자리(marks)도 함께 옮긴다. 원고는 바꾸지 않는다."""
+    numbers = {s['source_id'].casefold(): str(n) for n, s in enumerate(sources, 1)}
+    shown, cursor, moves = [], 0, []
+    for match in MARKER.finditer(text):
+        ids = [part.strip().casefold() for part in match[1].replace(';', ',').split(',') if part.strip()]
+        if not ids or any(sid not in numbers for sid in ids):
+            continue
+        label = '[자료 ' + '·'.join(numbers[sid] for sid in ids) + ']'
+        shown += [text[cursor:match.start()], label]
+        cursor = match.end()
+        moves.append((match.end(), len(label) - len(match[0])))
+    shift = lambda position: position + sum(delta for end, delta in moves if end <= position)
+    return ''.join(shown) + text[cursor:], [(shift(start), shift(end), state) for start, end, state in marks]
 
 
 def point_lines(comparison):
@@ -478,6 +540,16 @@ def point_lines(comparison):
         if items:
             lines.append(f'**{label}** · ' + ' · '.join(items))
     return lines
+
+
+def _render_findings(row):
+    """앱이 감지한 의심 사항. 판정 버튼을 누르기 전에 보여야 하므로 접지 않는다."""
+    import streamlit as st
+
+    if row['findings']:
+        st.error(f'앱이 감지한 의심 사항 {len(row["findings"])}건 · 따로 적지 않으면 앱이 고른 근거 기준입니다. '
+                 '원문과 직접 대조한 뒤 판정하세요. 판정과 함께 이 경고를 확인했다고 기록됩니다.\n\n'
+                 + '\n\n'.join('· ' + escape(text) for text in row['findings']))
 
 
 def _render_points(state, comparison):
@@ -530,7 +602,8 @@ def _render_edit(state, row, verdict, edit):
     with st.expander('이 문장 고치기' + (' · 방금 고친 문장' if just_edited else ''),
                      expanded=bool(verdict and verdict[1] == FIX)):
         if marks:
-            st.caption('인용 표기 ' + ' '.join(marks) + '는 저장할 때 같은 자리에 그대로 붙습니다. 본문만 고치세요.')
+            shown_marks = short_citations(' '.join(marks), (), state.get('manual_sources', []))[0]
+            st.caption('인용 표기 ' + shown_marks + '는 저장할 때 같은 자리에 그대로 붙습니다. 본문만 고치세요.')
         key = widget_key(state, 'simple_edit_' + str(state.get('candidate_widget_epoch', '')) + '_' + sentence['sentence_id'])
         with st.form(key + '_form'):
             st.text_area('고칠 문장', value=shown, key=key)
@@ -626,43 +699,56 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                 action_button(st.button, '근거 다시 연결', key='simple_relink', type='primary', on_click=relink)
             rows = []
         if rows and sources:
-            st.markdown(POINTS_GUIDE)
+            st.markdown(COLOR_LEGEND)
+            with st.expander('색과 판정 기준 설명'):
+                st.markdown(POINTS_GUIDE)
         for row in rows:
             sid = row['sentence']['sentence_id']
             verdict = data['rows'].get(sid)
             if not _valid_verdict(row, verdict):
                 verdict = None  # 판정 뒤 앱 의심 사항이 바뀌었으면 다시 판정
             with st.container(border=True):
-                st.markdown(f'**문장 {row["number"]}**')
-                if row['findings']:
-                    st.error(f'앱이 감지한 의심 사항 {len(row["findings"])}건 · 따로 적지 않으면 앱이 고른 근거 기준입니다. '
-                             '원문과 직접 대조한 뒤 판정하세요. 판정과 함께 이 경고를 확인했다고 기록됩니다.\n\n'
-                             + '\n\n'.join('· ' + escape(text) for text in row['findings']))
                 labels = {o[0]: f'{o[1]} · {_source_name(state, o[4])}' for o in row['options']}
                 choice_key = widget_key(state, f'simple_option_{epoch}_{sid}')
                 current = verdict[0] if verdict and verdict[0] in labels else state.get(choice_key, default_option(row, sources))
                 if current not in labels:
                     current = default_option(row, sources)
                 ids = list(labels)
+                heading = f'문장 {row["number"]}'
                 if not ids:
+                    st.markdown(f'**{heading}**')
+                    _render_findings(row)
                     st.text(row['sentence']['text'])
                     st.warning(NO_SOURCE_ROW)
                     continue
-                chosen = st.selectbox('비교할 원문 구절', ids, index=ids.index(current), format_func=labels.get,
-                                      key=choice_key, on_change=guard(clear_row, state, epoch, sid))
-                option = next(o for o in row['options'] if o[0] == chosen)
-                excerpt = '' if option[3] == 'full' else option[2]
-                comparison = claim_points.compare(row['sentence']['text'], excerpt, sources)
-                source = next((s for s in sources if s['source_id'] == option[4]), None)
-                render_pair(row['sentence']['text'],
-                            excerpt or '(아래 "원문 전체에서 찾아보기"에서 해당 부분을 찾아 확인하세요.)',
-                            labels=PAIR_LABELS, source_first=True, claim_marks=claim_points.claim_marks(comparison),
-                            excerpt_marks=claim_points.marks(comparison, excerpt, source) if excerpt else ())
-                _render_points(state, comparison)
-                warning = option_warning(row, chosen)
-                if warning:
-                    st.warning(warning)
+                # 늘 보이는 것은 구절 한 쌍·확인할 점 한 줄·버튼뿐이고, 구절 바꾸기와 낱말 목록은 접어 둔다.
+                pair = st.container()
                 line = st.container(horizontal=True, vertical_alignment='center')  # 좁은 창에서 버튼 글자가 잘리지 않게
+                folded = st.container(horizontal=True, key='simple_fold_' + sid)  # 좁은 창에서는 위아래로 놓인다(ui_style)
+                detail = folded.expander('자세히 보기')
+                chosen = detail.selectbox('비교할 원문 구절', ids, index=ids.index(current), format_func=labels.get,
+                                          key=choice_key, on_change=guard(clear_row, state, epoch, sid))
+                option = next(o for o in row['options'] if o[0] == chosen)
+                source = next((s for s in sources if s['source_id'] == option[4]), None)
+                claim, excerpt, excerpt_label = row['sentence']['text'], option[2], PAIR_LABELS[1]
+                if option[3] == 'full':  # 고른 후보가 없으면 그 자료에서 가장 가까운 구절을 대신 보여 준다
+                    found = claim_points.compare(claim, '', [source]).passages if source else ()
+                    excerpt, excerpt_label = found[0].text if found else '', '원문에서 찾은 구절'
+                comparison = claim_points.compare(claim, excerpt, sources)
+                shown, marks = short_citations(claim, claim_points.claim_marks(comparison), sources)
+                warning = option_warning(row, chosen)
+                with pair:
+                    render_pair(shown, excerpt or '(비슷한 구절을 찾지 못했습니다. 아래 "원문 전체에서 찾아보기"에서 확인하세요.)',
+                                labels=(PAIR_LABELS[0], f'{heading} · {excerpt_label}'), source_first=True, claim_marks=marks,
+                                excerpt_marks=claim_points.marks(comparison, excerpt, source) if excerpt else ())
+                    _render_findings(row)
+                    if warning and option[3] != 'review':
+                        st.warning(warning)
+                    st.markdown('**확인할 점** · ' + check_line(comparison, sources, option[3] == 'review'))
+                with detail:
+                    _render_points(state, comparison)
+                    if warning and option[3] == 'review':
+                        st.caption(warning)
                 line.button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
                             type='primary' if verdict and verdict[1] == MATCH else 'secondary',
                             on_click=guard(set_row, state, epoch, sid, chosen, MATCH, local, meaning))
@@ -673,7 +759,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                     kept = ' · 문장 수정 전 판정 이어받음' if sid in data.get('carried', ()) else ''
                     line.caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요') + kept)
                 if edit is not None:
-                    _render_edit(state, row, verdict, edit)
+                    with folded:
+                        _render_edit(state, row, verdict, edit)
         if sources:
             with st.expander('원문 전체에서 찾아보기'):
                 names = {s['source_id']: f"{n}. {s['title']}" for n, s in enumerate(sources, 1)}
@@ -687,7 +774,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             for message, pairs in findings:
                 st.warning(message)
                 for claim, excerpt, source in pairs:
-                    render_pair(claim, excerpt, labels=('원고', '원문 발췌 · ' + source if source else '원문 발췌'),
+                    render_pair(short_citations(claim, (), sources)[0], excerpt,
+                                labels=('원고', '원문 발췌 · ' + source if source else '원문 발췌'),
                                 source_first=True)
                 if not pairs:
                     st.caption('앱이 함께 보여 줄 문장·원문 구절이 없는 의견입니다. 위 ② 문장별 대조에서 본 내용으로 판단하세요.')

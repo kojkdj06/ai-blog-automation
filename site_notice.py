@@ -32,6 +32,15 @@ def is_site_notice(paragraph):
     return bool(text) and len(text) <= MAX_NOTICE_CHARS and bool(_NOTICE.search(text))
 
 
+_CONTROL_WORD = re.compile(r'(?:인쇄(?:하기)?|프린트(?:하기)?|목록(?:보기|으로)?|공유(?:하기)?|스크랩(?:하기)?|글자크기|확대|축소|이전|다음)$')
+
+
+def is_page_control(paragraph):
+    """A line made only of page buttons, e.g. "인쇄하기 목록"."""
+    words = str(paragraph).split()
+    return bool(words) and all(_CONTROL_WORD.match(word) for word in words)
+
+
 def body_chars(text):
     """Characters in paragraphs long enough to be body text, site notices excluded."""
     total = 0

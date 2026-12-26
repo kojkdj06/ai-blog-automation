@@ -21,7 +21,7 @@ class SourceFirstPairTests(unittest.TestCase):
         with patch.dict('sys.modules', {'streamlit': fake}):
             rc.render_pair('원고 문장', '원문 구절', labels=sr.PAIR_LABELS, source_first=True)
         texts = [c[1] for c in calls if c[0] == 'md']
-        self.assertEqual(texts[0], '**등록 원문 발췌 (근거)**')
+        self.assertEqual(texts[0], '**원문 (근거)**')
         self.assertIn('원문 구절', texts[1])
         self.assertEqual(texts[2], '**→**')
         self.assertEqual(texts[3], '**원고 (확인할 문장)**')

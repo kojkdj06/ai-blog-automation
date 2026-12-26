@@ -110,6 +110,11 @@ class MetadataTests(unittest.TestCase):
         self.assertNotIn('메뉴', cleaned)
         self.assertIn(BODY.strip(), cleaned)
 
+    def test_clean_text_drops_a_line_made_only_of_page_buttons(self):
+        cleaned = web_batch.clean_text('청년도약계좌 안내', '메뉴\n\n청년도약계좌 안내\n\n인쇄하기 목록\n\n' + BODY.strip())
+        self.assertNotIn('인쇄하기', cleaned)
+        self.assertIn(BODY.strip(), cleaned)
+
     def test_clean_text_without_title_uses_noise_and_short_line_rules(self):
         text = '\n\n'.join(['본문 바로가기', '메뉴', '목록', BODY.strip()])
         self.assertEqual(web_batch.clean_text('', text), BODY.strip())

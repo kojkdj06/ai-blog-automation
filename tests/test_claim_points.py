@@ -101,6 +101,55 @@ class ComparisonTests(unittest.TestCase):
         claim = '## 2027년 민생 예산 최근 2028년도 민생 예산이 확정되면서 지원이 늘었습니다'
         self.assertLessEqual({'2027년', '2028년도'}, {p.text for p in cp.points(claim)})
 
+    def test_page_button_lines_are_not_mixed_into_passages_but_short_headings_stay_with_their_line(self):
+        """koj 화면: 함께 볼 구절에 '인쇄하기 목록'이 앞뒤 줄과 붙어 나왔다."""
+        page = source('정책브리핑 2026.12.11\n\n인쇄하기 목록\n\n' + LEAD + '\n\n◆ 청년\n\n' + YOUTH + '\n\n지원 대상\n\n만 19~34세')
+        result = cp.compare('청년 월세 지원은 만 19~34세에게 지급하며 민생 예산이 확정됐습니다', '', [page])
+        texts = [p.text for p in result.passages]
+        self.assertFalse([t for t in texts if '인쇄' in t or '목록' in t])
+        self.assertIn('◆ 청년 ' + YOUTH, texts)
+        self.assertIn('지원 대상 만 19~34세', texts)
+
+
+class CheckLineTests(unittest.TestCase):
+    """펼치지 않고 보이는 '확인할 점' 한 줄."""
+    def line(self, claim, excerpt, *sources, **options):
+        sources = sources or (source(),)
+        return sr.check_line(cp.compare(claim, excerpt, sources), sources, **options)
+
+    def test_a_missing_amount_is_named_with_the_source_amount(self):
+        line = self.line('지역사랑상품권에는 1조 5,000억 원이 투입됩니다', VOUCHER)
+        self.assertIn('원문에서 못 찾음: :orange-background[**1조 5,000억 원**]', line)
+        self.assertIn('1조 1500억 원', line)
+
+    def test_a_target_in_another_passage_is_quoted_so_it_can_be_read_without_opening(self):
+        line = self.line(CLAIM, LEAD)
+        self.assertIn('원문의 다른 곳에 있음: :blue-background[청년층] “청년미래적금 가입 대상을 늘리고', line)
+
+    def test_words_found_only_elsewhere_are_not_reported_as_being_in_this_passage(self):
+        line = self.line('상품권 발행이 늘어납니다', LEAD)
+        self.assertIn('원문의 다른 곳에 있음', line)
+        self.assertNotIn('모두 이 구절에', line)
+
+    def test_a_source_the_sentence_does_not_cite_is_pointed_out(self):
+        cited, other = source(LEAD, '자료 하나'), source(YOUTH, '자료 둘')
+        self.assertIn('인용하지 않은 자료', self.line(f'{CLAIM} [자료 ID: {cited["source_id"]}].', LEAD, cited, other))
+
+    def test_nothing_flagged_still_asks_for_the_meaning_and_never_suggests_a_verdict(self):
+        for unsure in (False, True):
+            line = self.line('지역사랑상품권 발행에 1조 1500억 원을 투입합니다', VOUCHER, unsure_identity=unsure)
+            self.assertIn('뜻이 같은지', line)
+            self.assertEqual(sr.SAME_IDENTITY in line, unsure)
+            self.assertNotIn('일치', line)
+
+    def test_long_source_ids_are_numbered_like_the_source_list_and_marks_follow(self):
+        first, second = source(LEAD, '자료 하나'), source(VOUCHER, '자료 둘')
+        claim = f'앞 문장 [자료 ID: {second["source_id"]}, {first["source_id"]}] 1조 1500억 원 [자료 ID: 모르는-자료].'
+        place = claim.index('1조')
+        shown, marks = sr.short_citations(claim, [(place, place + 9, 'here')], [first, second])
+        self.assertEqual(shown, '앞 문장 [자료 2·1] 1조 1500억 원 [자료 ID: 모르는-자료].')
+        self.assertEqual(shown[marks[0][0]:marks[0][1]], '1조 1500억 원'[:9])
+
 
 class ScreenTests(unittest.TestCase):
     def open(self, root, *sentences):
@@ -149,3 +198,39 @@ class ScreenTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_only_the_pair_one_line_and_buttons_stay_open(self):
+        with TemporaryDirectory() as root, patch('gemini_operating.post_gemini') as post:
+            app, state = self.open(root, CLAIM, '지역사랑상품권에는 1조 5,000억 원이 투입됩니다')
+            folded = [m.value for box in app.expander for m in box.markdown]
+            visible = '\n'.join(m.value for m in app.markdown if m.value not in folded)
+            self.assertEqual(visible.count('**확인할 점**'), 2)
+            self.assertIn('원문에서 못 찾음: :orange-background[**1조 5,000억 원**]', visible)
+            self.assertNotIn('함께 볼 구절', visible)
+            self.assertIn('함께 볼 구절 1', '\n'.join(folded))
+            self.assertNotIn(state['manual_sources'][0]['source_id'], visible)  # 긴 자료 ID는 화면에서만 [자료 1]로
+            self.assertEqual(app.session_state['draft'], state['draft'])
+            details = [box for box in app.expander if box.label == '자세히 보기']
+            self.assertEqual([[s.label for s in box.selectbox] for box in details], [['비교할 원문 구절']] * 2)
+            self.assertFalse(post.called)
+
+    def test_changing_the_passage_inside_the_folded_box_changes_the_pair_and_clears_the_verdict(self):
+        with TemporaryDirectory() as root:
+            app, _ = self.open(root, CLAIM)
+            next(b for b in app.button if b.label == '일치').click().run()
+            self.assertEqual(len(app.session_state[sr.STATE]['rows']), 1)
+            choice = next(s for s in app.selectbox if s.label == '비교할 원문 구절')
+            shown = [m.value for m in app.markdown]
+            other = next(o for o in choice.options if o != choice.value and not o.startswith('원문 전체'))
+            choice.select(other).run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state[sr.STATE]['rows'], {})
+            self.assertNotEqual([m.value for m in app.markdown], shown)
+
+    def test_a_sentence_whose_candidates_have_none_of_its_words_opens_on_the_closest_passage(self):
+        item, other = source(), source('도로 공사 일정은 추후 안내합니다.', '도로 공사')
+        draft = f'상품권 발행이 늘어납니다 [자료 ID: {item["source_id"]}].'
+        book = auto_link(build_candidates(draft, [other, item], '2027년 민생 예산', method=CURRENT_METHOD))
+        state = dict(draft=draft, draft_title='', topic='2027년 민생 예산', manual_sources=[other, item], evidence_candidates=book)
+        row, = sr.fact_rows(state)
+        self.assertEqual(sr.default_option(row, [other, item]), sr.FULL_PREFIX + item['source_id'])

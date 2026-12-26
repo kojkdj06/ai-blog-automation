@@ -42,6 +42,9 @@ CSS = """
 [class*="st-key-card_"] { background: #FFFFFF; border-radius: 16px; padding: 22px 26px;
   box-shadow: 0 2px 12px rgba(15, 23, 42, .07); border: 1px solid #E5EAF2; }
 
+/* Step 4 sentence cards: the two folded boxes sit side by side, and stack when each would be under 260px. */
+[class*="st-key-simple_fold_"] > [data-testid="stLayoutWrapper"] { flex-basis: 260px; }
+
 /* Headings */
 [data-testid="stMain"] h2 { border-left: 6px solid #2563EB; padding-left: 12px; color: #0F172A; }
 [data-testid="stMain"] h3 { color: #1E3A8A; }

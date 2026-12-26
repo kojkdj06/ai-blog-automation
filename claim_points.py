@@ -12,9 +12,10 @@ import re
 
 from case_evidence import MARKER, split_inline_heading
 from evidence_candidates import spans
+from site_notice import is_page_control
 
 EXTRA_PASSAGES = 2      # 고른 구절 말고 함께 보여 줄 구절 수(고른 구절이 없으면 하나 더)
-SHORT_LINE = 30         # 이보다 짧은 줄(소제목·항목 이름)은 다음 줄과 이어서 보여 준다
+SHORT_LINE = 30         # 이보다 짧은 소제목·항목 이름은 다음 줄과 이어서 보여 준다
 MAX_PASSAGE = 400
 MAX_WORDS = 12          # 한 문장에서 보여 줄 핵심 낱말 수
 WEIGHT = {'number': 3, 'target': 3, 'name': 2, 'word': 1}
@@ -296,12 +297,16 @@ def _base_year(source):
     return int(match[1]) if match else None
 
 
+# '◆ 청년'처럼 기호로 시작하거나, '지원 금액'처럼 숫자·마침표가 없는 아주 짧은 줄.
+_HEADING = re.compile(r'[◆◇■□●○▲△▶▷※☞<\[【〈-]|[^\d.!?。]{1,15}$')
+
+
 @lru_cache(maxsize=64)
 def _passages(body):
-    """원문을 문장 단위 구절로 나눈다. 짧은 줄은 다음 줄과 잇는다."""
-    parts, rows, seen = list(spans(body)), [], set()
-    for index, (start, end, _) in enumerate(parts):
-        if end - start < SHORT_LINE and index + 1 < len(parts):
+    """원문을 문장 단위 구절로 나눈다. 짧은 소제목은 다음 줄과 잇고, '인쇄하기 목록' 같은 버튼 글자는 뺀다."""
+    parts, rows, seen = [part for part in spans(body) if not is_page_control(part[2])], [], set()
+    for index, (start, end, line) in enumerate(parts):
+        if end - start < SHORT_LINE and _HEADING.match(line) and index + 1 < len(parts):
             end = parts[index + 1][1]
         text = ' '.join(body[start:min(end, start + MAX_PASSAGE)].split())
         if text not in seen:
@@ -326,7 +331,7 @@ def compare(claim, excerpt, sources):
 def _compare(claim, excerpt, sources):
     wanted = points(claim)
     cited = {part.strip().casefold() for ids in MARKER.findall(claim) for part in re.split(r'[,;]', ids)}
-    owner = next((row for row in sources if excerpt and excerpt in row[3]), None)
+    owner = next((row for row in sources if excerpt and _squash(excerpt) in _squash(row[3])), None)
     here = {p: locate(p, excerpt, owner[6] if owner else None) for p in wanted} if excerpt else {}
     covered = {p for p, hit in here.items() if hit}
     pool = []
@@ -395,7 +400,7 @@ def _elsewhere(point, excerpt, chosen, sources, cited):
         unit = point.value[0].unit
         nearby = [q.text for text in (excerpt, *(entry[0].text for entry in chosen)) for q in quantities(text)
                   if q.unit == unit and unit]
-        note = '보이는 구절에는 ' + ', '.join(list(dict.fromkeys(nearby))[:3]) if nearby else ''
+        note = '원문 구절에는 ' + ', '.join(list(dict.fromkeys(nearby))[:3]) if nearby else ''
     return Finding(point, 'missing', (), '', note)
 
 
