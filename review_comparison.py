@@ -33,6 +33,27 @@ def highlighted(text):
     return ''.join(parts)
 
 
+MARK_COLORS = {'here': 'green', 'listed': 'blue', 'other': 'blue', 'outside': 'orange', 'missing': 'orange'}
+
+
+def colored(text, state):
+    word = escape(text)
+    return f':{MARK_COLORS[state]}-background[{"**" + word + "**" if MARK_COLORS[state] == "orange" else word}]'
+
+
+def marked(text, marks):
+    """highlighted()에 확인할 말의 바탕색을 더한다. marks는 (시작, 끝, claim_points 상태). 겹치면 앞의 것만 칠한다."""
+    parts, cursor = [], 0
+    for start, end, state in sorted(marks):
+        if start < cursor or start >= end:
+            continue
+        parts.append(highlighted(text[cursor:start]))
+        parts.append(colored(text[start:end], state))
+        cursor = end
+    parts.append(highlighted(text[cursor:]))
+    return ''.join(parts)
+
+
 def sentence_priority(sentence, selections):
     if any(row.get('numeric_review', {}).get('status') == 'suspected_mismatch'
            for row in sentence['candidates'] + sentence.get('review_candidates', [])):
@@ -117,7 +138,7 @@ def card_evidence(pairs, local, opinions, sources):
     return grouped
 
 
-def render_pair(claim, excerpt, *, labels=('원고', '등록 원문 발췌'), source_first=False):
+def render_pair(claim, excerpt, *, labels=('원고', '등록 원문 발췌'), source_first=False, claim_marks=(), excerpt_marks=()):
     import streamlit as st
 
     if source_first:
@@ -125,12 +146,12 @@ def render_pair(claim, excerpt, *, labels=('원고', '등록 원문 발췌'), so
         left, middle, right = st.columns([10, 1, 10])
         with left:
             st.markdown('**' + labels[1] + '**')
-            st.markdown(highlighted(excerpt))
+            st.markdown(marked(excerpt, excerpt_marks))
         with middle:
             st.markdown('**→**')
         with right:
             st.markdown('**' + labels[0] + '**')
-            st.markdown(highlighted(claim))
+            st.markdown(marked(claim, claim_marks))
         return
     left, right = st.columns(2)
     with left:

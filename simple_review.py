@@ -12,11 +12,12 @@
 from hashlib import sha256
 import json
 
+import claim_points
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
 from final_review import (EVIDENCE_ITEMS, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
 from final_review_display import compare_claim, privacy_findings
-from review_comparison import comparison_topics, escape, selected_pairs
+from review_comparison import colored, comparison_topics, escape, marked, selected_pairs
 from review_scope import commentary_candidates, doubted_texts, sentence_scope
 
 STATE = 'simple_review'
@@ -128,8 +129,16 @@ def fact_rows(state, issues=None):
     return rows
 
 
-def default_option(row):
-    return row['options'][0][0] if row['options'] else ''
+def default_option(row, sources=()):
+    """처음 보여 줄 구절. 앱이 고른 근거가 없으면 같은 종류의 후보 중 확인할 말이 가장 많이 든 구절."""
+    if not row['options']:
+        return ''
+    first = row['options'][0]
+    if not sources or first[3] == 'full' or first[0] == row['selected']:
+        return first[0]
+    owners = {s['source_id']: s for s in sources}
+    return max((o for o in row['options'] if o[3] == first[3]),
+               key=lambda o: claim_points.coverage(row['sentence']['text'], o[2], owners.get(o[4])))[0]
 
 
 def option_warning(row, option_id):
@@ -442,6 +451,50 @@ def commit(state, epoch, local=None, meaning=None):
     return True, 'recorded'
 
 
+POINTS_GUIDE = (
+    '색이 칠해진 말부터 비교하세요. :green-background[초록]은 바로 위 원문 발췌에, :blue-background[파랑]은 원문의 다른 구절에 있는 말이고, '
+    ':orange-background[주황]은 등록 원문에서 못 찾은 말입니다. 구절을 모두 합쳐 읽어 문장 전체가 뒷받침되면 "일치", 원문에 없는 대상·숫자·주장이 '
+    '있으면 "수정 필요"를 누르세요.  \n'
+    '앱은 낱말만 찾습니다. 색이 초록·파랑이어도 내용이 다를 수 있고, 주황이어도 원문에 다른 말로 적혀 있을 수 있습니다.')
+POINT_LINES = (('here', '위 원문 발췌에 있음'), ('listed', '아래 구절에 있음'), ('other', '원문의 다른 곳에 있음'),
+               ('missing', '원문에서 못 찾음'))
+ALL_FOUND = '못 찾은 말은 없습니다. 늘었는지 줄었는지, 예정인지 확정인지, 빠진 조건이 없는지 뜻을 확인하세요.'
+
+
+def point_lines(comparison):
+    """확인할 말을 있는 곳별로 묶은 화면 문구. 숫자·대상을 낱말보다 먼저 적는다."""
+    lines = []
+    for state, label in POINT_LINES:
+        found = [f for f in comparison.findings if f.state == state or (state == 'missing' and f.state == 'outside')]
+        found.sort(key=lambda f: -claim_points.WEIGHT[f.point.kind])
+        items = []
+        for finding in found:
+            details = [f'원문은 ‘{finding.original}’'] if finding.original else []
+            if finding.numbers:
+                details.insert(0, '구절 ' + '·'.join(map(str, finding.numbers)))
+            if finding.note:
+                details.append(finding.note)
+            items.append(colored(finding.point.text, finding.state) + (' (' + escape(', '.join(details)) + ')' if details else ''))
+        if items:
+            lines.append(f'**{label}** · ' + ' · '.join(items))
+    return lines
+
+
+def _render_points(state, comparison):
+    """확인할 말이 원문 어디에 있는지와 함께 볼 원문 구절. 표시만 하며 판정·기록은 바꾸지 않는다."""
+    import streamlit as st
+
+    if comparison.findings:
+        st.markdown('  \n'.join(point_lines(comparison)))
+        if all(f.state in ('here', 'listed', 'other') for f in comparison.findings):
+            st.caption(ALL_FOUND)
+    sources = {s['source_id']: s for s in state.get('manual_sources', [])}
+    for number, passage in enumerate(comparison.passages, 1):
+        name = ' · ' + escape(_source_name(state, passage.source_id)) if len(sources) > 1 else ''
+        st.markdown(f'**함께 볼 구절 {number}**{name}' + ('' if passage.cited else ' · 이 문장이 인용하지 않은 자료') + '  \n'
+                    + marked(passage.text, claim_points.marks(comparison, passage.text, sources.get(passage.source_id))))
+
+
 NO_SOURCE_ROW = '비교할 등록 원문이 없습니다. 왼쪽 메뉴 "2. 자료 모으기"에서 원문을 등록한 뒤 이 화면의 "근거 다시 연결"을 누르세요.'
 NO_SOURCE_STEPS = (
     '등록 원문이 없어 문장별 대조와 "이 문장 고치기"를 할 수 없습니다. 아래 순서로 하세요.\n'
@@ -572,6 +625,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             if relink is not None:
                 action_button(st.button, '근거 다시 연결', key='simple_relink', type='primary', on_click=relink)
             rows = []
+        if rows and sources:
+            st.markdown(POINTS_GUIDE)
         for row in rows:
             sid = row['sentence']['sentence_id']
             verdict = data['rows'].get(sid)
@@ -585,9 +640,9 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                              + '\n\n'.join('· ' + escape(text) for text in row['findings']))
                 labels = {o[0]: f'{o[1]} · {_source_name(state, o[4])}' for o in row['options']}
                 choice_key = widget_key(state, f'simple_option_{epoch}_{sid}')
-                current = verdict[0] if verdict and verdict[0] in labels else state.get(choice_key, default_option(row))
+                current = verdict[0] if verdict and verdict[0] in labels else state.get(choice_key, default_option(row, sources))
                 if current not in labels:
-                    current = default_option(row)
+                    current = default_option(row, sources)
                 ids = list(labels)
                 if not ids:
                     st.text(row['sentence']['text'])
@@ -596,22 +651,27 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                 chosen = st.selectbox('비교할 원문 구절', ids, index=ids.index(current), format_func=labels.get,
                                       key=choice_key, on_change=guard(clear_row, state, epoch, sid))
                 option = next(o for o in row['options'] if o[0] == chosen)
-                excerpt = ('(아래 "원문 전체에서 찾아보기"에서 해당 부분을 찾아 확인하세요.)'
-                           if option[3] == 'full' else option[2])
-                render_pair(row['sentence']['text'], excerpt, labels=PAIR_LABELS, source_first=True)
+                excerpt = '' if option[3] == 'full' else option[2]
+                comparison = claim_points.compare(row['sentence']['text'], excerpt, sources)
+                source = next((s for s in sources if s['source_id'] == option[4]), None)
+                render_pair(row['sentence']['text'],
+                            excerpt or '(아래 "원문 전체에서 찾아보기"에서 해당 부분을 찾아 확인하세요.)',
+                            labels=PAIR_LABELS, source_first=True, claim_marks=claim_points.claim_marks(comparison),
+                            excerpt_marks=claim_points.marks(comparison, excerpt, source) if excerpt else ())
+                _render_points(state, comparison)
                 warning = option_warning(row, chosen)
                 if warning:
                     st.warning(warning)
-                cols = st.columns([2, 2, 6])
-                cols[0].button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
-                               type='primary' if verdict and verdict[1] == MATCH else 'secondary',
-                               on_click=guard(set_row, state, epoch, sid, chosen, MATCH, local, meaning))
-                cols[1].button('수정 필요', key=widget_key(state, f'simple_fix_{epoch}_{sid}'),
-                               type='primary' if verdict and verdict[1] == FIX else 'secondary',
-                               on_click=guard(set_row, state, epoch, sid, chosen, FIX, local, meaning))
+                line = st.container(horizontal=True, vertical_alignment='center')  # 좁은 창에서 버튼 글자가 잘리지 않게
+                line.button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
+                            type='primary' if verdict and verdict[1] == MATCH else 'secondary',
+                            on_click=guard(set_row, state, epoch, sid, chosen, MATCH, local, meaning))
+                line.button('수정 필요', key=widget_key(state, f'simple_fix_{epoch}_{sid}'),
+                            type='primary' if verdict and verdict[1] == FIX else 'secondary',
+                            on_click=guard(set_row, state, epoch, sid, chosen, FIX, local, meaning))
                 if verdict:
                     kept = ' · 문장 수정 전 판정 이어받음' if sid in data.get('carried', ()) else ''
-                    cols[2].caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요') + kept)
+                    line.caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요') + kept)
                 if edit is not None:
                     _render_edit(state, row, verdict, edit)
         if sources:
@@ -634,13 +694,13 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
         else:
             st.caption(NO_CONFLICT_GUIDE)
         conflicts = conflict_verdict(data, issues)
-        cols = st.columns([3, 3, 4])
-        cols[0].button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),
-                       type='primary' if conflicts == NO_CONFLICT else 'secondary',
-                       on_click=guard(set_conflicts, state, epoch, NO_CONFLICT, local, meaning))
-        cols[1].button('상충 있음', key=widget_key(state, f'simple_conflict_{epoch}'),
-                       type='primary' if conflicts == CONFLICT else 'secondary',
-                       on_click=guard(set_conflicts, state, epoch, CONFLICT, local, meaning))
+        line = st.container(horizontal=True)
+        line.button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),
+                    type='primary' if conflicts == NO_CONFLICT else 'secondary',
+                    on_click=guard(set_conflicts, state, epoch, NO_CONFLICT, local, meaning))
+        line.button('상충 있음', key=widget_key(state, f'simple_conflict_{epoch}'),
+                    type='primary' if conflicts == CONFLICT else 'secondary',
+                    on_click=guard(set_conflicts, state, epoch, CONFLICT, local, meaning))
 
     with st.container(border=True):
         st.markdown('### ③ 마무리')
