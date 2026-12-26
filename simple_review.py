@@ -7,8 +7,9 @@
 - "최종 검수 완료"를 눌러야 기존 형식으로 기록한다. 모두 일치면 근거 문구가 붙은 독립 검토(manual)와
   확인(confirmed), 하나라도 수정 필요·상충이면 오류(issue) 기록이 되어 반려된다.
 - 자동 통과 없음: 모든 판정은 사람이 누른 값이다. 근거 후보 선택(evidence_candidates)은 바꾸지 않는다.
-- 외부 호출 없음. 단, 구독 AI 대조(subscription_review)가 실행 파일에서 켜져 있으면 사람이 동의 버튼을
-  누를 때만 1회 보낸다. 그 결과는 'AI 의견(제안)'으로만 보이고 판정·기록에 쓰이지 않는다.
+  구독 AI와 앱 점검을 모두 지난 문장(assisted_review)은 버튼 한 번으로 함께 '일치'로 판정할 수 있고, 완료 기록에
+  직접 대조한 문장과 구분해 남긴다. AI가 확인 필요로 본 문장은 하나씩 판정한다.
+- 외부 호출 없음. 단, 구독 AI 대조(subscription_review)가 실행 파일에서 켜져 있으면 사람이 동의 버튼을 누를 때만 보낸다.
 """
 from hashlib import sha256
 import json
@@ -229,12 +230,16 @@ def carry_over(state, previous_book, previous, edited_ids, previous_scope=None):
     data = _current(state, session)
     data['rows'] = rows
     data['carried'] = sorted(rows)
+    assisted = {s['text'] for s in old if s['sentence_id'] in previous.get('assisted', ())}
+    data['assisted'] = sorted(s['sentence_id'] for s in book['sentences']
+                              if s['sentence_id'] in rows and s['text'] in assisted)
     data['sources'] = {sid: value for sid, value in previous.get('sources', {}).items() if sid in sources}
     return len(rows)
 
 
-def _forget_carried(data, sentence_id):
-    data['carried'] = [sid for sid in data.get('carried', ()) if sid != sentence_id]
+def _forget_marks(data, sentence_id):
+    for mark in ('carried', 'assisted'):
+        data[mark] = [sid for sid in data.get(mark, ()) if sid != sentence_id]
 
 
 def set_row(state, epoch, sentence_id, option_id, outcome, local=None, meaning=None):
@@ -247,7 +252,7 @@ def set_row(state, epoch, sentence_id, option_id, outcome, local=None, meaning=N
     if row is None or option_id not in {o[0] for o in row['options']}:
         return False
     data = _current(state, session)
-    _forget_carried(data, sentence_id)
+    _forget_marks(data, sentence_id)
     rows = dict(data['rows'])
     if outcome is None:
         rows.pop(sentence_id, None)
@@ -263,9 +268,55 @@ def clear_row(state, epoch, sentence_id):
     if session is None:
         return False
     data = _current(state, session)
-    _forget_carried(data, sentence_id)
+    _forget_marks(data, sentence_id)
     data['rows'] = {key: value for key, value in data['rows'].items() if key != sentence_id}
     return True
+
+
+def judged_rows(data, rows):
+    """지금도 유효한 판정만 {sentence_id: 판정}."""
+    return {row['sentence']['sentence_id']: data['rows'][row['sentence']['sentence_id']] for row in rows
+            if _valid_verdict(row, data['rows'].get(row['sentence']['sentence_id']))}
+
+
+def accept_assisted(state, epoch, chosen, local=None, meaning=None):
+    """AI 통과 문장들을 한 번에 '일치'로 판정한다. chosen은 화면에 보인 {sentence_id: option_id}.
+
+    통과 여부를 여기서 다시 계산해 화면에 보인 것과 똑같을 때만 기록한다(하나라도 다르면 전부 기록하지 않음)."""
+    from assisted_review import check
+    session = _session(state, epoch)
+    issues = current_issues(state, local, meaning)
+    if session is None or issues is None or not chosen:
+        return False
+    data = _current(state, session)
+    rows = fact_rows(state, issues) or []
+    if check(state, rows, judged_rows(data, rows)).ready != chosen:
+        return False
+    findings = {row['sentence']['sentence_id']: row['findings'] for row in rows}
+    for sid in chosen:
+        _forget_marks(data, sid)
+    data['rows'] = {**data['rows'], **{sid: (option, MATCH, findings[sid]) for sid, option in chosen.items()}}
+    data['assisted'] = sorted({*data['assisted'], *chosen})
+    return True
+
+
+def undo_assisted(state, epoch):
+    """한 번에 처리한 판정만 모두 지운다. 직접 누른 판정은 그대로 둔다."""
+    session = _session(state, epoch)
+    if session is None:
+        return False
+    data = _current(state, session)
+    for sid in tuple(data.get('assisted', ())):
+        data['rows'] = {key: value for key, value in data['rows'].items() if key != sid}
+        _forget_marks(data, sid)
+    return True
+
+
+def doubt_match(state, epoch, sentence_id):
+    """판정한 뒤에 AI가 그 문장을 확인 필요로 보았으면 '일치'를 지워 의심을 보고 다시 판정하게 한다."""
+    session = _session(state, epoch)
+    verdict = _current(state, session)['rows'].get(sentence_id) if session else None
+    return bool(verdict and verdict[1] == MATCH) and clear_row(state, epoch, sentence_id)
 
 
 def conflict_stamp(issues):
@@ -323,12 +374,7 @@ def progress(state, session, issues):
     eligible = commentary_candidates(state, spans(state.get('draft', ''))) if _book(state) else []
     if eligible:
         todo.append(f'② 해설 문장 확인 {len(eligible)}건')
-    judged = {}
-    for row in rows:
-        sid = row['sentence']['sentence_id']
-        verdict = data['rows'].get(sid)
-        if _valid_verdict(row, verdict):
-            judged[sid] = verdict
+    judged = judged_rows(data, rows)
     missing = len(rows) - len(judged)
     if missing:
         todo.append(f'② 문장 대조 {missing}건')
@@ -368,13 +414,22 @@ def _source_name(state, source_id):
     return _clip(source['title'], 24) if source else '자료'
 
 
-def _line(state, row, verdict, carried=()):
+def _line(state, row, verdict, carried=(), assisted=()):
     option = next(o for o in row['options'] if o[0] == verdict[0])
     where = (_source_name(state, option[4]) + (' 원문 전체' if option[3] == 'full' else
                                                ' ‘' + _clip(option[2], 30) + '’'))
     warned = f' (앱 경고 {len(verdict[2])}건 확인 후 판정)' if verdict[2] else ''
     kept = ' (문장 수정 전 판정 이어받음)' if row['sentence']['sentence_id'] in carried else ''
-    return f'문장 {row["number"]}: ' + ('일치' if verdict[1] == MATCH else '수정 필요') + warned + kept + ' — ' + where
+    helped = ' (AI 대조 후 한 번에 처리)' if row['sentence']['sentence_id'] in assisted else ''
+    return f'문장 {row["number"]}: ' + ('일치' if verdict[1] == MATCH else '수정 필요') + warned + kept + helped + ' — ' + where
+
+
+def _matched(rows, assisted):
+    """일치 문장을 누가 어떻게 대조했는지. AI 대조 후 한 번에 처리한 문장을 사람이 대조한 것처럼 적지 않는다."""
+    helped = sum(sid in assisted for sid in rows)
+    if not helped:
+        return f'{len(rows)}건 사람 대조 일치'
+    return f'{len(rows)}건 일치(사람이 직접 대조 {len(rows) - helped}건, 구독 AI 대조 후 사람이 한 번에 처리 {helped}건)'
 
 
 def _warned_note(rows, judged, carried=()):
@@ -410,6 +465,7 @@ def commit(state, epoch, local=None, meaning=None):
     rows = {row['sentence']['sentence_id']: row for row in fact_rows(state, issues)}
     sources = state.get('manual_sources', [])
     carried = set(data.get('carried', ())) & set(judged)
+    assisted = set(data.get('assisted', ())) & set(judged)
 
     if fixes or data['conflicts'] == CONFLICT:
         records = {}
@@ -427,25 +483,27 @@ def commit(state, epoch, local=None, meaning=None):
         state.pop(STATE, None)
         return True, 'rejected'
 
+    def about(item):
+        return [sid for sid, row in rows.items() if item == 'source' or item in row['topics']]
+
     def lines_for(item):
-        return [_line(state, row, judged[sid], carried) for sid, row in rows.items()
-                if item == 'source' or item in row['topics']]
+        return [_line(state, rows[sid], judged[sid], carried, assisted) for sid in about(item)]
 
     def note_for(item):
-        return _warned_note([sid for sid, row in rows.items() if item == 'source' or item in row['topics']], judged, carried)
+        return _warned_note(about(item), judged, carried)
 
     count = len(rows)
     records = {
-        'source': _basis(f'간편 검수 · 출처 {len(sources)}건 자료명·기관·발행일·링크 확인, 사실 문장 {count}건 사람 대조 일치'
+        'source': _basis(f'간편 검수 · 출처 {len(sources)}건 자료명·기관·발행일·링크 확인, 사실 문장 {_matched(rows, assisted)}'
                          + note_for('source'), lines_for('source')),
         'conflicts': f'간편 검수 · 자료 간 상충 없음으로 사람이 판정(사실 문장 {count}건 대조 후). '
                      '앱이 비교하지 못한 자료 쌍은 미평가로 확인했습니다.',
     }
     for item in ('numbers', 'dates', 'scope'):
         lines = lines_for(item)
-        records[item] = (_basis(f'간편 검수 · {ITEMS[item]} 관련 문장 {len(lines)}건 사람 대조 일치' + note_for(item), lines)
+        records[item] = (_basis(f'간편 검수 · {ITEMS[item]} 관련 문장 {_matched(about(item), assisted)}' + note_for(item), lines)
                          if lines else
-                         f'간편 검수 · 앱 분류상 {ITEMS[item]} 관련 문장 없음(사실 문장 {count}건 모두 사람 대조 일치)')
+                         f'간편 검수 · 앱 분류상 {ITEMS[item]} 관련 문장 없음(사실 문장 {_matched(rows, assisted)})')
     assert set(records) == set(EVIDENCE_ITEMS)
     for item in session.pending_items:
         # AI 실패 항목은 고급 화면에서 사람이 직접 쓴 독립 검토 기록(progress가 확인)을 덮어쓰지 않는다.
@@ -622,6 +680,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
     from final_review import REASONS
     from review_comparison import render_pair
     from workspace_ui import VISIT, action_button, guarded, widget_key
+    import assisted_review
     import subscription_review
 
     st.subheader('최종 검수(간편)')
@@ -636,7 +695,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
     data = _current(state, session)
     status_label = {'approved': '검수 완료', 'hold': '보류', 'rejected': '반려'}[status]
     st.write('최종 검수 상태: ' + status_label)
-    st.caption('모든 판정은 직접 누른 값만 기록됩니다. 원고·자료·근거 선택이 바뀌면 판정이 초기화됩니다. '
+    st.caption('모든 판정은 직접 누른 버튼으로만 기록됩니다. 원고·자료·근거 선택이 바뀌면 판정이 초기화됩니다. '
                '세부 기록은 "최종 검수(고급)" 화면에서 볼 수 있습니다.')
     if status == 'approved':
         st.success(APPROVED_GUIDE)
@@ -700,16 +759,34 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             if relink is not None:
                 action_button(st.button, '근거 다시 연결', key='simple_relink', type='primary', on_click=relink)
             rows = []
-        if rows and sources:
+        judged = judged_rows(data, rows)  # 판정 뒤 앱 의심 사항이 바뀌었으면 빠지고 다시 판정한다
+        hidden, notes = set(), {}
+        if rows and sources and status != 'approved':
+            # 구독 AI가 켜졌을 때만 보인다. AI 통과 문장은 묶어서 처리하고 아래에는 직접 볼 문장만 남긴다.
+            # 검수를 마치면 임시 판정이 비므로, 다 끝난 문장을 다시 맡기거나 처리하라고 보이지 않게 뺀다.
+            subscription_review.render_panel(state, rows, judged, root, guard=guard,
+                                             forget=lambda sid: doubt_match(state, epoch, sid))
+            checked = assisted_review.check(state, rows, judged)
+            notes = checked.notes
+            hidden = assisted_review.render_passed(
+                state, rows, judged, data.get('assisted', ()), checked, guard=guard,
+                accept=lambda ready: accept_assisted(state, epoch, ready, local, meaning),
+                undo=lambda: undo_assisted(state, epoch),
+                blocked='위의 "해설로 확인"을 먼저 처리하세요. 나중에 누르면 판정이 초기화됩니다.' if eligible else '')
+            if hidden:
+                rest = [row for row in rows if row['sentence']['sentence_id'] not in hidden]
+                waiting = sum(row['sentence']['sentence_id'] not in judged for row in rest)
+                st.markdown(f'**직접 볼 문장 {len(rest)}개**' + (f' · 아직 {waiting}개 남음' if waiting else ' · 모두 판정했습니다')
+                            if rest else '**직접 볼 문장이 없습니다.**')
+        if sources and len(hidden) < len(rows):
             st.markdown(COLOR_LEGEND)
             with st.expander('색과 판정 기준 설명'):
                 st.markdown(POINTS_GUIDE)
-            subscription_review.render_panel(state, rows, root, guard=guard)  # 구독 AI가 켜졌을 때만 보임
         for row in rows:
             sid = row['sentence']['sentence_id']
-            verdict = data['rows'].get(sid)
-            if not _valid_verdict(row, verdict):
-                verdict = None  # 판정 뒤 앱 의심 사항이 바뀌었으면 다시 판정
+            if sid in hidden:
+                continue
+            verdict = judged.get(sid)
             with st.container(border=True):
                 labels = {o[0]: f'{o[1]} · {_source_name(state, o[4])}' for o in row['options']}
                 choice_key = widget_key(state, f'simple_option_{epoch}_{sid}')
@@ -747,13 +824,13 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                     _render_findings(row)
                     if warning and option[3] != 'review':
                         st.warning(warning)
+                    if sid in notes:
+                        st.warning(escape(notes[sid]))
                     st.markdown('**확인할 점** · ' + check_line(comparison, sources, option[3] == 'review'))
                 with detail:
                     _render_points(state, comparison)
                     if warning and option[3] == 'review':
                         st.caption(warning)
-                with pair:
-                    subscription_review.render_row(state, sid)  # AI 의견(제안). 판정은 아래 버튼으로 사람이 한다.
                 line.button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
                             type='primary' if verdict and verdict[1] == MATCH else 'secondary',
                             on_click=guard(set_row, state, epoch, sid, chosen, MATCH, local, meaning))
@@ -761,7 +838,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                             type='primary' if verdict and verdict[1] == FIX else 'secondary',
                             on_click=guard(set_row, state, epoch, sid, chosen, FIX, local, meaning))
                 if verdict:
-                    kept = ' · 문장 수정 전 판정 이어받음' if sid in data.get('carried', ()) else ''
+                    kept = ((' · 문장 수정 전 판정 이어받음' if sid in data.get('carried', ()) else '')
+                            + (' · AI 대조 후 한 번에 처리' if sid in data.get('assisted', ()) else ''))
                     line.caption('판정 · ' + ('일치' if verdict[1] == MATCH else '수정 필요') + kept)
                 if edit is not None:
                     with folded:

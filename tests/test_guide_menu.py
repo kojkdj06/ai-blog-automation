@@ -90,7 +90,8 @@ class GuideMenuTests(unittest.TestCase):
 
     def test_every_quoted_button_name_in_the_guide_exists_in_the_app(self):
         code = ''.join((ROOT / name).read_text(encoding='utf-8')
-                       for name in ('app.py', 'simple_review.py', 'workspace_ui.py'))
+                       for name in ('app.py', 'simple_review.py', 'subscription_review.py', 'assisted_review.py',
+                                    'workspace_ui.py'))
         lines = [line for _, _, rows in guide_ui.STEPS for line in rows] + list(guide_ui.TROUBLE)
         quoted = {name for line in lines for name in re.findall(r'"([^"]+)"', line)}
         self.assertTrue(quoted)

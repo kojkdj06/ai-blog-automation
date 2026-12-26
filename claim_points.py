@@ -10,7 +10,7 @@ from decimal import Decimal
 from functools import lru_cache
 import re
 
-from case_evidence import MARKER, split_inline_heading
+from case_evidence import MARKER, cited_sources, split_inline_heading
 from evidence_candidates import spans
 from site_notice import is_page_control
 
@@ -330,7 +330,7 @@ def compare(claim, excerpt, sources):
 @lru_cache(maxsize=256)
 def _compare(claim, excerpt, sources):
     wanted = points(claim)
-    cited = {part.strip().casefold() for ids in MARKER.findall(claim) for part in re.split(r'[,;]', ids)}
+    cited = cited_sources(claim)
     owner = next((row for row in sources if excerpt and _squash(excerpt) in _squash(row[3])), None)
     here = {p: locate(p, excerpt, owner[6] if owner else None) for p in wanted} if excerpt else {}
     covered = {p for p, hit in here.items() if hit}

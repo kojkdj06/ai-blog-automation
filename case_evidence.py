@@ -16,6 +16,13 @@ CASE_REASON = '사례·통계 글: 문장과 원문 구절의 표현이 크게 �
 IDENTITY_REASON = '명칭 생략·약칭·표기 차이로 동일성을 확정할 수 없습니다.'
 
 MARKER = re.compile(r'\[자료 ID:\s*([^\]\r\n]*)\]')
+
+
+def cited_sources(text):
+    """문장이 [자료 ID: …]로 인용한 자료 ID들(소문자)."""
+    return {part.strip().casefold() for ids in MARKER.findall(text) for part in re.split(r'[,;]', ids) if part.strip()}
+
+
 _NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(%|％|[가-힣])?')
 _NEGATION = re.compile(r'않|없|아니|아닙|못\s*[하했]|불가|제외|금지|반대')
 _UP = re.compile(r'증가|늘|확대|상승|높아|높은|올라|커졌|급증')

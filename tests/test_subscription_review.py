@@ -7,16 +7,17 @@ from contextlib import ExitStack, closing
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import stat
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from case_evidence import auto_link
+from evidence_candidates import CURRENT_METHOD, build_candidates
 import final_review as fr
+from manual_sources import make_source
 import review_providers as rp
 import simple_review as sr
 import subscription_review as sub
@@ -43,7 +44,7 @@ class FakeCli:
         script = target / 'claude'
         script.write_text(f'#!{sys.executable}\n' + FAKE.read_text(encoding='utf-8'), encoding='utf-8')
         script.chmod(script.stat().st_mode | stat.S_IXUSR)
-        (target / 'mode.txt').write_text(mode, encoding='utf-8')
+        (target / 'mode.txt').write_text(mode, encoding='utf-8')  # 띄어 적으면 실행마다 차례로 바뀐다
         self.bin = target
         self.ledger = self.dir / 'state' / 'claude-review-v1' / 'usage.sqlite3'
         (self.dir / 'state').mkdir(mode=0o700)
@@ -58,6 +59,9 @@ class FakeCli:
     def calls(self):
         path = self.bin / 'calls.jsonl'
         return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.exists() else []
+
+    def runs(self):
+        return [call for call in self.calls() if call['args'][:1] == ['-p']]
 
     def ledger_rows(self):
         if not self.ledger.exists():
@@ -96,6 +100,7 @@ class ProviderRegistryTests(unittest.TestCase):
                                          'CLAUDE_CONFIG_DIR': '/c', 'HTTPS_PROXY': 'http://p'})
         self.assertEqual(env, {'PATH': '/bin', 'CLAUDE_CONFIG_DIR': '/c', 'CLAUDE_CODE_MAX_RETRIES': '0',
                                'DISABLE_AUTOUPDATER': '1', 'DISABLE_TELEMETRY': '1',
+                               'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1', 'CLAUDE_CODE_SAFE_MODE': '1',
                                'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '1', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1'})
 
     def test_personal_memory_files_are_never_sent(self):
@@ -109,6 +114,7 @@ class ProviderRegistryTests(unittest.TestCase):
         args = rp.claude_run_args({'type': 'object'}, '지시')
         self.assertNotIn('--bare', args)
         self.assertEqual(args[args.index('--tools') + 1], '')
+        self.assertEqual(args[args.index('--disallowedTools') + 1], 'mcp__*')  # --tools는 MCP 도구를 막지 않는다
         for flag in ('-p', '--strict-mcp-config', '--no-session-persistence', '--json-schema', '--disable-slash-commands'):
             self.assertIn(flag, args)
         with self.assertRaises(rp.ProviderError):
@@ -148,9 +154,7 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         return fake
 
     def job(self):
-        job, _ = sub.prepare(self.state, self.rows, None, self.provider)
-        self.assertIsNotNone(job)
-        return job
+        return sub.prepare(self.state, self.rows, None, self.provider)[0][0]
 
     def run_job(self, fake, job, consent='c-1'):
         with patch.dict(os.environ, fake.environ, clear=True):
@@ -160,7 +164,6 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         fake = self.cli('ok')
         job = self.job()
         self.assertEqual(job['summary']['sentences'], 3)
-        self.assertEqual(job['summary']['recipient'], 'Anthropic (Claude 구독)')
         result = self.run_job(fake, job)
         self.assertEqual(result['status'], 'needs_review')
         self.assertTrue(result['human_review_required'])
@@ -181,19 +184,15 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
     def test_opinions_are_suggestions_only_and_do_not_record_review(self):
         fake = self.cli('contradict')
         job = self.job()
-        result = self.run_job(fake, job)
-        sub.store(self.state, self.provider, job, result)
+        flagged = sub.store(self.state, self.provider, job, self.run_job(fake, job))
         items = sub.opinions(self.state, self.provider)['items']
-        self.assertEqual(set(items), set(job['prepared']['input']['claims'][i]['sentence_id'] for i in range(3)))
-        self.assertTrue(all(sub.needs_attention(item) for item in items.values()))
+        self.assertEqual(set(items), {claim['sentence_id'] for claim in job['prepared']['input']['claims']})
+        self.assertEqual(set(flagged), set(items))
         session = fr.synchronize(self.state)
         self.assertEqual(session.reviews, {})  # 최종 검수 기록에 쓰지 않음
         ok, message = sr.commit(self.state, session.epoch)
         self.assertFalse(ok)  # 사람이 누른 판정 없이 통과하지 않음
         self.assertIn('② 문장 대조', message)
-        # 다음 준비는 이미 의견이 있는 문장을 건너뛴다.
-        later = self.job()
-        self.assertFalse({c['sentence_id'] for c in later['prepared']['input']['claims']} & set(items))
 
     def test_draft_change_clears_opinions(self):
         fake = self.cli('ok')
@@ -213,18 +212,29 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
 
     def test_cli_error_is_not_retried_and_counts(self):
         fake = self.cli('error')
-        with self.assertRaises(sub.SubscriptionReviewError) as caught:
+        with self.assertRaises(sub.SubscriptionReviewError):
             self.run_job(fake, self.job())
-        self.assertIn('자동으로 다시 보내지 않습니다', str(caught.exception))
-        self.assertEqual(len([c for c in fake.calls() if c['args'][:1] == ['-p']]), 1)
+        self.assertEqual(len(fake.runs()), 1)
         self.assertEqual(fake.ledger_rows(), [('claude_cli', 'failed', 3)])
 
-    def test_wrong_citation_rejects_whole_result(self):
-        fake = self.cli('bad_citation')
-        with self.assertRaises(sub.SubscriptionReviewError) as caught:
-            self.run_job(fake, self.job())
-        self.assertEqual(caught.exception.code, 'CITATION')
-        self.assertEqual(fake.ledger_rows(), [('claude_cli', 'invalid_result', 3)])
+    def test_an_answer_that_breaks_the_contract_is_thrown_away_whole(self):
+        for mode, code in (('bad_citation', 'CITATION'), ('incomplete', 'RESULT_SCHEMA'), ('no_output', 'OUTPUT_MISSING')):
+            with self.subTest(mode=mode):
+                fake = self.cli(mode)
+                with self.assertRaises(sub.SubscriptionReviewError) as caught:
+                    self.run_job(fake, self.job())
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(fake.ledger_rows(), [('claude_cli', 'invalid_result', 3)])
+
+    def test_only_the_position_numbers_of_a_word_for_word_quote_are_recounted(self):
+        fake = self.cli('bad_position')
+        job = self.job()
+        result = self.run_job(fake, job)
+        texts = {row['source_id']: row['text'] for row in self.state['manual_sources']}
+        quotes = [q for a in result['ai_result']['assessments'] for q in a['citations']]
+        self.assertTrue(quotes)
+        for quote in quotes:
+            self.assertEqual(texts[quote['source_id']][quote['start']:quote['end']], quote['text'])
 
     def test_timeout_is_uncertain(self):
         fake = self.cli('sleep')
@@ -240,7 +250,7 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
             with self.assertRaises(sub.SubscriptionReviewError) as caught:
                 self.run_job(fake, self.job(), consent='c-2')
         self.assertEqual(caught.exception.code, 'USAGE')
-        self.assertEqual(len([c for c in fake.calls() if c['args'][:1] == ['-p']]), 1)
+        self.assertEqual(len(fake.runs()), 1)
 
     def test_same_consent_cannot_run_twice(self):
         fake = self.cli('ok')
@@ -248,7 +258,7 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         self.run_job(fake, job, consent='c-1')
         with self.assertRaises(sub.SubscriptionReviewError):
             self.run_job(fake, job, consent='c-1')
-        self.assertEqual(len([c for c in fake.calls() if c['args'][:1] == ['-p']]), 1)
+        self.assertEqual(len(fake.runs()), 1)
 
     def test_switch_off_or_tampered_job_never_runs(self):
         fake = self.cli('ok')
@@ -264,30 +274,143 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         self.assertEqual(fake.calls(), [])
 
 
+@POSIX_ONLY
+class QueueTests(unittest.TestCase):
+    """버튼 1번으로 문장 전체를 3개씩 차례로 보내는 흐름. 화면 다시 그리기만 빼고 실제 순서대로 부른다."""
+
+    def setUp(self):
+        public_ok(self)
+        self.state = make_state()
+        self.rows = rows_of(self.state)
+        self.provider = rp.CLAUDE_CLI
+        self.forgotten = []
+
+    def start(self, mode, judged=()):
+        fake = FakeCli(mode)
+        self.addCleanup(fake.close)
+        self.enterContext(patch.dict(os.environ, fake.environ, clear=True))
+        self.enterContext(patch.object(usage, 'ledger_path', lambda provider: fake.ledger))
+        jobs, _ = sub.prepare(self.state, self.rows, None, self.provider, judged)
+        sub._start(self.state, self.rows, judged, None, self.provider, [job['digest'] for job in jobs])
+        return fake
+
+    def drain(self):
+        while self.state.get(sub.QUEUE):
+            sub._advance(self.state, self.provider, self.forgotten.append)
+
+    def test_one_click_covers_every_sentence_in_small_runs(self):
+        fake = self.start('ok')
+        self.assertEqual(fake.calls(), [])  # 누른 직후에는 목록만 만든다
+        self.drain()
+        sizes = [len(json.loads(run['stdin'])['claims']) for run in fake.runs()]
+        self.assertEqual(sizes, [3, 3, 3, 1])
+        self.assertEqual([row[1:] for row in fake.ledger_rows()], [('completed', size) for size in sizes])
+        self.assertEqual(len(sub.opinions(self.state, self.provider)['items']), len(self.rows))
+        self.assertNotIn(sub.MESSAGE, self.state)
+        self.assertEqual(sub.prepare(self.state, self.rows, None, self.provider), ([], {}))  # 다시 보낼 것 없음
+
+    def test_sentences_already_judged_are_not_sent(self):
+        judged = {self.rows[0]['sentence']['sentence_id']}
+        fake = self.start('ok', judged)
+        self.drain()
+        sent = {c['sentence_id'] for run in fake.runs() for c in json.loads(run['stdin'])['claims']}
+        self.assertEqual(sent, {r['sentence']['sentence_id'] for r in self.rows} - judged)
+
+    def test_an_unusable_answer_costs_only_its_own_sentences(self):
+        fake = self.start('ok bad_citation ok')
+        self.drain()
+        data = sub.opinions(self.state, self.provider)
+        lost = {c['sentence_id'] for c in json.loads(fake.runs()[1]['stdin'])['claims']}
+        self.assertEqual(len(fake.runs()), 4)  # 버린 묶음을 다시 보내지 않고 다음으로 넘어간다
+        self.assertEqual(set(data['failed']), lost)
+        self.assertFalse(set(data['items']) & lost)
+        self.assertEqual(len(data['items']) + len(lost), len(self.rows))
+        self.assertEqual(sub.prepare(self.state, self.rows, None, self.provider), ([], {}))
+
+    def test_a_program_error_stops_everything(self):
+        for mode, runs, left in (('ok error', 2, 7), ('logged_out', 0, 10)):
+            with self.subTest(mode=mode):
+                self.state = make_state()
+                self.rows = rows_of(self.state)
+                fake = self.start(mode)
+                self.drain()
+                self.assertEqual(len(fake.runs()), runs)
+                kind, message = self.state[sub.MESSAGE]
+                self.assertEqual(kind, 'error')
+                self.assertIn(f'AI 의견이 없는 문장이 {left}개', message)
+
+    def test_the_daily_limit_stops_the_rest(self):
+        with patch.dict(usage.APP_LIMITS, per_day=2):
+            fake = self.start('ok')
+            self.drain()
+        self.assertEqual(len(fake.runs()), 2)
+        self.assertEqual(self.state[sub.MESSAGE][0], 'error')
+        self.assertEqual(len(sub.opinions(self.state, self.provider)['items']), 6)
+
+    def test_nothing_is_sent_when_the_draft_changed_after_the_screen_was_drawn(self):
+        jobs, _ = sub.prepare(self.state, self.rows, None, self.provider)
+        self.state['draft'] = self.state['draft'].replace('63%', '64%')
+        sub._start(self.state, self.rows, (), None, self.provider, [job['digest'] for job in jobs])
+        self.assertNotIn(sub.QUEUE, self.state)
+        self.assertEqual(self.state[sub.MESSAGE][0], 'error')
+
+    def test_a_late_doubt_is_reported_for_every_flagged_sentence(self):
+        self.start('contradict')
+        self.drain()
+        self.assertEqual(set(self.forgotten), {r['sentence']['sentence_id'] for r in self.rows})
+
+
 class PlanAndLedgerTests(unittest.TestCase):
-    def test_non_public_sources_are_never_sent(self):
-        state = make_state()
-        with patch.object(sub, '_verify_public', side_effect=ValueError('not public')):
-            job, skipped = sub.prepare(state, rows_of(state), None, rp.CLAUDE_CLI)
-        self.assertIsNone(job)
-        self.assertTrue(skipped)
+    def test_only_collected_public_originals_are_sent(self):
+        """실제 원본 추적 확인으로: 수집한 자료만 보내고, 직접 붙여 넣은 자료와 원본이 손상된 자료는 보내지 않는다."""
+        from source_provenance import save_provenance
+        from test_web_import import FakeFetcher, URL
+        from web_import import collect_preview, confirmed_source
+        root = Path(self.enterContext(TemporaryDirectory()))
+        page = ('<html><head><title>가상 이용 조사</title></head><body><main><p>가상 기관은 이용자의 63%가 만족한다고 '
+                '답했다고 밝혔습니다. 조사는 2026년 11월에 진행했습니다.</p></main></body></html>').encode('utf-8')
+        with patch('web_import.get_document_fetcher', return_value=FakeFetcher(root / 'data/private/documents', page)):
+            preview = collect_preview(URL, root, enabled=True)
+        collected = confirmed_source(preview, URL, '가상 이용 조사', '가상 기관', preview.text, True)
+        save_provenance(root, preview, collected)
+        pasted = make_source('가상 메모', '가상 기관', url='https://www.example.org/memo', published_at='2026-12-01',
+                             text='가상 센터의 상담 건수는 41건으로 늘었습니다.')
+        draft = (f'이용자의 63%가 만족한다고 답했습니다 [자료 ID: {collected["source_id"]}].\n\n'
+                 f'가상 센터의 상담 건수는 41건입니다 [자료 ID: {pasted["source_id"]}].')
+        sources = [collected, pasted]
+        state = dict(draft=draft, draft_title='가상 이용 조사', topic='가상', references='', active_work_id='w1',
+                     manual_sources=sources, evidence_candidates=auto_link(
+                         build_candidates(draft, sources, '가상 이용 조사', method=CURRENT_METHOD)))
+        rows = rows_of(state)
+        self.assertEqual(len(rows), 2)
+        (job,), skipped = sub.prepare(state, rows, root, rp.CLAUDE_CLI)
+        self.assertEqual(job['summary']['sources'], [collected['source_id']])
+        self.assertNotIn('41건', job['prompt'].decode('utf-8'))
+        self.assertEqual(set(skipped), {rows[1]['sentence']['sentence_id']})
+        Path(preview.storage_path).write_bytes(b'changed')
+        self.assertEqual(sub.prepare(state, rows, root, rp.CLAUDE_CLI)[0], [])
 
     def test_contact_in_context_skips_that_candidate(self):
         public_ok(self)
         state = make_state()
         rows = rows_of(state)
         with patch.object(sub, '_safe_text', return_value=False):
-            job, skipped = sub.prepare(state, rows, None, rp.CLAUDE_CLI)
-        self.assertIsNone(job)
+            jobs, skipped = sub.prepare(state, rows, None, rp.CLAUDE_CLI)
+        self.assertEqual(jobs, [])
         self.assertEqual(len(skipped), len(rows))
 
-    def test_batches_are_small(self):
+    def test_the_passage_a_person_sees_is_always_sent(self):
         public_ok(self)
         state = make_state()
-        job, _ = sub.prepare(state, rows_of(state), None, rp.CLAUDE_CLI)
-        claims = job['prepared']['input']['claims']
-        self.assertLessEqual(len(claims), sub.MAX_SENTENCES)
-        self.assertTrue(all(1 <= len(c['candidates']) <= sub.MAX_CANDIDATES for c in claims))
+        rows = rows_of(state)
+        chosen = {r['sentence']['sentence_id']: r['selected'] for r in rows if r['selected']}
+        jobs, _ = sub.prepare(state, rows, None, rp.CLAUDE_CLI)
+        sent = {c['sentence_id']: [k['candidate_id'] for k in c['candidates']]
+                for job in jobs for c in job['prepared']['input']['claims']}
+        self.assertTrue(chosen)
+        for sentence_id, candidate_id in chosen.items():
+            self.assertIn(candidate_id, sent[sentence_id])
+        self.assertTrue(all(1 <= len(ids) <= sub.MAX_CANDIDATES for ids in sent.values()))
 
     def test_ledger_is_per_provider_and_not_recreated_when_file_missing(self):
         self.assertEqual(usage.ledger_path(rp.CLAUDE_CLI).parent.name, 'claude-review-v1')
@@ -303,72 +426,15 @@ class PlanAndLedgerTests(unittest.TestCase):
 class LauncherTests(unittest.TestCase):
     ROOT = Path(__file__).resolve().parents[1]
 
-    def test_only_the_claude_shortcut_turns_the_switch_on(self):
+    def test_the_switch_is_on_only_beside_the_free_gemini_mode(self):
         script = (self.ROOT / 'scripts' / 'Start-AIBlog.ps1').read_text(encoding='utf-8')
         self.assertIn("if ($ClaudeReview) { $set['AIBLOG_SUBSCRIPTION_REVIEW'] = 'claude_cli' }", script)
-        self.assertEqual(script.count('AIBLOG_SUBSCRIPTION_REVIEW'), 2)  # 설명 주석 1 + 조건부 설정 1
-        prompt = (self.ROOT / 'scripts' / 'Start-AIBlog-GeminiFree-Prompt.ps1').read_text(encoding='utf-8-sig')
-        self.assertEqual(prompt.count('-ClaudeReview:$ClaudeReview'), 2)
-        shortcut = (self.ROOT / 'AI블로그-Gemini무료-Claude검토-실행.cmd').read_bytes().decode('ascii')
-        self.assertIn('Start-AIBlog-GeminiFree-Prompt.ps1" -ClaudeReview', shortcut)
-        self.assertIn('\r\n', shortcut)
-        for name in ('AI블로그-Gemini무료-실행.cmd', 'AI블로그-오프라인-실행.cmd', 'AI블로그-Gemini무료-Blogger초안-실행.cmd'):
-            self.assertNotIn('ClaudeReview', (self.ROOT / name).read_text(encoding='ascii'))
-
-
-class ScreenTests(unittest.TestCase):
-    def open_simple(self, environ):
-        from streamlit.testing.v1 import AppTest
-        from app_test_support import app_source
-        root = self.enterContext(TemporaryDirectory())
-        self.enterContext(patch.dict(os.environ, environ))
-        app = AppTest.from_string(app_source(Path(root), routed=True), default_timeout=30)
-        for key, value in make_state().items():
-            app.session_state[key] = value
-        app.run()
-        app.sidebar.radio(key='workspace_page').set_value('final_simple').run()
-        self.assertFalse(app.exception)
-        return app
-
-    def test_panel_hidden_when_switch_off(self):
-        os.environ.pop(sub.ENV_SWITCH, None)
-        app = self.open_simple({})
-        self.assertNotIn('AI에 보낼 문장 준비 (보내지 않음)', [b.label for b in app.button])
-
-    def test_panel_prepare_consent_then_one_run_shows_opinion(self):
-        public_ok(self)
-        fake_result = {}
-
-        def fake_execute(job, consent_id, **_):
-            fake_result['calls'] = fake_result.get('calls', 0) + 1
-            claims = job['prepared']['input']['claims']
-            assessments = [dict(sentence_id=c['sentence_id'], candidate_id=k['candidate_id'], outcome='undetermined',
-                                missing_dimensions=[], reason='가짜 의견',
-                                citations=[dict(candidate_id=k['candidate_id'], source_id=k['source_id'],
-                                                start=k['excerpt']['start'], end=k['excerpt']['end'],
-                                                text=k['excerpt']['text'])])
-                           for c in claims for k in c['candidates']]
-            return dict(ai_result=dict(assessments=assessments, source_relations=[]))
-
-        execute = self.enterContext(patch.object(sub, 'execute', side_effect=fake_execute))
-        app = self.open_simple({sub.ENV_SWITCH: 'claude_cli'})
-        next(b for b in app.button if b.label == 'AI에 보낼 문장 준비 (보내지 않음)').click().run()
-        self.assertFalse(app.exception)
-        run = next(b for b in app.button if b.label == '동의하고 AI 의견 받기 (1회)')
-        self.assertTrue(run.disabled)
-        execute.assert_not_called()
-        next(c for c in app.checkbox if c.label == sub.CONSENT).check().run()
-        next(b for b in app.button if b.label == '동의하고 AI 의견 받기 (1회)').click().run()
-        self.assertFalse(app.exception)
-        self.assertEqual(execute.call_count, 1)
-        texts = [w.value for w in app.warning] + [w.value for w in app.info]
-        self.assertTrue(any(t.startswith('확인 필요 · AI가 판단하지 못함') for t in texts))
-        self.assertTrue(any(t.startswith('확인 필요 문장: 문장 ') for t in texts))
-        self.assertFalse(any('일치 후보' in t or '부분 일치' in t for t in texts))
-        # 동의는 1회용: 다시 실행하려면 새로 준비·동의해야 한다.
-        self.assertNotIn('동의하고 AI 의견 받기 (1회)', [b.label for b in app.button])
-        # AI 의견은 판정을 채우지 않는다.
-        self.assertEqual(app.session_state[sr.STATE]['rows'] if sr.STATE in app.session_state else {}, {})
+        self.assertIn('if ($ClaudeReview -and -not $GeminiFree) { throw', script)
+        for name in ('AI블로그-Gemini무료-실행.cmd', 'AI블로그-Gemini무료-Blogger초안-실행.cmd'):
+            shortcut = (self.ROOT / name).read_bytes().decode('ascii')
+            self.assertIn(' -ClaudeReview', shortcut)
+            self.assertNotIn('\n', shortcut.replace('\r\n', ''))
+        self.assertNotIn('ClaudeReview', (self.ROOT / 'AI블로그-오프라인-실행.cmd').read_text(encoding='ascii'))
 
 
 def entry(outcome, missing=(), title='자료 A'):
@@ -376,55 +442,41 @@ def entry(outcome, missing=(), title='자료 A'):
 
 
 class VerdictRuleTest(unittest.TestCase):
-    """문장별 대표 의견 규칙: 화면에는 '확인 필요'와 '검토 완료(문제 못 찾음)'만 보인다."""
+    """문장별 대표 의견 규칙. '확인 필요'인 문장은 이유와 함께 보이고, 아니면 아무 글도 보이지 않는다."""
 
     def check(self, entries, attention, outcome, conflicts=()):
         item = dict(entries=entries, conflicts=list(conflicts))
         v = sub.verdict(item)
         self.assertEqual((v['attention'], v['outcome']), (attention, outcome))
-        self.assertEqual(sub.needs_attention(item), attention)
-        return sub.row_text(item)
+        text = sub.attention_text(item)
+        self.assertEqual(bool(text), attention)
+        return text
 
-    def test_support_wins_over_weaker_passages(self):
-        # 실제 시험(12/13)에서 본 경우: 일치 구절 + 첨부파일 이름뿐인 '근거 부족' 구절 → 경고하지 않는다.
-        kind, text = self.check([entry('supports_in_context'), entry('insufficient_evidence', title='첨부')],
-                                False, 'supports_in_context')
-        self.assertEqual(kind, 'caption')  # 초록(성공) 표시가 아님
-        self.assertTrue(text.startswith(sub.NO_ISSUE))
-        self.assertNotIn('일치', text)
-        self.assertNotIn('첨부', text)
+    def test_support_wins_over_less_related_passages(self):
+        # 실제 시험(12/13)에서 본 경우: 일치 구절 + 첨부파일 이름뿐인 '근거 부족' 구절
+        self.check([entry('supports_in_context'), entry('insufficient_evidence', title='첨부')], False, 'supports_in_context')
 
     def test_contradiction_always_warns_even_with_support(self):
-        kind, text = self.check([entry('supports_in_context'), entry('contradicts_in_context', title='자료 B')],
-                                True, 'contradicts_in_context')
-        self.assertEqual(kind, 'warning')
-        self.assertTrue(text.startswith('확인 필요 · 원문과 다르게 읽힐 수 있음'))
+        text = self.check([entry('supports_in_context'), entry('contradicts_in_context', title='자료 B')],
+                          True, 'contradicts_in_context')
+        self.assertIn('원문과 다르게 읽힐 수 있음', text)
         self.assertIn('자료 B', text)
 
     def test_source_conflict_warns(self):
-        kind, text = self.check([entry('supports_in_context')], True, 'conflict', conflicts=['금액이 다름'])
+        text = self.check([entry('supports_in_context')], True, 'conflict', conflicts=['금액이 다름'])
         self.assertIn('자료끼리 내용이 다를 수 있음', text)
         self.assertIn('금액이 다름', text)
 
-    def test_partial_without_support_warns_with_missing_conditions(self):
-        kind, text = self.check([entry('omits_qualifications', ['period', 'target']), entry('insufficient_evidence')],
-                                True, 'omits_qualifications')
-        self.assertEqual(kind, 'warning')
-        self.assertIn('조건·범위가 빠졌을 수 있음 (빠진 것: 기간, 대상)', text)
-        self.assertNotIn('부분 일치', text)
-
-    def test_partial_beside_support_is_kept_as_note(self):
-        kind, text = self.check([entry('supports_in_context'), entry('omits_qualifications', ['amount'], '자료 B')],
-                                False, 'supports_in_context')
-        self.assertIn('참고: 다른 구절에서 빠진 것 지적: 금액', text)
+    def test_a_missing_condition_warns_even_with_support(self):
+        # 통과한 문장은 사람이 하나씩 보지 않을 수 있으므로 빠진 조건 지적을 참고로만 넘기지 않는다.
+        for extra in (entry('insufficient_evidence'), entry('supports_in_context')):
+            text = self.check([extra, entry('omits_qualifications', ['period', 'target'])], True, 'omits_qualifications')
+            self.assertIn('조건·범위가 빠졌을 수 있음 (빠진 것: 기간, 대상)', text)
 
     def test_only_weak_or_no_opinion_warns(self):
         self.check([entry('undetermined'), entry('insufficient_evidence')], True, 'insufficient_evidence')
         self.check([entry('undetermined')], True, 'undetermined')
         self.check([], True, 'undetermined')
-
-    def test_prompt_asks_missing_only_for_partial(self):
-        self.assertIn('missing_dimensions는 outcome이 omits_qualifications일 때만', sub.SYSTEM_SUFFIX)
 
 
 if __name__ == '__main__':

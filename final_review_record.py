@@ -3,6 +3,7 @@
 사람이 이미 누른 판정을 담는다: 최종 검수 항목 기록, 간편 화면에서 아직 완료를 누르지 않은 판정, 문장 범위 결정
 (해설·안내 확인 등). AI 의미 대조가 낸 의심도 함께 담는다. 빠뜨리면 다시 열었을 때 의심이 없던 것처럼 보이고, 의심을
 보기 전에 누른 판정이 되살아난다.
+- 'AI 대조 후 한 번에 처리'한 문장(assisted)도 표시를 함께 남긴다. AI 의견 자체는 남기지 않는다.
 - 저장할 때의 내용(주제·참고자료·제목·원고·등록 자료·근거 선택)에 묶는다. 한 글자라도 다르거나 형식이 맞지 않으면
   기록 전체를 버리고 처음부터 검수한다. 기록 때문에 파일 열기가 막히지는 않는다.
 - 통과 여부를 저장하거나 정하지 않는다. 되살린 뒤 final_review.refresh_view가 통과 조건을 다시 계산한다.
@@ -58,6 +59,9 @@ def _progress(data, epoch):
                     conflicts=[data['conflicts'], data['conflicts_seen']] if data['conflicts'] else [],
                     checks=sorted(item for item, checked in data['checks'].items() if checked),
                     carried=sorted(set(data.get('carried', ())) & set(data['rows'])))
+    assisted = sorted(set(data.get('assisted', ())) & set(data['rows']))
+    if assisted:  # 없을 때는 적지 않아, 이 칸을 모르는 이전 버전도 같은 기록을 읽는다
+        progress['assisted'] = assisted
     return progress if any(progress.values()) else None
 
 
@@ -170,7 +174,8 @@ def _read(record, data):
 
     progress = record['progress']
     if progress is not None:
-        _need(type(progress) is dict and set(progress) == {'sources', 'rows', 'conflicts', 'checks', 'carried'}
+        _need(type(progress) is dict
+              and set(progress) - {'assisted'} == {'sources', 'rows', 'conflicts', 'checks', 'carried'}
               and type(progress['rows']) is dict)
         conflicts, seen = progress['conflicts'] or ('', '')
         _need(conflicts in ('', NO_CONFLICT, CONFLICT) and type(seen) is str)
@@ -180,10 +185,12 @@ def _read(record, data):
                   and type(row[2]) is list and all(type(text) is str for text in row[2]))
             rows[sid] = (row[0], row[1], tuple(row[2]))
         _need(set(rows) <= {sentence['sentence_id'] for sentence in book.get('sentences', ())})
+        assisted = _texts(progress.get('assisted', []), rows)
+        _need(all(rows[sid][1] == MATCH for sid in assisted))
         sources = _texts(progress['sources'], [row['source_id'] for row in meta.get('manual_sources', [])])
         progress = dict(sources=dict.fromkeys(sources, True), rows=rows, conflicts=conflicts, conflicts_seen=seen,
                         checks=dict.fromkeys(_texts(progress['checks'], ('privacy', 'draft')), True),
-                        carried=_texts(progress['carried'], rows))
+                        carried=_texts(progress['carried'], rows), assisted=assisted)
     return reviews, failed_items, overrides, doubts, progress
 
 

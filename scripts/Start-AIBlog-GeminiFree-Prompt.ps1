@@ -3,7 +3,7 @@
 # 저장 위치는 저장소·data 폴더 밖의 %LOCALAPPDATA%이며 평문으로는 저장하지 않는다.
 # 키는 화면·로그·파일명에 출력하지 않고, 실행 중에는 이 프로세스의 환경변수에만 두며 종료 시 제거한다.
 # -Blogger: Blogger 비공개 초안 화면용 Google 호스트 2개만 추가로 연다(Start-AIBlog.ps1 -Blogger 참고).
-# -ClaudeReview: 간편 검수에 구독 AI(Claude CLI) 의견 받기 칸을 켠다(Start-AIBlog.ps1 -ClaudeReview 참고).
+# -ClaudeReview: 4단계 검수에 'AI에 검수 맡기기' 칸을 보인다. 그 칸의 버튼을 누를 때만 보낸다(Start-AIBlog.ps1 참고).
 param([switch]$Blogger, [switch]$ClaudeReview)
 $ErrorActionPreference = 'Stop'
 $names = 'GEMINI_API_KEY', 'GEMINI_FREE_KEY_SHA256', 'GEMINI_FREE_CONFIRMED_AT', 'GEMINI_FREE_LIMITS', 'GEMINI_FREE_ENABLE'

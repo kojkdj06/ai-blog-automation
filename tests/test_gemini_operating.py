@@ -188,11 +188,13 @@ class FreeGeminiTests(unittest.TestCase):
         """The paid OpenAI path was removed. A new web address or AI library in the code has to be added here on purpose."""
         known = {'127.0.0.1', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com',  # Blogger login and drafts
                  'api.tavily.com', 'generativelanguage.googleapis.com', 'aistudio.google.com'}
+        # Links to the official terms and manuals the subscription check was judged by. The app never opens them.
+        documents = {'review_providers.py': {'code.claude.com', 'support.claude.com', 'www.anthropic.com'}}
         root = Path(__file__).resolve().parents[1]
         for path in (*root.glob('*.py'), *root.glob('scripts/*.py')):
             code = path.read_text(encoding='utf-8')
             with self.subTest(path.name):
-                self.assertLessEqual(set(re.findall(r'https?://([\w.-]+)', code)), known)
+                self.assertLessEqual(set(re.findall(r'https?://([\w.-]+)', code)), known | documents.get(path.name, set()))
                 self.assertIsNone(re.search(r'^\s*(?:import|from)\s+(?:openai|anthropic|litellm|google\.genai)\b',
                                             code, re.MULTILINE))
 

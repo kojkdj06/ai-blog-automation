@@ -102,7 +102,8 @@ def reserve(path, provider, *, request_id, digest, sentences, limits=APP_LIMITS,
         db.execute("UPDATE attempts SET status='uncertain' WHERE status='reserved' AND started<?",
                    (int(now.timestamp()) - STALE_SECONDS,))
         if db.execute("SELECT 1 FROM attempts WHERE status='reserved'").fetchone():
-            raise UsageError('끝나지 않은 AI 대조 기록이 있어 새로 보내지 않습니다. 앱을 다시 시작한 뒤 확인하세요.')
+            raise UsageError('끝나지 않은 AI 대조 기록이 있어 새로 보내지 않습니다. 다른 창에서 대조 중이면 끝난 뒤에, '
+                             '아니면 15분 뒤에 다시 누르세요.')
         last, = db.execute('SELECT max(started) FROM attempts').fetchone()
         if last is not None and last > int(now.timestamp()):
             raise UsageError('시스템 시간이 이전 실행보다 이릅니다. 사용량 한도를 확인할 수 없어 막았습니다.')

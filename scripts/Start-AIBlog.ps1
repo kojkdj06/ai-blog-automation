@@ -12,8 +12,9 @@ param(
     # passed in; the OAuth client JSON is chosen on screen from a file outside the repository.
     [switch]$Blogger,
     # Show the subscription AI evidence check (Claude Code CLI, subscription login only) in the simple review screen.
-    # Sets AIBLOG_SUBSCRIPTION_REVIEW=claude_cli. The app strips API-key variables before running claude, checks
-    # 'claude auth status' and never falls back to another AI or an API key. Off unless this switch is given.
+    # Sets AIBLOG_SUBSCRIPTION_REVIEW=claude_cli. Nothing is sent until the button on that screen is clicked. The app
+    # strips API-key variables before running claude, checks 'claude auth status' and never falls back to another AI
+    # or an API key. claude is a separate program, so network_guard.py does not limit it: only valid with -GeminiFree.
     [switch]$ClaudeReview
 )
 
@@ -25,6 +26,7 @@ $seoul = [TimeZoneInfo]::FindSystemTimeZoneById('Korea Standard Time')
 $period = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $seoul).ToString('yyyy-MM')
 $ledger = Join-Path $root ('data\private\tavily_budget_' + $period + '.sqlite3')
 if ($Tavily -and -not $GeminiFree) { throw 'The -Tavily switch needs -GeminiFree.' }
+if ($ClaudeReview -and -not $GeminiFree) { throw 'The -ClaudeReview switch needs -GeminiFree.' }
 if ($Tavily) { $ledger = $env:TAVILY_LEDGER_PATH }
 $port = 8501
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -118,7 +120,7 @@ main()
         Write-Host ('AI Blog (offline): http://127.0.0.1:' + $port)
     }
     if ($ClaudeReview) {
-        Write-Host 'Subscription AI check: claude (subscription login only, API key variables removed, 1 run per consent).'
+        Write-Host 'Claude check in step 4: subscription login only, API key variables removed, runs only when you click its button.'
     }
     if ($Blogger) {
         Write-Host 'Blogger private-draft mode: only oauth2.googleapis.com and www.googleapis.com are added (port 443).'

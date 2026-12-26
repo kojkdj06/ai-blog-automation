@@ -12,7 +12,6 @@ import json
 import os
 
 TERMS_CONFIRMED, TERMS_GRAY, TERMS_UNVERIFIED = 'confirmed', 'gray', 'unverified'
-TERMS_LABELS = {TERMS_CONFIRMED: '확인됨', TERMS_GRAY: '회색(개인·소량 사용 전제)', TERMS_UNVERIFIED: '미확인'}
 
 # CLI에 넘기는 환경변수는 이 목록만(허용 목록). API 키·토큰·다른 공급자 설정·프록시 우회 변수는 원천적으로 빠진다.
 BASE_ENV = ('PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
@@ -74,14 +73,19 @@ class Provider:
 #   https://code.claude.com/docs/en/errors  CLAUDE_CODE_MAX_RETRIES로 재시도 횟수 조절(기본 10).
 #   https://code.claude.com/docs/en/env-vars  CLAUDE_CODE_DISABLE_CLAUDE_MDS=1: 사용자·프로젝트·자동 메모리 CLAUDE.md를
 #     context에 넣지 않음. CLAUDE_CODE_DISABLE_AUTO_MEMORY=1: 자동 메모리를 만들지도 읽지도 않음(2026-12-13 재확인).
+#     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1: 자동 업데이트·사용 통계·오류 보고 등 부가 통신을 끔(2026-12-26 확인).
+#   https://code.claude.com/docs/en/debug-your-config  안전 모드(--safe-mode, CLAUDE_CODE_SAFE_MODE): CLAUDE.md·스킬·플러그인·
+#     훅·MCP 서버를 모두 끄고 로그인은 그대로 씀(2026-12-26 확인). 환경변수로 켜면 이 옵션을 모르는 옛 버전에서도 오류가 나지 않는다.
+#   https://support.claude.com/en/articles/15036540  claude -p는 구독으로 로그인했으면 구독 사용량에서 나감(2026-12-26 재확인).
 CLAUDE_TERMS = Terms(
-    status=TERMS_GRAY, checked_on='2026-12-12',
+    status=TERMS_GRAY, checked_on='2026-12-26',
     sources=('https://code.claude.com/docs/en/legal-and-compliance', 'https://www.anthropic.com/legal/consumer-terms',
              'https://code.claude.com/docs/en/authentication'),
-    note='본인 PC·본인 구독·수정하지 않은 공식 claude 프로그램을 본인 앱이 버튼 1번에 1회 소량 호출. '
-         '앱이 대신 호출하는 경우를 직접 허용한 문구는 없음(회색). 배포·타인 요청 대행 금지.')
+    note='본인 PC·본인 구독·수정하지 않은 공식 claude 프로그램을, 본인이 버튼을 누를 때만 글 1편 분량(문장 3개씩 몇 차례) 호출. '
+         '본인 앱이 대신 호출하는 경우를 직접 허용한 문구는 없음(회색). 배포·타인 요청 대행·예약 무인 실행은 이 판단에 들어 있지 않음.')
 CLAUDE_MODEL_ALIAS = 'sonnet'  # 구독 사용량을 아끼려는 선택. 바꾸려면 코드에서만.
 CLAUDE_TIMEOUT_SECONDS = 180
+CLAUDE_MAX_BUDGET_USD = '0.50'  # 이중 안전장치: CLI가 추정한 사용액이 이 값에 닿으면 멈춘다(구독에서는 청구액이 아니라 추정치)
 
 CLAUDE_CLI = Provider(
     key='claude_cli', label='Claude 구독 (Claude Code CLI)', recipient='Anthropic (Claude 구독)', vendor='anthropic',
@@ -91,6 +95,7 @@ CLAUDE_CLI = Provider(
     # 재시도 0회(앱 규칙: 자동 재시도 금지). 0이 '재시도 없음'으로 동작하는지는 실제 실행에서 확인 필요.
     # CLAUDE.md·자동 메모리 끔: 동의 화면에 보여 준 내용 밖의 개인 메모(사용자 전역 CLAUDE.md 등)가 함께 나가지 않게.
     set_env=(('CLAUDE_CODE_MAX_RETRIES', '0'), ('DISABLE_AUTOUPDATER', '1'), ('DISABLE_TELEMETRY', '1'),
+             ('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', '1'), ('CLAUDE_CODE_SAFE_MODE', '1'),
              ('CLAUDE_CODE_DISABLE_CLAUDE_MDS', '1'), ('CLAUDE_CODE_DISABLE_AUTO_MEMORY', '1')),
     forbidden_args=('--bare', '--dangerously-skip-permissions', '--allow-dangerously-skip-permissions',
                     '--continue', '--resume', '--add-dir', '--mcp-config', '--plugin-dir', '--settings'))
@@ -118,8 +123,9 @@ def claude_login_ok(stdout):
 def claude_run_args(schema, system_prompt):
     """도구 전부 끔, MCP 끔, 대화 저장 안 함, 정해진 JSON 형식. 질문 본문은 표준 입력으로 넘긴다."""
     return ['-p', '--output-format', 'json', '--json-schema', json.dumps(schema, ensure_ascii=False, separators=(',', ':')),
-            '--system-prompt', system_prompt, '--tools', '', '--strict-mcp-config', '--no-session-persistence',
-            '--disable-slash-commands', '--model', CLAUDE_MODEL_ALIAS]
+            '--system-prompt', system_prompt, '--tools', '', '--strict-mcp-config', '--disallowedTools', 'mcp__*',
+            '--no-session-persistence', '--disable-slash-commands', '--max-budget-usd', CLAUDE_MAX_BUDGET_USD,
+            '--model', CLAUDE_MODEL_ALIAS]
 
 
 def claude_extract(stdout):
@@ -130,6 +136,8 @@ def claude_extract(stdout):
         raise ProviderError('OUTPUT_JSON', 'Claude 응답 형식을 읽지 못했습니다(CLI 출력이 JSON이 아님).') from None
     if type(data) is not dict or data.get('type') != 'result':
         raise ProviderError('OUTPUT_SHAPE', 'Claude 응답 형식이 예상과 다릅니다.')
+    if data.get('subtype') == 'error_max_structured_output_retries':
+        raise ProviderError('OUTPUT_MISSING', 'Claude가 정해진 형식의 결과를 만들지 못했습니다.')
     if data.get('is_error') is not False or data.get('subtype') != 'success':
         raise ProviderError('OUTPUT_ERROR', 'Claude가 결과 대신 오류로 끝났습니다(로그인 만료·사용량 한도·일시 오류 등).')
     value = data.get('structured_output')
