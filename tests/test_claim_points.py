@@ -77,14 +77,15 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn(shown, [p.text for p in result.passages])
 
     def test_same_values_in_different_notation(self):
-        for claim, text in (('8조 2,000억 원', '8조 2천억원'), ('5천만 원', '5,000만원'), ('2만 5천 원', '25,000원'), ('6,000명', '6천 명'), ('63%', '63％'), ('7월 3일', '7.3.(금)부터'),
+        for claim, text in (('8조 2,000억 원', '8조 2천억원'), ('5천만 원', '5,000만원'), ('2만 5천 원', '25,000원'), ('6,000명', '6천 명'), ('21만 8,000호', '218,000호'), ('3만 2천 명', '3만 2000명'),
+                            ('63%', '63％'), ('7월 3일', '7.3.(금)부터'),
                             ('19~34세', '만 19세 이상 34세 이하'), ('2027년', "'27년 예산"), ('제2회', '2회')):
             with self.subTest(claim=claim, text=text):
                 point, = [p for p in cp.points(claim) if p.kind == 'number']
                 self.assertTrue(cp.locate(point, text))
 
     def test_different_values_and_look_alikes_are_not_found(self):
-        for claim, text in (('8조 2,000억 원', '8조 5천억 원'), ('5%', '25%'), ('7월 3일', '7월 5일'), ('7월 3일', '7월 중'),
+        for claim, text in (('8조 2,000억 원', '8조 5천억 원'), ('5%', '25%'), ('21만 8,000호', '약 8000호'), ('7월 3일', '7월 5일'), ('7월 3일', '7월 중'),
                             ('89조 원', '국가재정법 제89조'), ('3월 5일', '3.5~4.2%'), ('민생', '국민 생활'), ('정의', '업무 과정의 불편'),
                             ('3%', '3%p')):
             with self.subTest(claim=claim, text=text):

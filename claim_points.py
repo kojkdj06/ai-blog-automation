@@ -41,6 +41,7 @@ _MONTH = re.compile(r'(?<!\d)(?:(\d{1,2})\s*[~∼〜–-]\s*)?(\d{1,2})\s*월(?:
 _UNITS = ('개월', '개소', '가구', '세대', '시간', '분기', '단계', '가지', '주년', '년간', '일간', '주간', '%p', '%', '명', '인', '세', '살',
           '개', '곳', '건', '회', '차', '배', '호', '대', '종', '분', '주', '일', '년', '위', '권', '편', '점', '면', '석', '실', '동')
 _COUNT = re.compile(rf'(?<![\d.,]){_RANGE}({_NUM})\s*(천|만|백만|십만)?\s*({"|".join(_UNITS)})?')
+_BIG_COUNT = re.compile(rf'(?<![\d.,])({_NUM})\s?만\s?({_NUM})\s?(천)?\s?({"|".join(_UNITS)})')  # '21만 8000호'
 _UNIT_NAMES = {'인': '명', '살': '세', '개소': '곳', '년간': '년', '일간': '일', '주간': '주'}
 _SCALE = {None: 1, '': 1, '십': 10, '백': 100, '천': 1000, '만': 10 ** 4, '십만': 10 ** 5, '백만': 10 ** 6,
           '억': 10 ** 8, '조': 10 ** 12}
@@ -86,6 +87,8 @@ def quantities(text, base_year=None):
         add(match, match[2] if match[2] in '회차' else '제' + match[2], _number(match[1]))
     for match in _MONEY.finditer(text):
         add(match, 'money', _money(match[0]))
+    for match in _BIG_COUNT.finditer(text):
+        add(match, _UNIT_NAMES.get(match[4], match[4]), _number(match[1]) * 10 ** 4 + _number(match[2]) * _SCALE[match[3]])
     for match in _COUNT.finditer(text):
         unit = _UNIT_NAMES.get(match[4], match[4]) or ''
         scale = _SCALE[match[3]]
