@@ -391,6 +391,23 @@ class SimpleReviewLogicTests(unittest.TestCase):
 
 
 class SimpleReviewPageTests(unittest.TestCase):
+    def test_app_warnings_are_never_folded_away(self):
+        """설명과 낱말 목록은 접어도, 판정 전에 봐야 하는 앱 의심 사항과 값 차이 경고는 펼쳐져 있어야 한다."""
+        state = make_state()
+        SimpleReviewLogicTests._flag_numbers(None, state)
+        with TemporaryDirectory() as root, patch.object(
+                sr, 'compare_claim', return_value=('different_values', [('금액', '30만 원', '50만 원')])):
+            app = AppTest.from_string(app_source(Path(root), routed=True), default_timeout=30)
+            for key, value in deepcopy(state).items():
+                app.session_state[key] = value
+            app.run()
+            app.sidebar.radio(key='workspace_page').set_value('final_simple').run()
+            self.assertFalse(app.exception)
+            for boxes, text in ((lambda area: area.error, '앱이 감지한 의심 사항 1건'),
+                                (lambda area: area.warning, '앱이 값 차이를 감지했습니다')):
+                self.assertTrue([e for e in boxes(app) if text in e.value], text)
+                self.assertFalse([e for box in app.expander for e in boxes(box) if text in e.value], text)
+
     def test_page_renders_and_finish_is_disabled_until_judged(self):
         with TemporaryDirectory() as root, patch('gemini_operating.post_gemini') as post:
             # 기본 3초는 전체 앱 첫 실행(모듈 로드)에 빠듯해 부하에 따라 시간 초과가 났다(수정 전 코드도 3회 중 2회).
