@@ -212,12 +212,13 @@ class SearchToBloggerDraftTests(unittest.TestCase):
 
             # Save existing approvals only through the established work format.
             self.go('facts')
-            self.control('checkbox', 'approval').check().run()
-            self.go('home')
-            # A matching snapshot is normally archived on save; keep one through the
-            # cleanup-failure path so restore without approvals is still exercised.
-            with patch.object(RecoveryStore, 'archive', side_effect=RecoveryError('synthetic')):
-                self.click('새 작업 저장')
+            # While the work file cannot be written, a recovery snapshot steps in. It is normally archived on
+            # save; keep it through the cleanup-failure path so restore without approvals is still exercised.
+            with patch('work_autosave.store', side_effect=OSError('synthetic')):
+                self.control('checkbox', 'approval').check().run()
+                self.go('home')
+                with patch.object(RecoveryStore, 'archive', side_effect=RecoveryError('synthetic')):
+                    self.click('새 작업 저장')
             self.assertFalse(self.app.error, [item.value for item in self.app.error])
             self.assertTrue(any('자동 저장본을 정리하지 못했습니다' in item.value for item in self.app.warning))
             saved_work = self.app.session_state['active_work_id']

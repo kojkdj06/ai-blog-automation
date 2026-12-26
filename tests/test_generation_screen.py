@@ -200,7 +200,6 @@ class GenerationScreenTests(unittest.TestCase):
         self.click('새 작업 저장')
         path = self.root / 'data' / self.app.selectbox(key='selected_file').value
         before_file = path.read_bytes()
-        self.click(PREPARE_AGAIN)
         self.app.checkbox(key='approval').check().run()
         keys = ('draft', 'draft_revision_history', 'approval', 'approved_version', 'checked', 'editing_work')
         before, prepared = self.state(*keys), self.prepared()
@@ -215,6 +214,7 @@ class GenerationScreenTests(unittest.TestCase):
             self.click('가상 이전 실행 콜백')
             post.assert_called_once()
         self.assertEqual(self.state(*keys), before)
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['원고'], before['draft'])
         with patch(SEND, return_value=draft_answer(self.answer, self.source['source_id'])) as post:
             self.click(PREPARE_AGAIN)
             self.assertNotEqual(self.prepared()[0], prepared[0])
@@ -229,7 +229,9 @@ class GenerationScreenTests(unittest.TestCase):
             self.click(GENERATE)
             post.assert_called_once()
         self.assertEqual(self.app.text_area(key='draft').value, self.answer)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['원고'], self.answer)
+        kept = sorted((self.root / 'data/private/autosave-previous' / path.stem).glob('*.json'))
+        self.assertEqual(kept[0].read_bytes(), before_file)  # the state saved with the button stays available
 
     def test_interruption_and_exception_do_not_retry_on_rerun(self):
         for failure in (StopException(), RuntimeError('가상 전송 예외')):
@@ -314,9 +316,9 @@ class GenerationScreenTests(unittest.TestCase):
         self.assertEqual(self.state('approval', 'approved_version', 'checked', 'verification', 'publication_ready'),
                          dict(approval=False, approved_version='', checked=None, verification=[],
                               publication_ready=False))
-        context = self.app.session_state['recovery_contexts'].active
-        snapshot = RecoveryStore(self.root).load(context.recovery_work_id)
-        self.assertNotIn(KEY, json.dumps(snapshot.work, ensure_ascii=False))
+        autosaved = self.root / 'data' / self.app.session_state['editing_work'][0]
+        self.assertIn(self.answer.splitlines()[0], autosaved.read_text(encoding='utf-8'))
+        self.assertNotIn(KEY, autosaved.read_text(encoding='utf-8'))
         self.click('새 작업 저장')
         path = self.root / 'data' / self.app.selectbox(key='selected_file').value
         self.assertNotIn(KEY, path.read_text(encoding='utf-8'))

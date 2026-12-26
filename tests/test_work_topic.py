@@ -8,7 +8,7 @@ from uuid import uuid4
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from app_test_support import app_source
+from app_test_support import app_source, without_file_autosave
 from manual_sources import make_source
 from work_topic import TOPIC_BLOCKED, TOPIC_CHOICES
 from recovery import RecoveryStore
@@ -100,15 +100,18 @@ class TopicTransitionTests(unittest.TestCase):
         self.assertNotEqual(app.session_state['active_work_id'], active)
         for key in ('sources', 'manual_sources', 'common_search_results', 'draft', 'references'):
             self.assertFalse(app.session_state[key])
-        self.assertNotIn('editing_work', app.session_state)
         self.assertNotIn(REVIEW, app.session_state)
-        saved, = list((self.root/'data').glob('*.json'))
-        snapshot = read_work_json(saved)
+        first, second = sorted((self.root/'data').glob('*.json'))  # one file per work, no extra copy of the old one
+        self.assertEqual(app.session_state['editing_work'][0], second.name)
+        self.assertEqual(read_work_json(second)['블로그 주제'], NEW)
+        self.assertEqual(read_work_json(second)['원고'], '')
+        snapshot = read_work_json(first)
         self.assertEqual(snapshot['블로그 주제'], OLD)
         self.assertEqual(snapshot['원고'], DRAFT)
         self.assertEqual(snapshot['v0.2']['manual_sources'], [HIGH])
 
     def test_save_failure_stops_work_switch(self):
+        without_file_autosave(self)
         app = self.make(draft=DRAFT, manual_sources=[HIGH])
         active = app.session_state['active_work_id']
         self.topic(app, NEW)
@@ -147,6 +150,7 @@ class TopicTransitionTests(unittest.TestCase):
         self.assertFalse(app.session_state[REVIEW]['draft_pending'])
 
     def test_pending_draft_and_quarantined_material_survive_manual_and_recovery_load(self):
+        without_file_autosave(self)
         app = self.make(draft=DRAFT, manual_sources=[UNKNOWN])
         self.topic(app, NEW)
         self.click(app, '동일 작업의 주제 수정')

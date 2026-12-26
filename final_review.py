@@ -1,6 +1,6 @@
 """Editorial review of the current work. No publication or transfer authority.
 
-It lives in the session; final_review_record keeps the judgments in manually saved work files only."""
+It lives in the session; final_review_record keeps the judgments in the work file."""
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json

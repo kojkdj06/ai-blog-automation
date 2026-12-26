@@ -410,8 +410,7 @@ def render(state, root, *, prepared_view=None):
                 action_button(st.button, '확인한 AI 검토 결과를 과거 기록으로 추가', key='semantic_archive_'+epoch,
                           on_click=callback, args=('archive', state['semantic_ack_record_id']), disabled=archived)
                 if archived:
-                    st.caption('현재 편집 작업에 과거 기록을 추가했습니다. 파일에 보관하려면 1단계에서 '
-                               '작업을 저장하세요. 자동 저장은 복구용입니다.')
+                    st.caption('현재 편집 작업에 과거 기록을 추가했습니다. 작업 파일에 자동으로 저장됩니다.')
     if state.get('semantic_archive_error'):
         st.error(state['semantic_archive_error'])
     st.caption('승인 상태는 현재 작업에 연결됩니다. 재실행하기 전에 사용량과 이전 요청 상태를 확인하세요.')

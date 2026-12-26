@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, without_file_autosave
 from recovery import RecoveryConflict, RecoveryError, RecoveryStore
 
 SAVE = '새 작업 저장'
@@ -19,6 +19,7 @@ class SavedCleanupTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.recovery = self.root / 'data/private/recovery'
         self.archive = self.root / 'data/private/recovery-archive'
+        without_file_autosave(self)
         self.app = self.start()
 
     def start(self):
@@ -158,6 +159,7 @@ class StoreArchiveTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        without_file_autosave(self)
         app = AppTest.from_string(app_source(self.root)).run()
         app.text_area(key='draft').set_value('가상 원고입니다.').run()
         self.work_id = app.session_state['recovery_contexts'].active.recovery_work_id

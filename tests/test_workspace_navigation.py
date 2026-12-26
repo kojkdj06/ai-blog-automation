@@ -107,4 +107,4 @@ class WorkspaceNavigationTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(self.state['active_work_id'], work)
         self.assertEqual(self.state['document_states'], book)
-        self.assertTrue(any('수동 저장 확인' in item.value for item in self.app.caption))
+        self.assertTrue(any('저장 상태 · 저장됨' in item.value for item in self.app.caption))

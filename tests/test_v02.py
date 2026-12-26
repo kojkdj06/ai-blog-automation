@@ -71,7 +71,10 @@ class AppTests(unittest.TestCase):
             self.assertEqual(previous,app.session_state['verification'])
             click('새 작업 저장')
             new=root/'data'/app.selectbox(key='selected_file').value
-            self.assertEqual(json.loads(target.read_text(encoding='utf-8')),legacy)
+            # Edits after opening a file are saved to that file; the file as it was opened is kept as a copy.
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8'))['원고'],SAMPLE)
+            kept,=(root/'data/private/autosave-previous/old').glob('*.json')
+            self.assertEqual(json.loads(kept.read_text(encoding='utf-8')),legacy)
             saved=json.loads(new.read_text(encoding='utf-8'))
             self.assertTrue(saved['v0.2']['mock'])
             self.assertTrue(saved['v0.2']['approval'])

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source, saved_work_fixture
+from app_test_support import app_source, button_errors, saved_work_fixture, without_file_autosave
 from recovery import RecoveryStore, RecoveryConflict, RecoveryLimitError, RecoverySaveUncertain, Snapshot
 
 
@@ -15,6 +15,7 @@ class AutosaveTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        without_file_autosave(self)
         self.app = AppTest.from_string(app_source(self.root)).run()
         self.assertFalse(self.app.exception)
 
@@ -156,7 +157,7 @@ class AutosaveTests(unittest.TestCase):
                     self.app.run()
                     self.assertEqual(save.call_count, 1)
                     self.assertFalse(self.app.exception)
-                    self.assertFalse(self.app.error)
+                    self.assertFalse(button_errors(self.app))
                     self.assertEqual(path.read_bytes(), before)
                     if isinstance(error, RecoverySaveUncertain):
                         from recovery_context import UNKNOWN_HASH
@@ -164,7 +165,7 @@ class AutosaveTests(unittest.TestCase):
                     else:
                         self.assertEqual(self.context().expected_sha256, previous.expected_sha256)
                 self.click('새 작업 저장')
-                self.assertFalse(self.app.error)
+                self.assertFalse(button_errors(self.app))
                 self.assertTrue(list((self.root / 'data').glob('blog_*.json')))
 
     def test_inspection_error_does_not_become_first_creation(self):

@@ -213,6 +213,7 @@ class ManualAppTests(unittest.TestCase):
                                      '저장한 날짜와 시간': 'old'}), encoding='utf-8')
         before = target.read_bytes()
         self.app.run()
+        self.app.selectbox(key='selected_file').select('legacy.json').run()
         self.click('불러오기')
         self.assertEqual(self.app.session_state['manual_sources'], [])
         self.assertEqual(target.read_bytes(), before)

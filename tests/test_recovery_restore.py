@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source, saved_work_fixture
+from app_test_support import app_source, button_errors, saved_work_fixture, without_file_autosave
 from document_state import evidence_status
 from recovery import RecoveryStore, RecoveryError
 from recovery_context import UNKNOWN_HASH
@@ -97,6 +97,7 @@ class RestoreUITests(unittest.TestCase):
         self.manual = self.root / 'data' / filename
         self.manual.write_bytes(content)
         self.manual_bytes = content
+        without_file_autosave(self)
         self.app = AppTest.from_string(app_source(self.root)).run()
         self.click('불러오기')
         self.app.text_area(key='draft').set_value('현재 편집 내용은 실패 시 유지').run()
@@ -191,10 +192,10 @@ class RestoreUITests(unittest.TestCase):
     def test_new_manual_save_and_old_save_blocked(self):
         self.restore()
         self.click('기존 작업 변경사항 저장')
-        self.assertTrue(self.app.error)
+        self.assertTrue(button_errors(self.app))
         self.assertEqual(self.manual.read_bytes(), self.manual_bytes)
         self.click('새 작업 저장')
-        self.assertFalse(self.app.error)
+        self.assertFalse(button_errors(self.app))
         self.assertEqual(len(list((self.root / 'data').glob('blog_*.json'))), 2)
         self.assertEqual(self.manual.read_bytes(), self.manual_bytes)
         self.assertEqual(self.original_path.read_bytes(), self.original_bytes)
@@ -234,7 +235,7 @@ class RestoreUITests(unittest.TestCase):
         old = self.app.session_state['recovery_contexts'].active
         with patch('storage.os.rename', side_effect=PermissionError('synthetic')):
             self.click('새 작업 저장')
-        self.assertTrue(self.app.error)
+        self.assertTrue(button_errors(self.app))
         self.assertEqual(self.app.session_state['recovery_contexts'].active, old)
 
     def test_candidate_path_replacement_with_link_aborts(self):
