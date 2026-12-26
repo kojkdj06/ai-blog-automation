@@ -10,7 +10,7 @@ from streamlit.testing.v1 import AppTest
 from app_test_support import app_source
 from recovery import RecoveryStore
 from recovery_restore import RESTORE_TRANSACTION, RestoreTransaction
-from workspace_ui import PAGE, PAGES, VISIT, guarded, widget_key
+from workspace_ui import PAGE, PAGES, VISIT, bind, go_to, guarded, new_visit, widget_key
 
 
 class WorkspaceNavigationTests(unittest.TestCase):
@@ -73,6 +73,37 @@ class WorkspaceNavigationTests(unittest.TestCase):
         self.go('facts')
         self.assertFalse(self.app.checkbox(key=widget_key(self.state, 'approval')).value)
 
+    def test_text_typed_right_before_leaving_the_screen_is_kept(self):
+        # The browser sends the text box and the menu together when the menu click ends the typing.
+        self.go('draft')
+        self.app.text_area(key=widget_key(self.state, 'draft')).set_value('메뉴를 누르기 직전의 원고')
+        self.go('sources')
+        self.assertEqual(self.state['draft'], '메뉴를 누르기 직전의 원고')
+        self.go('draft')
+        self.app.text_area(key=widget_key(self.state, 'draft')).set_value('다음 단계를 누르기 직전의 원고')
+        self.click('다음 단계: 4. 검수·게시용 원고 →')
+        self.assertEqual(self.state['draft'], '다음 단계를 누르기 직전의 원고')
+
+    def test_typed_text_counts_after_leaving_the_screen_but_not_after_opening_another_work(self):
+        events, state = [], {PAGE: 'draft', 'draft': ''}
+        new_visit(state)
+
+        def text_area(label, *, key, on_change):
+            events.append(on_change)
+            state[key] = '늦게 도착한 글'
+
+        def arrives_after(first):
+            with patch('streamlit.session_state', state):
+                bind(text_area, '원고', key='draft')
+            state['draft'] = ''
+            first()
+            events.pop()()
+            return state['draft']
+
+        self.assertEqual(arrives_after(lambda: go_to(state, 'sources')), '늦게 도착한 글')
+        self.assertEqual(arrives_after(lambda: new_visit(state)), '')
+        self.assertEqual(arrives_after(lambda: (go_to(state, 'home'), new_visit(state))), '')
+
     def test_dashboard_link_routes_and_old_visit_cannot_mutate_after_return_or_block(self):
         self.app.text_input(key=widget_key(self.state, 'topic')).set_value('가상 주제').run()
         home_visit = self.state[VISIT]
@@ -107,4 +138,4 @@ class WorkspaceNavigationTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(self.state['active_work_id'], work)
         self.assertEqual(self.state['document_states'], book)
-        self.assertTrue(any('수동 저장 확인' in item.value for item in self.app.caption))
+        self.assertTrue(any('저장 상태 · 저장됨' in item.value for item in self.app.caption))

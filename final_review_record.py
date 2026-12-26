@@ -1,4 +1,4 @@
-"""수동 저장 파일에 남기는 최종 검수 기록. 외부 호출·파일 접근 없음.
+"""작업 파일에 남기는 최종 검수 기록. 외부 호출·파일 접근 없음.
 
 사람이 이미 누른 판정을 담는다: 최종 검수 항목 기록, 간편 화면에서 아직 완료를 누르지 않은 판정, 문장 범위 결정
 (해설·안내 확인 등). AI 의미 대조가 낸 의심도 함께 담는다. 빠뜨리면 다시 열었을 때 의심이 없던 것처럼 보이고, 의심을
@@ -6,7 +6,7 @@
 - 저장할 때의 내용(주제·참고자료·제목·원고·등록 자료·근거 선택)에 묶는다. 한 글자라도 다르거나 형식이 맞지 않으면
   기록 전체를 버리고 처음부터 검수한다. 기록 때문에 파일 열기가 막히지는 않는다.
 - 통과 여부를 저장하거나 정하지 않는다. 되살린 뒤 final_review.refresh_view가 통과 조건을 다시 계산한다.
-- 자동 저장·복구본에는 넣지 않는다. Blogger 전송 확인·승인, AI 검토 결과의 설명·인용과 전송 동의도 담지 않는다.
+- 작업 파일에는 저장 버튼과 자동 저장 모두 같은 규칙으로 넣는다. 복구본(data/private/recovery)에는 넣지 않는다. Blogger 전송 확인·승인, AI 검토 결과의 설명·인용과 전송 동의도 담지 않는다.
 """
 from dataclasses import replace
 from hashlib import sha256
@@ -98,7 +98,7 @@ def content_revision(data):
 
 
 def attach(state, data):
-    """수동 저장 직전의 작업 묶음(data)에 지금 검수 기록을 넣는다."""
+    """저장 직전의 작업 묶음(data)에 지금 검수 기록을 넣는다."""
     record = capture(state)
     if record is not None:
         data['v0.2'][KEY] = dict(record, version=VERSION, content=content_revision(data))

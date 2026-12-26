@@ -8,7 +8,6 @@ from streamlit.testing.v1 import AppTest
 from app_test_support import app_source
 from manual_sources import make_source
 from writer import build_generation_input, generate_draft
-from recovery import RecoveryStore
 from storage import validate_work
 import json
 
@@ -85,10 +84,11 @@ class GenerationUITests(unittest.TestCase):
         self.assertIsNone(self.app.session_state['checked'])
         self.assertEqual(self.app.session_state['verification'],[])
         self.assertFalse(self.app.session_state['publication_ready'])
-        context=self.app.session_state['recovery_contexts'].active
-        self.assertEqual(RecoveryStore(self.root).load(context.recovery_work_id).work['원고'],draft)
+        autosaved=self.root/'data'/self.app.session_state['editing_work'][0]
+        self.assertEqual(json.loads(autosaved.read_text(encoding='utf8'))['원고'],draft)
         self.click('새 작업 저장')
         path=self.root/'data'/self.app.selectbox(key='selected_file').value
+        self.assertEqual(path,autosaved)
         saved=validate_work(json.loads(path.read_text(encoding='utf8')))
         self.assertEqual(saved['원고'],draft)
         self.click('불러오기')

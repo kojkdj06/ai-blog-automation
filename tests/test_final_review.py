@@ -193,7 +193,7 @@ class FinalReviewUITests(unittest.TestCase):
         self.assertIn('최종 검수 상태: ' + text, [item.value for item in self.app.markdown])
         self.assertFalse(self.app.session_state['publication_ready'])
 
-    def test_ui_status_separate_and_same_file_reload_revokes_session_only_review(self):
+    def test_ui_status_separate_and_review_comes_back_with_the_same_file(self):
         with TemporaryDirectory() as root:
             self.app = AppTest.from_string(app_source(root))
             self.app.session_state['draft'] = SOURCE_TEXT
@@ -229,9 +229,10 @@ class FinalReviewUITests(unittest.TestCase):
             self.assertEqual(self.app.session_state['active_work_id'], old_work)
             self.assertTrue(self.app.session_state['approval'])
             self.assertNotEqual(self.app.session_state[STATE].epoch, old_epoch)
-            self.assertFalse(self.app.session_state[STATE].reviews)
+            self.assertEqual(set(self.app.session_state[STATE].reviews), {'draft'})  # saved by itself after the click
+            self.assert_status('보류')
             saved = read_work_json(next((Path(root) / 'data').glob('blog_*.json')))
-            self.assertFalse(any(key.startswith('final_review') for key in saved['v0.2']))
+            self.assertEqual(set(saved['v0.2']['final_review_record']['reviews']), {'draft'})
 
     def test_numeric_discrepancy_requires_independent_review_with_reason(self):
         with TemporaryDirectory() as root:

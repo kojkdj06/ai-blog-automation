@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source
+from app_test_support import app_source, button_errors, without_file_autosave
 from research import search_mock
 from storage import atomic_write, validate_work
 
@@ -90,6 +90,7 @@ class StableTests(unittest.TestCase):
             bad=copy.deepcopy(data); bad['v0.2']['sources'][0]['claims']['age']=value
             with self.assertRaises(ValueError): validate_work(bad)
     def test_atomic_new_failure_cleanup_and_no_overwrite(self):
+        without_file_autosave(self)
         self.root.joinpath('data').mkdir()
         self.app.text_input(key='topic').set_value('주제').run().run()
         # Autosave is independent: failed manual creation must preserve the
@@ -98,7 +99,7 @@ class StableTests(unittest.TestCase):
                         for p in self.root.rglob('*') if p.is_file()}
         with patch('storage.os.rename',side_effect=PermissionError('simulated')):
             self.click('새 작업 저장')
-        self.assertTrue(self.app.error)
+        self.assertTrue(button_errors(self.app))
         self.assertEqual({p.relative_to(self.root): p.read_bytes()
                           for p in self.root.rglob('*') if p.is_file()}, before_files)
         path=self.save(); before=path.read_bytes()
@@ -107,7 +108,7 @@ class StableTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(),before)
         with patch('storage.os.fsync',side_effect=OSError('disk error')):
             self.click('새 작업 저장')
-        self.assertTrue(self.app.error)
+        self.assertTrue(button_errors(self.app))
         self.assertEqual(list((self.root/'data').glob('*.tmp')),[])
         self.assertEqual(path.read_bytes(),before)
 

@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 import tempfile
+from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
@@ -29,6 +30,16 @@ def app_source(root, *, routed=False, advanced=True):
         raise AssertionError('Cannot mount panels for component regression tests')
     return source.replace(entry, "visible = lambda page: page not in ('settings', 'guide')")
 
+
+
+def without_file_autosave(test):
+    """The work file cannot be written by itself: only the save buttons and the recovery snapshots remain."""
+    test.enterContext(patch('work_autosave.store', side_effect=OSError('가상 디스크 오류')))
+
+
+def button_errors(app):
+    """Errors other than the standing notice of without_file_autosave."""
+    return [error.value for error in app.error if not error.value.startswith('자동 저장을 못')]
 
 
 def choose_mock_search(app):
@@ -59,7 +70,7 @@ def saved_work_fixture():
         app = prepared_app(app_source(folder), topic='기존 주제', references='기존 참고자료')
         for label in ('예시 원고 생성', '새 작업 저장'):
             next(b for b in app.button if b.label == label).click().run()
-            if app.exception or app.error:
+            if app.exception or button_errors(app):
                 raise AssertionError('Failed to prepare saved work using the real UI')
         filename = app.selectbox(key='selected_file').value
         return filename, (Path(folder) / 'data' / filename).read_bytes()

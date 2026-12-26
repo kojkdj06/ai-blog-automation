@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from app_test_support import app_source, saved_work_fixture
+from app_test_support import app_source, button_errors, saved_work_fixture, without_file_autosave
 from document_state import evidence_revision
 from storage import atomic_write, digest, read_work_snapshot, replace_work, _work_write_lock
 
@@ -77,6 +77,8 @@ class ConcurrentSaveTests(unittest.TestCase):
 
 
 class SavePolicyTests(unittest.TestCase):
+    """The save buttons on their own. Autosave to the same file has its own tests (test_work_autosave)."""
+
     @classmethod
     def setUpClass(cls):
         cls.saved_work = saved_work_fixture()  # tuple[str, bytes], never a session or dict
@@ -89,6 +91,7 @@ class SavePolicyTests(unittest.TestCase):
         (self.root / 'data').mkdir()
         self.path = self.root / 'data' / filename
         self.path.write_bytes(content)
+        without_file_autosave(self)
         self.app = AppTest.from_string(app_source(self.root)).run()
         self.click('불러오기')
 
@@ -107,7 +110,7 @@ class SavePolicyTests(unittest.TestCase):
 
     def save(self):
         self.click('기존 작업 변경사항 저장')
-        self.assertFalse(self.app.error)
+        self.assertFalse(button_errors(self.app))
         self.assertEqual(self.app.session_state['editing_work'][4], digest(self.path))
 
     def test_topic_edit_saves_same_work_and_reloads(self):
@@ -151,7 +154,7 @@ class SavePolicyTests(unittest.TestCase):
         self.click('새 작업 저장')
         self.app.selectbox(key='selected_file').select(self.path.name).run()
         self.click('기존 작업 변경사항 저장')
-        self.assertIn('저장 대상 불일치', self.app.error[0].value)
+        self.assertIn('저장 대상 불일치', str(button_errors(self.app)))
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_changed_work_id_blocked(self):
@@ -162,7 +165,7 @@ class SavePolicyTests(unittest.TestCase):
         self.path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
         before = self.path.read_bytes()
         self.click('기존 작업 변경사항 저장')
-        self.assertIn('저장 대상 불일치', self.app.error[0].value)
+        self.assertIn('저장 대상 불일치', str(button_errors(self.app)))
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_two_sessions_preserve_the_unsaved_draft_on_conflict(self):
@@ -172,7 +175,7 @@ class SavePolicyTests(unittest.TestCase):
         self.edit('draft', '첫 번째 탭의 편집')
         self.save()
         next(b for b in other.button if b.label == '기존 작업 변경사항 저장').click().run()
-        self.assertIn('외부 파일 변경 감지', other.error[0].value)
+        self.assertIn('외부 파일 변경 감지', str(button_errors(other)))
         self.assertEqual(other.text_area(key='draft').value, '두 번째 탭의 편집')
         self.assertEqual(self.read()['원고'], '첫 번째 탭의 편집')
 
@@ -181,7 +184,7 @@ class SavePolicyTests(unittest.TestCase):
         self.path.write_bytes(self.path.read_bytes() + b' ')
         before = self.path.read_bytes()
         self.click('기존 작업 변경사항 저장')
-        self.assertIn('외부 파일 변경 감지', self.app.error[0].value)
+        self.assertIn('외부 파일 변경 감지', str(button_errors(self.app)))
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.app.session_state['editing_work'], binding)
 
@@ -215,7 +218,7 @@ class SavePolicyTests(unittest.TestCase):
         self.edit('topic', '새 주제')
         with patch('storage.os.replace', side_effect=PermissionError('simulated')):
             self.click('기존 작업 변경사항 저장')
-        self.assertTrue(self.app.error)
+        self.assertTrue(button_errors(self.app))
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.app.session_state['editing_work'], binding)
         self.assertFalse(list(self.path.parent.glob('*.tmp')))

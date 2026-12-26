@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 import unittest
 from unittest.mock import patch
 
-from app_test_support import app_source
+from app_test_support import app_source, without_file_autosave
 from document_state import new_book
 import final_review as fr
 import final_review_record as record
@@ -358,18 +358,18 @@ class SavedReviewScreenTests(SimplifyAppBase):
         self.assert_status(app, '검수 완료')
         self.click(app, '게시용 원고 만들기')
         copy = app.session_state['publication_copy']['result']
-        self.click(app, '검수까지 저장')
         self.assert_status(app, '검수 완료')
-        self.assertIn(copy.html, [c.value for c in app.code])  # 저장만으로 게시용 원고가 사라지지 않는다
-        app.run()
+        self.assertIn(copy.html, [c.value for c in app.code])
+        # 판정은 누르는 대로 저장되므로 저장 버튼을 찾지 않아도 된다.
         self.assertFalse(any(b.label == '검수까지 저장' for b in app.button))
         path, = self.files()
+        self.assertTrue(any('이 검수는 작업 파일에 저장되어 있습니다 · ' + path.name in c.value for c in app.caption))
         self.assertIn(record.KEY, read_work_json(path)['v0.2'])
 
         app = self.load(path.name)
         self.assertTrue(any('저장된 검수 기록도 함께 불러왔습니다' in s.value for s in app.success))
         self.assertTrue(any('**최종 사람 검수** 검수 완료' in m.value for m in app.markdown))
-        self.assertTrue(any('수동 저장 확인' in c.value for c in app.caption))
+        self.assertTrue(any('저장 상태 · 저장됨' in c.value for c in app.caption))
         self.go(app, 'final_simple')
         self.assert_status(app, '검수 완료')
         self.assertFalse(next(b for b in app.button if b.label == '게시용 원고 만들기').disabled)
@@ -391,9 +391,6 @@ class SavedReviewScreenTests(SimplifyAppBase):
         self.assert_status(app, '보류')
         self.click(app, '최종 검수 완료')
         self.assert_status(app, '검수 완료')
-        self.go(app, 'home')
-        self.assertTrue(any('수동 저장할 변경 있음' in c.value for c in app.caption))
-        self.click(app, '기존 작업 변경사항 저장')
         self.assertEqual(self.files(), [path])
         app = self.load(path.name)
         self.go(app, 'final_simple')
@@ -461,11 +458,14 @@ class SavedReviewScreenTests(SimplifyAppBase):
             self.assertTrue(next(b for b in app.button if b.label == '최종 검수 완료').disabled)
 
         assert_waiting(app)
-        next(b for b in app.button if b.label == '검수까지 저장').click().run()
-        app.run()
+        self.go(app, 'home')
+        self.click(app, '새 작업 저장')
+        self.click(app, '새 작업 저장')  # 두 번째부터는 작업 ID가 다른 사본
         self.assertIsNone(app.session_state.get('semantic_result'))  # AI 결과 자체는 새 작업 ID로 넘어가지 않는다
         assert_waiting(app)
-        assert_waiting(self.load(self.files()[0].name))
+        self.assertEqual(len(self.files()), 2)
+        for path in self.files():
+            assert_waiting(self.load(path.name))
 
     def test_a_review_stopped_by_an_ai_failure_says_that_it_is_not_saved(self):
         app = self.written()
@@ -486,7 +486,71 @@ class SavedReviewScreenTests(SimplifyAppBase):
         self.assertTrue(told())
         self.assertNotIn(record.KEY, read_work_json(self.files()[0])['v0.2'])
 
+    def test_the_review_screen_offers_its_save_button_while_autosave_fails(self):
+        with patch('work_autosave.store', side_effect=OSError('가상 디스크 오류')):
+            app = self.written()
+            self.judge(app)
+            self.go(app, 'final_simple')
+            self.assertTrue(any('자동 저장을 못 하고 있습니다: 가상 디스크 오류' in e.value for e in app.error))
+            self.assertTrue(any('아직 파일에 저장되지 않았습니다' in i.value for i in app.info))
+            self.click(app, '검수까지 저장')
+            self.assert_status(app, '검수 완료')
+        path, = self.files()
+        self.assertIn(record.KEY, read_work_json(path)['v0.2'])
+
+    def copies(self, path):
+        return sorted((self.root / 'data/private/autosave-previous' / path.stem).glob('*.json'))
+
+    def test_an_unfinished_review_survives_the_app_just_closing(self):
+        app = self.written()
+        self.judge(app, commit=False)
+        later = self.open().run()
+        self.click(later, '이어서 하기')
+        self.go(later, 'final_simple')
+        self.assert_status(later, '보류')
+        self.click(later, '최종 검수 완료')
+        self.assert_status(later, '검수 완료')
+
+    def test_a_review_dropped_by_a_cancelled_topic_change_can_be_brought_back(self):
+        app = self.written()
+        self.judge(app)
+        path, = self.files()
+        reviewed = path.read_bytes()
+        next(w for w in app.text_input if w.label == '블로그 주제').set_value('잘못 친 주제').run()
+        self.assertEqual(path.read_bytes(), reviewed)
+        self.click(app, '변경 취소')
+        self.assertNotIn(record.KEY, read_work_json(path)['v0.2'])  # the file follows the screen: review again
+        self.assertEqual([copy.read_bytes() for copy in self.copies(path)], [reviewed])
+        self.click(app, '이전 상태로 되돌리기')
+        self.go(app, 'final_simple')
+        self.assert_status(app, '검수 완료')
+
+    def test_starting_another_topic_leaves_the_finished_review_in_its_file(self):
+        app = self.written()
+        self.judge(app)
+        path, = self.files()
+        reviewed = path.read_bytes()
+        next(w for w in app.text_input if w.label == '블로그 주제').set_value('다음 글의 주제').run()
+        self.click(app, '기존 작업 저장 후 새 작업 시작')
+        self.assertEqual(path.read_bytes(), reviewed)
+        self.assertEqual(len(self.files()), 2)
+        app = self.load(path.name)
+        self.go(app, 'final_simple')
+        self.assert_status(app, '검수 완료')
+
+    def test_an_ai_failure_takes_the_review_out_of_the_file_and_keeps_a_copy(self):
+        app = self.written()
+        self.judge(app)
+        path, = self.files()
+        reviewed = path.read_bytes()
+        app.session_state['semantic_failure'] = fr.SemanticFailure(
+            fr.review_revision(app.session_state), app.session_state['semantic_epoch'], 'result', 'event')
+        app.run()
+        self.assertNotIn(record.KEY, read_work_json(path)['v0.2'])
+        self.assertEqual([copy.read_bytes() for copy in self.copies(path)], [reviewed])
+
     def test_automatic_recovery_copies_never_hold_the_review(self):
+        without_file_autosave(self)
         app = self.written()
         self.judge(app)
         app.run()

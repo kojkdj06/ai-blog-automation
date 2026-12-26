@@ -10,7 +10,7 @@ from unittest.mock import patch
 from streamlit.runtime.scriptrunner_utils.exceptions import StopException
 from streamlit.testing.v1 import AppTest
 
-from app_test_support import app_source
+from app_test_support import app_source, without_file_autosave
 from recovery import RecoveryError, RecoveryStore
 from recovery_restore import restore_incomplete
 from semantic_records import append_record, SemanticRecordError, UnsupportedSemanticRecordError
@@ -109,8 +109,7 @@ class RecordUITests(unittest.TestCase):
         self.assertEqual(len(records['records']), 1)
         button = next(b for b in self.app.button if b.label == '확인한 AI 검토 결과를 과거 기록으로 추가')
         self.assertTrue(button.disabled)
-        self.assertTrue(any('파일에 보관하려면 1단계에서' in item.value and '자동 저장은 복구용' in item.value
-                            for item in self.app.caption))
+        self.assertTrue(any('작업 파일에 자동으로 저장됩니다' in item.value for item in self.app.caption))
         return deepcopy(records)
 
     def test_explicit_record_save_fresh_load_view_and_stale_input(self):
@@ -142,6 +141,7 @@ class RecordUITests(unittest.TestCase):
     def test_recovery_preserves_records_under_new_id_and_never_revives_grants(self):
         from streamlit.runtime.state.session_state_proxy import SessionStateProxy
 
+        without_file_autosave(self)
         previous = self.archive()
         original_id = self.app.session_state['active_work_id']
         store = RecoveryStore(self.root)

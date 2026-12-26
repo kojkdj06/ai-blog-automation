@@ -1,4 +1,4 @@
-"""JSON 검증과 원자적 기록. 기존 파일은 명시적 저장 때만 변경합니다."""
+"""JSON 검증과 원자적 기록. 기존 파일은 저장(직접 또는 work_autosave의 자동 저장) 때만 변경합니다."""
 from contextlib import contextmanager
 import hashlib
 import json
@@ -17,6 +17,10 @@ from work_topic import REVIEW, MATERIALS, item_key
 
 MAX_WORK_BYTES = 16 * 1024 * 1024
 AI_REVIEW_RECORDS = 'ai_review_records'
+
+
+class WorkFileChanged(ValueError):
+    """The file is no longer the one this session read or wrote. Nothing was written."""
 
 
 def _read_bytes(path, max_bytes):
@@ -99,12 +103,36 @@ def _new_work_lock(path):
         os.close(directory)
 
 
-def replace_work(path, data, expected_digest):
+def _keep_copy(path, copy_path, expected_digest):
+    raw = _read_bytes(path, MAX_WORK_BYTES)
+    if hashlib.sha256(raw).hexdigest() != expected_digest:
+        raise WorkFileChanged('외부 파일 변경 감지: 사본을 남기는 동안 저장 파일의 내용이 변경되었습니다.')
+    copy_path.parent.mkdir(parents=True, exist_ok=True)
+    temp = copy_path.with_suffix('.tmp')
+    try:
+        with temp.open('xb') as file:
+            file.write(raw)
+            file.flush()
+            os.fsync(file.fileno())
+        # Same rule as a new work file: an existing copy is never replaced.
+        with _new_work_lock(copy_path):
+            if copy_path.exists():
+                raise FileExistsError('같은 이름의 사본이 이미 있습니다.')
+            os.rename(temp, copy_path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def replace_work(path, data, expected_digest, *, copy_path=None, before_commit=None):
+    """copy_path: first keep the current file there. If that fails, the file is not replaced."""
     with _work_write_lock(path):
         if digest(path) != expected_digest:
-            raise ValueError('외부 파일 변경 감지: 불러온 뒤 저장 파일의 내용이 변경되었습니다. '
-                             '현재 편집 내용을 새 작업으로 저장하거나 파일을 다시 불러와 주세요.')
-        atomic_write(path, data)
+            raise WorkFileChanged('외부 파일 변경 감지: 불러온 뒤 저장 파일의 내용이 변경되었습니다. '
+                                  '현재 편집 내용을 새 작업으로 저장하거나 파일을 다시 불러와 주세요.')
+        if copy_path is not None:
+            _keep_copy(path, copy_path, expected_digest)
+        atomic_write(path, data, before_commit=before_commit)
 
 
 def validate_work(data):
@@ -206,7 +234,8 @@ def validate_work(data):
     return data
 
 
-def atomic_write(path, data, new=False, *, max_bytes=MAX_WORK_BYTES):
+def atomic_write(path, data, new=False, *, max_bytes=MAX_WORK_BYTES, before_commit=None):
+    """before_commit(temp path) runs on the finished temporary file; an exception there leaves the target as it was."""
     validate_work(data)
     temp = None
     try:
@@ -228,6 +257,8 @@ def atomic_write(path, data, new=False, *, max_bytes=MAX_WORK_BYTES):
             json.dump(data, BoundedWriter(), ensure_ascii=False, indent=2, allow_nan=False)
             file.flush()
             os.fsync(file.fileno())
+        if before_commit is not None:
+            before_commit(temp)
         if new:
             # Windows rename는 기존 파일이 있으면 실패하므로 덮어쓰지 않습니다.
             with _new_work_lock(path):

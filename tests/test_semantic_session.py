@@ -227,6 +227,8 @@ class ReviewUITests(unittest.TestCase):
         self.assertNotIn('semantic_',json.dumps(data))
         for p in (self.root/'data/private/recovery').glob('*.json'):
             self.assertNotIn('semantic_',p.read_text(encoding='utf-8'))
+        self.click('새 작업 저장')  # a separate copy with its own work ID
+        self.assertEqual(len(list((self.root/'data').glob('*.json'))),2)
         self.assertNotIn('semantic_preview',self.app.session_state._state.filtered_state)
 
     def test_load_same_work_clears_old_preview_and_widget_keys(self):
