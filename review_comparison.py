@@ -18,7 +18,7 @@ HIGHLIGHTS = re.compile(
 
 def escape(text):
     """The text as plain characters inside Markdown: source text must not become a link, an image or formatting."""
-    return re.sub(r'([\\`*_{}\[\]()#+.!<>|~&-])', r'\\\1', text)
+    return re.sub(r'([\\`*_{}\[\]()#+.!<>|~&$-])', r'\\\1', text)
 
 
 def highlighted(text):

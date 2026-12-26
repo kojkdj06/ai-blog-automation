@@ -28,6 +28,7 @@ EVIDENCE_ITEMS = frozenset(('source', 'numbers', 'dates', 'scope', 'conflicts'))
 STATE = 'final_review_session'
 ACK = 'final_single_source_ack'
 DOUBTS = 'final_review_ai_doubts'  # {(sentence text, evidence IDs): outcome}
+FIXED = 'final_review_fixed_texts'  # sentences a person judged to need a correction, until a person says otherwise
 BASIS_PREFIX = 'final_basis_'
 
 
@@ -104,6 +105,7 @@ def reset(state):
     state.pop(SCOPE_STATE, None)
     state.pop(ACK, None)
     state.pop(DOUBTS, None)
+    state.pop(FIXED, None)
     for key in tuple(state):
         if key.startswith(BASIS_PREFIX):
             state.pop(key, None)

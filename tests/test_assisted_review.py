@@ -4,6 +4,7 @@ AI 답은 미리 만든 값으로 넣는다. 외부 호출 없음. AI 답을 받
 from copy import deepcopy
 import os
 from pathlib import Path
+import threading
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -29,6 +30,7 @@ from test_simplify_2d import FIXTURE, make_state
 
 SUPPORT, CONTRADICT, OMIT = 'supports_in_context', 'contradicts_in_context', 'omits_qualifications'
 ON = {sub.ENV_SWITCH: 'claude_cli'}
+REASON = '숫자가 다릅니다 <b> www.example.org $x$ :fire:'
 
 
 def rows_of(state):
@@ -58,7 +60,7 @@ class AssistedCase(unittest.TestCase):
         """묶음에 들어가지 않고, 사람이 볼 이유가 붙는다."""
         checked = self.ready(state)
         self.assertNotIn(sid_of(row), checked.ready)
-        self.assertIn(reason, checked.notes[sid_of(row)])
+        self.assertIn(reason, ' '.join(checked.notes[sid_of(row)]))
 
 
 class PassRuleTests(AssistedCase):
@@ -100,7 +102,7 @@ class PassRuleTests(AssistedCase):
                 ('가상 이용 조사 응답자는 1,200명으로 지난해보다 늘었습니다', survey, '늘었습니다', ''),
                 ('가상 이용 조사 응답자는 1,300명으로 지난해보다 늘었습니다', survey, '늘었습니다', '없는 숫자·날짜'),
                 ('가상 이용 조사 응답자는 1,200명으로 지난해보다 줄었습니다', survey, '늘었습니다', '늘었는지 줄었는지'),
-                ('부산 시민이 참여한 가상 이용 조사에서 응답자의 63%가 만족한다고 답했습니다', survey, '63%', '찾지 못한 말'),
+                ('부산 시민이 참여한 가상 이용 조사에서 응답자의 63%가 만족한다고 답했습니다', survey, '63%', '구절에 없는 대상: 시민'),
                 ('가상 이용 조사 응답자는 1,200명입니다', other, '늘었습니다', '인용한 자료가 아닌')):
             with self.subTest(claim):
                 draft = f'{claim} [자료 ID: {cited["source_id"]}].'
@@ -196,6 +198,34 @@ class RecordTests(AssistedCase):
         self.assertFalse(sr.doubt_match(self.state, self.epoch, sid_of(fix)))
         self.assertEqual({sid: v[1] for sid, v in self.judged().items()}, {sid_of(fix): sr.FIX})
 
+    def test_a_sentence_once_judged_wrong_never_joins_the_bundle_again(self):
+        """반려하면 판정은 비지만, 사람이 틀렸다고 한 문장을 AI가 괜찮다고 해서 '일치'로 묶으면 안 된다."""
+        wrong = self.rows[0]
+        self.assertTrue(sr.set_row(self.state, self.epoch, sid_of(wrong), wrong['selected'], sr.FIX))
+        self.accept()
+        self.assertEqual(sr.commit(self.state, self.epoch), (True, 'rejected'))
+        self.assert_left_out(self.state, wrong, '"수정 필요"로 판정한 문장')
+        self.assertEqual(assisted.fixed_ids(self.state, self.rows), {sid_of(wrong)})  # 이 문장은 AI에 다시 보내지도 않는다
+
+        data = saved_file(self.state)  # 저장하고 다시 열어도 같다
+        again = reopened(data)
+        record.restore(again, data)
+        self.assertEqual(assisted.fixed_ids(again, rows_of(again)), {sid_of(wrong)})
+        for broken in ([10 ** 6], 'x', [True]):
+            forged = deepcopy(data)
+            forged['v0.2'][record.KEY]['fixed'] = broken
+            self.assertEqual(record.restore(reopened(forged), forged), record.IGNORED)
+
+        edited = dict(self.state, draft=self.state['draft'].replace('선보였습니다', '공개했습니다'))
+        self.assertNotEqual(edited['draft'], self.state['draft'])
+        edited['evidence_candidates'] = auto_link(build_candidates(
+            edited['draft'], edited['manual_sources'], edited['draft_title'], method=CURRENT_METHOD))
+        self.assertEqual(assisted.fixed_ids(edited, rows_of(edited)), set())  # 글을 고치면 새 문장이다
+
+        epoch = fr.synchronize(self.state).epoch
+        self.assertTrue(sr.set_row(self.state, epoch, sid_of(wrong), wrong['selected'], sr.MATCH))
+        self.assertEqual(assisted.fixed_ids(self.state, self.rows), set())  # 사람이 직접 '일치'로 바꾸면 풀린다
+
     def test_judging_by_hand_afterwards_counts_as_a_person(self):
         self.accept()
         row = self.rows[0]
@@ -236,6 +266,7 @@ class RecordTests(AssistedCase):
             self.assertTrue(sr.set_row(self.state, self.epoch, sid_of(row), row['selected'], sr.MATCH))
         data = saved_file(self.state)
         self.assertNotIn('assisted', data['v0.2'][record.KEY]['progress'])
+        self.assertNotIn('fixed', data['v0.2'][record.KEY])
         again = reopened(data)
         record.restore(again, data)
         self.assertEqual(len(again[sr.STATE]['rows']), len(self.rows))
@@ -254,7 +285,7 @@ class ScreenTests(unittest.TestCase):
         return dict(ai_result=dict(source_relations=[], assessments=[
             dict(sentence_id=c['sentence_id'], candidate_id=k['candidate_id'],
                  outcome=CONTRADICT if c['sentence_id'] in self.flagged else SUPPORT, missing_dimensions=[],
-                 reason='숫자가 다릅니다 <b>', citations=[dict(text=k['excerpt']['text'])])
+                 reason=REASON, citations=[dict(text=k['excerpt']['text'])])
             for c in claims for k in c['candidates']]))
 
     def open(self, environ, *, commentary=False):
@@ -277,6 +308,13 @@ class ScreenTests(unittest.TestCase):
         next(b for b in app.button if b.label == label).click().run()
         self.assertFalse(app.exception)
 
+    def finish(self, app):
+        """대조가 끝날 때까지 화면을 다시 그린다(실제 화면은 1초마다 스스로 다시 그린다)."""
+        while sub.QUEUE in app.session_state:
+            app.session_state[sub.QUEUE]['run']._thread.join(30)
+            app.run()
+            self.assertFalse(app.exception)
+
     def labels(self, app):
         return [b.label for b in app.button]
 
@@ -292,11 +330,14 @@ class ScreenTests(unittest.TestCase):
         self.execute.assert_not_called()  # 화면을 여는 것만으로는 보내지 않는다
         self.assertEqual(self.labels(app).count('일치'), self.total)
         self.click(app, sub.RUN_LABEL)
+        self.finish(app)
         self.assertEqual(self.execute.call_count, -(-self.total // sub.MAX_SENTENCES))
         self.assertEqual(app.session_state[sr.STATE]['rows'], {})  # AI 답만으로는 판정되지 않는다
         self.assertEqual(self.labels(app).count('일치'), 1)
         note, = [w.value for w in app.warning if w.value.startswith('AI 확인 필요')]
-        self.assertNotIn(' <b>', note)  # AI가 쓴 글의 기호가 화면 꾸밈으로 바뀌지 않는다
+        self.assertNotIn(REASON, note)  # AI가 쓴 글은 링크·수식·그림문자로 바뀌지 않는 칸(st.text)에만 보인다
+        self.assertFalse([m for m in app.markdown if REASON in m.value])
+        self.assertTrue([t for t in app.text if REASON in t.value])
         self.assertNotIn(sub.RUN_LABEL, self.labels(app))
         self.click(app, f'AI 통과 문장 {self.total - 1}개 모두 일치로 처리')
         self.assertEqual(len(app.session_state[sr.STATE]['rows']), self.total - 1)
@@ -306,6 +347,37 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(len(app.session_state[sr.STATE]['rows']), self.total)
         self.click(app, '되돌리기')
         self.assertEqual(set(app.session_state[sr.STATE]['rows']), {sid_of(flagged)})
+
+    def test_other_buttons_can_be_pressed_while_the_ai_is_working(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        self.execute.side_effect = lambda job, consent_id, **kwargs: go.wait(30) and self.answer(job, consent_id)
+        app = self.open(ON)
+        self.click(app, sub.RUN_LABEL)
+        self.assertEqual(self.labels(app).count('일치'), 0)  # 끝나면 직접 볼 문장만 나온다
+        self.assertIn('그만하기', self.labels(app))
+        self.click(app, '상충 있음')
+        self.click(app, '상충 없음')
+        go.set()
+        self.finish(app)
+        self.assertEqual(self.execute.call_count, -(-self.total // sub.MAX_SENTENCES))
+        self.assertEqual(len(app.session_state[sub.OPINIONS]['items']), self.total)
+        self.assertIn(f'AI 통과 문장 {self.total}개 모두 일치로 처리', self.labels(app))
+
+    def test_stop_keeps_what_arrived_and_sends_no_more(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        self.execute.side_effect = lambda job, consent_id, **kwargs: go.wait(30) and self.answer(job, consent_id)
+        app = self.open(ON)
+        self.click(app, sub.RUN_LABEL)
+        self.click(app, '그만하기')
+        self.assertTrue(self.execute.call_args.kwargs['cancelled']())  # 아직 보내기 전이면 실행 쪽에서도 멈춘다
+        self.assertNotIn('그만하기', self.labels(app))
+        go.set()
+        self.finish(app)
+        self.assertEqual(self.execute.call_count, 1)
+        self.assertEqual(len(app.session_state[sub.OPINIONS]['items']), sub.MAX_SENTENCES)
+        self.assertIn(sub.RUN_LABEL, self.labels(app))
 
     def test_a_finished_review_is_not_offered_to_the_ai_again(self):
         app = self.open(ON)
@@ -323,6 +395,7 @@ class ScreenTests(unittest.TestCase):
     def test_the_bundle_waits_for_the_commentary_answer(self):
         app = self.open(ON, commentary=True)
         self.click(app, sub.RUN_LABEL)
+        self.finish(app)
         bundle = next(b for b in app.button if b.label.startswith('AI 통과 문장'))
         self.assertTrue(bundle.disabled)
 

@@ -93,8 +93,9 @@ CLAUDE_CLI = Provider(
     # CLAUDE_CONFIG_DIR: 사용자가 로그인 폴더를 따로 쓰는 경우. 로그인 방식은 실행 직전 auth status로 다시 확인한다.
     keep_env=('CLAUDE_CONFIG_DIR',),
     # 재시도 0회(앱 규칙: 자동 재시도 금지). 0이 '재시도 없음'으로 동작하는지는 실제 실행에서 확인 필요.
+    # 답의 형식이 틀리면 CLI가 같은 실행 안에서 다시 묻는 횟수(기본 5회). 0을 받아들이는지 공식 문서에서 확인하지 못해(12/26) 1로 둔다.
     # CLAUDE.md·자동 메모리 끔: 동의 화면에 보여 준 내용 밖의 개인 메모(사용자 전역 CLAUDE.md 등)가 함께 나가지 않게.
-    set_env=(('CLAUDE_CODE_MAX_RETRIES', '0'), ('DISABLE_AUTOUPDATER', '1'), ('DISABLE_TELEMETRY', '1'),
+    set_env=(('CLAUDE_CODE_MAX_RETRIES', '0'), ('MAX_STRUCTURED_OUTPUT_RETRIES', '1'), ('DISABLE_AUTOUPDATER', '1'), ('DISABLE_TELEMETRY', '1'),
              ('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', '1'), ('CLAUDE_CODE_SAFE_MODE', '1'),
              ('CLAUDE_CODE_DISABLE_CLAUDE_MDS', '1'), ('CLAUDE_CODE_DISABLE_AUTO_MEMORY', '1')),
     forbidden_args=('--bare', '--dangerously-skip-permissions', '--allow-dangerously-skip-permissions',

@@ -99,7 +99,7 @@ class ProviderRegistryTests(unittest.TestCase):
                                          'GEMINI_API_KEY': 'g', 'CLAUDE_CODE_MAX_RETRIES': '10',
                                          'CLAUDE_CONFIG_DIR': '/c', 'HTTPS_PROXY': 'http://p'})
         self.assertEqual(env, {'PATH': '/bin', 'CLAUDE_CONFIG_DIR': '/c', 'CLAUDE_CODE_MAX_RETRIES': '0',
-                               'DISABLE_AUTOUPDATER': '1', 'DISABLE_TELEMETRY': '1',
+                               'MAX_STRUCTURED_OUTPUT_RETRIES': '1', 'DISABLE_AUTOUPDATER': '1', 'DISABLE_TELEMETRY': '1',
                                'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1', 'CLAUDE_CODE_SAFE_MODE': '1',
                                'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '1', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1'})
 
@@ -260,6 +260,26 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
             self.run_job(fake, job, consent='c-1')
         self.assertEqual(len(fake.runs()), 1)
 
+    def test_stopping_before_the_draft_is_sent_sends_nothing(self):
+        for answers, ledger in (([True], []), ([False, True], [('claude_cli', 'failed', 3)])):
+            with self.subTest(answers):
+                fake, job = self.cli('ok'), self.job()
+                with self.assertRaises(sub.SubscriptionReviewError) as raised:
+                    sub.execute(job, 'c-1', environ=fake.environ, ledger=fake.ledger, cancelled=iter(answers).__next__)
+                self.assertEqual(raised.exception.code, 'CANCELLED')
+                self.assertEqual((fake.runs(), fake.ledger_rows()), ([], ledger))
+
+    def test_the_official_windows_program_is_used_when_an_old_shim_comes_first(self):
+        home = Path(self.enterContext(TemporaryDirectory()))
+        env, shim = {'PATH': 'x', 'USERPROFILE': str(home)}, lambda name, path: str(home / 'npm' / 'claude.cmd')
+        with self.assertRaises(sub.SubscriptionReviewError) as raised:
+            sub._resolve(rp.CLAUDE_CLI, env, shim, windows=True)
+        self.assertEqual(raised.exception.code, 'UNSAFE_EXECUTABLE')
+        official = home / '.local' / 'bin' / 'claude.exe'
+        official.parent.mkdir(parents=True)
+        official.touch()
+        self.assertEqual(sub._resolve(rp.CLAUDE_CLI, env, shim, windows=True), str(official))
+
     def test_switch_off_or_tampered_job_never_runs(self):
         fake = self.cli('ok')
         job = self.job()
@@ -276,7 +296,7 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
 
 @POSIX_ONLY
 class QueueTests(unittest.TestCase):
-    """버튼 1번으로 문장 전체를 3개씩 차례로 보내는 흐름. 화면 다시 그리기만 빼고 실제 순서대로 부른다."""
+    """버튼 1번으로 문장 전체를 3개씩 차례로 보내는 흐름. 화면만 빼고 실제 순서대로 부른다."""
 
     def setUp(self):
         public_ok(self)
@@ -295,8 +315,16 @@ class QueueTests(unittest.TestCase):
         return fake
 
     def drain(self):
-        while self.state.get(sub.QUEUE):
-            sub._advance(self.state, self.provider, self.forgotten.append)
+        while self.step():
+            self.finish_run()
+
+    def step(self):
+        """화면을 한 번 그린 것과 같다(render_panel의 순서)."""
+        sub.opinions(self.state, self.provider)
+        return sub._advance(self.state, self.provider, self.forgotten.append)
+
+    def finish_run(self):
+        self.state[sub.QUEUE]['run']._thread.join(30)
 
     def test_one_click_covers_every_sentence_in_small_runs(self):
         fake = self.start('ok')
@@ -354,6 +382,92 @@ class QueueTests(unittest.TestCase):
         self.assertNotIn(sub.QUEUE, self.state)
         self.assertEqual(self.state[sub.MESSAGE][0], 'error')
 
+    def test_no_answer_is_lost_wherever_the_screen_is_cut_off(self):
+        """대조가 도는 동안 버튼을 누르면 Streamlit이 화면 실행을 아무 데서나 끊는다. 그래도 답을 잃거나 두 번 보내지 않는다."""
+        class Cut(BaseException):
+            pass
+
+        class CutState(dict):
+            left = None
+
+            def _touch(self):
+                if self.left is not None:
+                    self.left -= 1
+                    if self.left < 0:
+                        self.left = None
+                        raise Cut
+
+        for name in ('get', 'pop', '__getitem__', '__setitem__', '__contains__'):
+            def cut(self, *args, _plain=getattr(dict, name)):
+                self._touch()
+                return _plain(self, *args)
+            setattr(CutState, name, cut)
+
+        def answer(job, consent_id, **_):
+            return dict(ai_result=dict(source_relations=[], assessments=[
+                dict(sentence_id=c['sentence_id'], candidate_id=k['candidate_id'], outcome='contradicts_in_context',
+                     missing_dimensions=[], reason='', citations=[])
+                for c in job['prepared']['input']['claims'] for k in c['candidates']]))
+
+        self.enterContext(patch.dict(os.environ, {sub.ENV_SWITCH: 'claude_cli'}))
+        jobs, _ = sub.prepare(self.state, self.rows, None, self.provider)
+        everything = {r['sentence']['sentence_id'] for r in self.rows}
+        after, cuts = 0, 1
+        while cuts:  # 끊기는 자리를 하나씩 뒤로 옮기며, 더 끊길 자리가 없을 때까지
+            self.state, self.forgotten, cuts = CutState(self.state), [], 0
+            for key in (sub.OPINIONS, sub.MESSAGE, sub.QUEUE):
+                self.state.pop(key, None)
+            with (patch.object(sub, 'execute', side_effect=answer) as execute,
+                  patch.object(sub, 'prepare', side_effect=lambda *_: (list(jobs), {}))):  # 요청 만들기는 느려서 한 번만 한다
+                sub._start(self.state, self.rows, (), None, self.provider, [job['digest'] for job in jobs])
+                waiting = True
+                while waiting:
+                    self.state.left = after
+                    try:
+                        waiting = self.step()
+                    except Cut:
+                        cuts += 1
+                    self.state.left = None
+                    if self.state.get(sub.QUEUE) and self.state[sub.QUEUE]['run']:
+                        self.finish_run()
+                    if cuts > 8:  # 늘 같은 자리에서 끊기면 나아가지 못하므로 그 뒤로는 끊지 않는다
+                        self.drain()
+                        waiting = False
+            with self.subTest(after=after):
+                self.assertEqual(execute.call_count, len(jobs))
+                self.assertEqual(set(sub.opinions(self.state, self.provider)['items']), everything)
+                self.assertEqual(set(self.forgotten), everything)
+                self.assertNotIn(sub.QUEUE, self.state)
+            after += 1
+        self.assertGreater(after, 5)
+
+    def test_stopping_keeps_the_answer_already_on_its_way(self):
+        def leave():
+            self.state[sub.VISIT] = 'other'
+        for stop, says in ((lambda: sub._cancel(self.state), '멈췄습니다'), (leave, '다른 화면으로 옮겨서')):
+            with self.subTest(says):
+                self.state = make_state()
+                self.rows = rows_of(self.state)
+                fake = self.start('ok')
+                self.assertTrue(self.step())
+                self.finish_run()
+                stop()
+                self.assertFalse(self.step())
+                self.assertEqual(len(fake.runs()), 1)
+                self.assertEqual(len(sub.opinions(self.state, self.provider)['items']), sub.MAX_SENTENCES)
+                self.assertIn(says, self.state[sub.MESSAGE][1])
+                self.assertIn(f'{len(self.rows) - sub.MAX_SENTENCES}개 남았습니다', self.state[sub.MESSAGE][1])
+
+    def test_an_answer_about_an_older_draft_is_thrown_away(self):
+        fake = self.start('ok')
+        self.step()
+        self.finish_run()
+        self.state['draft'] = self.state['draft'].replace('63%', '64%')
+        self.assertFalse(self.step())
+        self.assertEqual(len(fake.runs()), 1)
+        self.assertEqual(sub.opinions(self.state, self.provider)['items'], {})
+        self.assertIn('바뀌어 멈췄습니다', self.state[sub.MESSAGE][1])
+
     def test_a_late_doubt_is_reported_for_every_flagged_sentence(self):
         self.start('contradict')
         self.drain()
@@ -398,6 +512,13 @@ class PlanAndLedgerTests(unittest.TestCase):
             jobs, skipped = sub.prepare(state, rows, None, rp.CLAUDE_CLI)
         self.assertEqual(jobs, [])
         self.assertEqual(len(skipped), len(rows))
+
+    def test_phone_numbers_in_common_forms_are_never_sent(self):
+        for text in ('010-1234-5678', '01012345678', '(02)123-4567', '02) 1234-5678', '(031)123-4567', '02-123-4567'):
+            self.assertFalse(sub._safe_text(f'문의 {text} 입니다.'), text)
+        # 연도 범위·날짜·금액은 전화번호가 아니다. 1588 같은 대표번호는 개인 연락처가 아니라 막지 않는다.
+        for text in ('1950-1953', '2026-12-01', '20261226', '12,345,678원', '(2026)1234', '1588-1234'):
+            self.assertTrue(sub._safe_text(f'가상 자료 {text} 기준입니다.'), text)
 
     def test_the_passage_a_person_sees_is_always_sent(self):
         public_ok(self)
@@ -448,9 +569,9 @@ class VerdictRuleTest(unittest.TestCase):
         item = dict(entries=entries, conflicts=list(conflicts))
         v = sub.verdict(item)
         self.assertEqual((v['attention'], v['outcome']), (attention, outcome))
-        text = sub.attention_text(item)
-        self.assertEqual(bool(text), attention)
-        return text
+        note = sub.attention_note(item)
+        self.assertEqual(bool(note), attention)
+        return ' '.join(note or ())
 
     def test_support_wins_over_less_related_passages(self):
         # 실제 시험(12/13)에서 본 경우: 일치 구절 + 첨부파일 이름뿐인 '근거 부족' 구절
@@ -460,7 +581,12 @@ class VerdictRuleTest(unittest.TestCase):
         text = self.check([entry('supports_in_context'), entry('contradicts_in_context', title='자료 B')],
                           True, 'contradicts_in_context')
         self.assertIn('원문과 다르게 읽힐 수 있음', text)
-        self.assertIn('자료 B', text)
+        self.assertIn('contradicts_in_context 이유 (원문: ‘구절’)', text)
+
+    def test_the_same_reason_is_shown_once(self):
+        text = self.check([entry('contradicts_in_context', title='자료 A'), entry('contradicts_in_context', title='자료 B')],
+                          True, 'contradicts_in_context')
+        self.assertEqual(text.count('contradicts_in_context 이유'), 1)
 
     def test_source_conflict_warns(self):
         text = self.check([entry('supports_in_context')], True, 'conflict', conflicts=['금액이 다름'])

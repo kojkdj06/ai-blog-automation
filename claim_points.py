@@ -61,8 +61,9 @@ def _money(text):
 @lru_cache(maxsize=4096)
 def quantities(text, base_year=None):
     """글 속 숫자·날짜를 값으로 읽는다. 금액은 원, '천/만' 명은 풀어서 비교한다. base_year가 있으면 '내년'도 연도로 읽는다."""
-    text = text.replace('％', '%').replace('퍼센트포인트', '%p' + ' ' * 5).replace('%포인트', '%p' + ' ' * 2)
-    text = text.replace('퍼센트', '%' + ' ' * 2)
+    text = text.replace('％', '%').replace('퍼센트포인트', '%p' + ' ' * 4).replace('퍼센트 포인트', '%p' + ' ' * 5)
+    text = text.replace('%포인트', '%p' + ' ' * 2).replace('% 포인트', '%p' + ' ' * 3)
+    text = text.replace('퍼센트', '%' + ' ' * 2)  # 위치가 어긋나지 않게 글자 수를 맞춘다
     found, taken = [], [False] * len(text)
 
     def add(match, unit, *values):

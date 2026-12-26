@@ -33,7 +33,9 @@ MAX_DRAFT_BYTES = 64 * 1024
 # sources, the most one request accepts, fit almost whole. A review sends one to three sentences and stays small.
 MAX_INPUT = {'generation': 64000, 'review': 16000}
 _EMAIL = r'\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b'
-_PHONE = (r'(?<![A-Za-z0-9_-])(?:\+82[- ]?)?(?:0?1[016789]|0[2-6]\d?)[ .-]\d{3,4}[ .-]\d{4}(?![\d-])')
+_PHONE = (r'(?<![A-Za-z0-9_-])(?:\+82[- ]?)?(?:0?1[016789]|0[2-6]\d?)[ .-]\d{3,4}[ .-]\d{4}(?![\d-])'
+          r'|(?<![A-Za-z0-9_-])01[016789]\d{7,8}(?![\d-])'         # 01012345678
+          r'|(?<!\d)0(?:1[016789]|[2-6]\d?)\)\s?\d{3,4}[ .-]\d{4}(?![\d-])')  # (02)123-4567, 02)123-4567
 _HARD = (r'\b\d{6}\s*[-–]?\s*[1-8]\d{6}\b'
          r'|AIza[A-Za-z0-9_-]{20,}|\bsk-[A-Za-z0-9_-]{16,}|-----BEGIN .*PRIVATE KEY-----'
          r'|\b(?:bearer|api[_ -]?key|password|access[_ -]?token)\s*[:= ]\s*[A-Za-z0-9_-]{8,}'

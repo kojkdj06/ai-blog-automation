@@ -3,7 +3,8 @@
 사람이 이미 누른 판정을 담는다: 최종 검수 항목 기록, 간편 화면에서 아직 완료를 누르지 않은 판정, 문장 범위 결정
 (해설·안내 확인 등). AI 의미 대조가 낸 의심도 함께 담는다. 빠뜨리면 다시 열었을 때 의심이 없던 것처럼 보이고, 의심을
 보기 전에 누른 판정이 되살아난다.
-- 'AI 대조 후 한 번에 처리'한 문장(assisted)도 표시를 함께 남긴다. AI 의견 자체는 남기지 않는다.
+- 'AI 대조 후 한 번에 처리'한 문장(assisted)과 '수정 필요'로 판정했던 문장(fixed)도 표시를 함께 남긴다. AI 의견 자체는 남기지 않는다.
+  fixed가 있는 기록은 이 칸을 모르는 이전 버전에서 열면 버려진다(원고·자료는 그대로 열리고 검수만 처음부터 한다).
 - 저장할 때의 내용(주제·참고자료·제목·원고·등록 자료·근거 선택)에 묶는다. 한 글자라도 다르거나 형식이 맞지 않으면
   기록 전체를 버리고 처음부터 검수한다. 기록 때문에 파일 열기가 막히지는 않는다.
 - 통과 여부를 저장하거나 정하지 않는다. 되살린 뒤 final_review.refresh_view가 통과 조건을 다시 계산한다.
@@ -15,7 +16,7 @@ import json
 from uuid import uuid4
 
 from evidence_candidates import CURRENT_METHOD, spans
-from final_review import (AI_LABELS, DOUBTS, EVIDENCE_ITEMS, ITEMS, STATE as REVIEW_STATE, ItemReview, ReviewSession,
+from final_review import (AI_LABELS, DOUBTS, EVIDENCE_ITEMS, FIXED, ITEMS, STATE as REVIEW_STATE, ItemReview, ReviewSession,
                           decide, review_revision)
 from manual_sources import revision as sources_revision
 from recovery_restore import restore_incomplete
@@ -76,6 +77,9 @@ def _record(state, session, scope):
                   doubts=sorted([starts[text], list(evidence), outcome]
                                 for (text, evidence), outcome in (state.get(DOUBTS) or {}).items() if text in starts),
                   progress=_progress(state.get(SIMPLE_STATE), session.epoch))
+    fixed = sorted(starts[text] for text in state.get(FIXED, ()) if text in starts)
+    if fixed:  # 없을 때는 적지 않아 이전 버전도 같은 기록을 읽는다
+        record['fixed'] = fixed
     return record if any(record.values()) else None
 
 
@@ -135,10 +139,10 @@ def _texts(values, allowed):
 
 
 def _read(record, data):
-    """형식과 내용이 모두 맞을 때만 (항목 기록, 실패 항목, 범위 결정, AI 의심, 진행 중 판정). 아니면 ValueError."""
+    """형식과 내용이 모두 맞을 때만 (항목 기록, 실패 항목, 범위 결정, AI 의심, 수정 필요였던 문장, 진행 중 판정). 아니면 ValueError."""
     meta = data['v0.2']
     book = meta.get('evidence_candidates') or {}
-    _need(type(record) is dict and set(record) == {'version', 'content', 'reviews', 'failed_items', 'scope',
+    _need(type(record) is dict and set(record) - {'fixed'} == {'version', 'content', 'reviews', 'failed_items', 'scope',
                                                    'doubts', 'progress'})
     _need(type(record['version']) is int and record['version'] == VERSION
           and record['content'] == content_revision(data) and book.get('method', CURRENT_METHOD) == CURRENT_METHOD)
@@ -172,6 +176,10 @@ def _read(record, data):
                    or len(evidence) == 2 and outcome == 'potential_conflict'))
         doubts[texts[start], tuple(evidence)] = outcome
 
+    fixed = record.get('fixed', [])
+    _need(type(fixed) is list and all(type(start) is int and start in texts for start in fixed))
+    fixed = {texts[start] for start in fixed}
+
     progress = record['progress']
     if progress is not None:
         _need(type(progress) is dict
@@ -191,7 +199,7 @@ def _read(record, data):
         progress = dict(sources=dict.fromkeys(sources, True), rows=rows, conflicts=conflicts, conflicts_seen=seen,
                         checks=dict.fromkeys(_texts(progress['checks'], ('privacy', 'draft')), True),
                         carried=_texts(progress['carried'], rows), assisted=assisted)
-    return reviews, failed_items, overrides, doubts, progress
+    return reviews, failed_items, overrides, doubts, fixed, progress
 
 
 def restore(state, data):
@@ -202,12 +210,12 @@ def restore(state, data):
     if record is None:
         return ''
     try:
-        reviews, failed_items, overrides, doubts, progress = _read(record, data)
+        reviews, failed_items, overrides, doubts, fixed, progress = _read(record, data)
     except (ValueError, TypeError, KeyError, AttributeError):
         return IGNORED
     scope = Scope(scope_revision(state), str(uuid4()), overrides, modified=bool(overrides))
     session = ReviewSession(review_revision(state), str(uuid4()), reviews, failed_items, scope_epoch=scope.epoch)
-    state[SCOPE_STATE], state[REVIEW_STATE], state[DOUBTS] = scope, session, doubts
+    state[SCOPE_STATE], state[REVIEW_STATE], state[DOUBTS], state[FIXED] = scope, session, doubts, fixed
     if progress is not None:
         state[SIMPLE_STATE] = dict(progress, epoch=session.epoch)
     return RESTORED

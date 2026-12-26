@@ -2,6 +2,7 @@
 
 - 통과 = 구독 AI(subscription_review)가 문제를 찾지 못했고, 앱의 규칙 점검(app_reason)도 모두 지난 문장.
   AI 의견이 없거나(실패·형식 오류·보낼 수 없음) 하나라도 걸리면 묶음에 넣지 않고 사람이 문장마다 본다.
+- 사람이 한 번이라도 '수정 필요'로 판정한 문장은 글이 바뀌거나 사람이 '일치'로 고칠 때까지 묶음에 넣지 않는다.
 - 사람이 버튼을 눌러야 판정이 된다. 자동으로 통과시키지 않고, 이미 사람이 판정한 문장은 건드리지 않는다.
 - 판정·기록은 simple_review가 하고, 직접 대조한 문장과 구분해 남긴다. 외부 호출 없음.
 """
@@ -9,12 +10,15 @@ from collections import namedtuple
 
 import claim_points
 from case_evidence import cited_sources, claim_core, direction_agrees
+from final_review import FIXED
 from final_review_display import compare_claim
 from review_comparison import escape
 from review_scope import doubted_texts
 import subscription_review
+from subscription_review import Note
+from wording_check import difference
 
-# ready: {sentence_id: option_id} 한 번에 처리할 문장과 근거 구절 / notes: {sentence_id: 직접 봐야 하는 이유}
+# ready: {sentence_id: option_id} 한 번에 처리할 문장과 근거 구절 / notes: {sentence_id: 직접 봐야 하는 이유(Note)}
 Checked = namedtuple('Checked', 'ready notes')
 SHOW = 'simple_show_assisted'
 
@@ -31,13 +35,20 @@ def app_reason(row, option, sources):
         kind, text = finding.point.kind, finding.point.text
         if kind == 'number' and finding.state != 'here':
             return f'AI가 근거로 든 구절에 없는 숫자·날짜: {text}'
-        if kind in ('target', 'name') and finding.state in ('missing', 'outside'):
+        if kind == 'target' and finding.state != 'here':
+            return f'AI가 근거로 든 구절에 없는 대상: {text}'
+        if kind == 'name' and finding.state in ('missing', 'outside'):
             return f'원문 본문에서 찾지 못한 말: {text}'
     if not direction_agrees(claim_core(claim), excerpt):
         return '늘었는지 줄었는지, 또는 "않다·제외" 같은 말이 원문 구절과 다름'
     if option[3] != 'candidate':  # 앱이 이 문장의 근거로 고르지 않고 보류한 구절
         return 'AI가 근거로 든 구절이 같은 사업·제도 이야기인지 앱이 확정하지 못함'
-    return ''
+    return difference(claim_core(claim), excerpt, next((s for s in sources if s['source_id'] == option[4]), None))
+
+
+def fixed_ids(state, rows):
+    """사람이 전에 '수정 필요'로 판정했고 글이 그대로인 문장. AI에도 다시 보내지 않는다."""
+    return {row['sentence']['sentence_id'] for row in rows if row['sentence']['text'] in state.get(FIXED, ())}
 
 
 def check(state, rows, judged):
@@ -47,13 +58,16 @@ def check(state, rows, judged):
     if provider is None:
         return Checked(ready, notes)
     items = subscription_review.opinions(state, provider)['items']
-    sources, doubted = state.get('manual_sources', []), doubted_texts(state)
+    sources, doubted, fixed = state.get('manual_sources', []), doubted_texts(state), fixed_ids(state, rows)
     for row in rows:
         sid = row['sentence']['sentence_id']
         item = items.get(sid)
+        if sid in fixed and sid not in judged:
+            notes[sid] = Note('전에 "수정 필요"로 판정한 문장이라 묶음에 넣지 않았습니다. 직접 봐야 합니다.', '')
+            continue
         if item is None:
             continue
-        note = subscription_review.attention_text(item)
+        note = subscription_review.attention_note(item)
         if not note and (row['findings'] or row['sentence']['text'] in doubted):
             note = _app_note('앱이나 다른 AI 검토가 감지한 의심 사항이 있음')
         if not note:
@@ -64,7 +78,7 @@ def check(state, rows, judged):
             passed = next((cid for cid, why in reasons.items() if not why), None)
             if passed is None:
                 note = _app_note(next(iter(reasons.values()), 'AI가 근거로 든 구절이 지금 화면의 원문 구절에 없음'))
-            elif sid not in judged:
+            elif sid not in judged and sid not in fixed:
                 ready[sid] = passed
         if note:
             notes[sid] = note
@@ -72,7 +86,7 @@ def check(state, rows, judged):
 
 
 def _app_note(reason):
-    return 'AI는 문제를 찾지 못했지만 앱 점검에 걸려 직접 봐야 합니다 · ' + reason
+    return Note('AI는 문제를 찾지 못했지만 앱 점검에 걸려 직접 봐야 합니다.', reason)
 
 
 def _pairs(state, rows, options):

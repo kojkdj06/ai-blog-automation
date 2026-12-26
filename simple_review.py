@@ -18,7 +18,7 @@ import claim_points
 from case_evidence import MARKER
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
-from final_review import (EVIDENCE_ITEMS, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
+from final_review import (EVIDENCE_ITEMS, FIXED, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
 from final_review_display import compare_claim, privacy_findings
 from review_comparison import colored, comparison_topics, escape, marked, selected_pairs
 from review_scope import commentary_candidates, doubted_texts, sentence_scope
@@ -258,6 +258,9 @@ def set_row(state, epoch, sentence_id, option_id, outcome, local=None, meaning=N
         rows.pop(sentence_id, None)
     else:
         rows[sentence_id] = (option_id, outcome, row['findings'])
+        # 반려하면 판정은 비지만 '수정 필요'였다는 사실은 남긴다. AI 통과 묶음에 다시 들어가지 않게 한다(assisted_review).
+        fixed = set(state.get(FIXED, ())) - {row['sentence']['text']}
+        state[FIXED] = fixed | {row['sentence']['text']} if outcome == FIX else fixed
     data['rows'] = rows
     return True
 
@@ -672,6 +675,28 @@ def _render_edit(state, row, verdict, edit):
                           args=(key, sentence['sentence_id'], book.get('context_revision', '')))
 
 
+def _render_assisted(state, epoch, rows, judged, data, waiting_commentary, guard, local, meaning):
+    """AI 통과 문장 묶음과 남은 문장 수. (아래 목록에서 숨길 문장 ID, 문장별 직접 봐야 하는 이유)를 돌려준다."""
+    import streamlit as st
+    import assisted_review
+
+    def accept(ready):
+        if not accept_assisted(state, epoch, ready, local, meaning):
+            state['simple_review_message'] = '그사이 원고나 AI 의견이 바뀌어 처리하지 않았습니다. 화면을 다시 확인하고 누르세요.'
+
+    checked = assisted_review.check(state, rows, judged)
+    hidden = assisted_review.render_passed(
+        state, rows, judged, data.get('assisted', ()), checked, guard=guard, accept=accept,
+        undo=lambda: undo_assisted(state, epoch),
+        blocked='위의 "해설로 확인"을 먼저 처리하세요. 나중에 누르면 판정이 초기화됩니다.' if waiting_commentary else '')
+    if hidden:
+        rest = [row for row in rows if row['sentence']['sentence_id'] not in hidden]
+        waiting = sum(row['sentence']['sentence_id'] not in judged for row in rest)
+        st.markdown(f'**직접 볼 문장 {len(rest)}개**' + (f' · 아직 {waiting}개 남음' if waiting else ' · 모두 판정했습니다')
+                    if rest else '**직접 볼 문장이 없습니다.**')
+    return hidden, checked.notes
+
+
 def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=None, relink=None):
     """간편 화면. prepared_view는 final_review.refresh_view(state, local, meaning) 결과.
 
@@ -764,20 +789,15 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
         if rows and sources and status != 'approved':
             # 구독 AI가 켜졌을 때만 보인다. AI 통과 문장은 묶어서 처리하고 아래에는 직접 볼 문장만 남긴다.
             # 검수를 마치면 임시 판정이 비므로, 다 끝난 문장을 다시 맡기거나 처리하라고 보이지 않게 뺀다.
-            subscription_review.render_panel(state, rows, judged, root, guard=guard,
-                                             forget=lambda sid: doubt_match(state, epoch, sid))
-            checked = assisted_review.check(state, rows, judged)
-            notes = checked.notes
-            hidden = assisted_review.render_passed(
-                state, rows, judged, data.get('assisted', ()), checked, guard=guard,
-                accept=lambda ready: accept_assisted(state, epoch, ready, local, meaning),
-                undo=lambda: undo_assisted(state, epoch),
-                blocked='위의 "해설로 확인"을 먼저 처리하세요. 나중에 누르면 판정이 초기화됩니다.' if eligible else '')
-            if hidden:
-                rest = [row for row in rows if row['sentence']['sentence_id'] not in hidden]
-                waiting = sum(row['sentence']['sentence_id'] not in judged for row in rest)
-                st.markdown(f'**직접 볼 문장 {len(rest)}개**' + (f' · 아직 {waiting}개 남음' if waiting else ' · 모두 판정했습니다')
-                            if rest else '**직접 볼 문장이 없습니다.**')
+            running = subscription_review.render_panel(
+                state, rows, {*judged, *assisted_review.fixed_ids(state, rows)}, root, guard=guard,
+                forget=lambda sid: doubt_match(state, epoch, sid))
+            if running:
+                hidden = {row['sentence']['sentence_id'] for row in rows}
+                st.caption('대조가 끝나면 이 자리에 직접 볼 문장만 나옵니다.')
+            else:
+                judged = judged_rows(data, rows)  # 방금 받은 AI 의견 때문에 '일치'가 지워졌을 수 있다
+                hidden, notes = _render_assisted(state, epoch, rows, judged, data, bool(eligible), guard, local, meaning)
         if sources and len(hidden) < len(rows):
             st.markdown(COLOR_LEGEND)
             with st.expander('색과 판정 기준 설명'):
@@ -825,7 +845,9 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                     if warning and option[3] != 'review':
                         st.warning(warning)
                     if sid in notes:
-                        st.warning(escape(notes[sid]))
+                        st.warning(notes[sid].title)
+                        if notes[sid].detail:
+                            st.text(notes[sid].detail)  # AI가 쓴 글이라 꾸밈·링크로 바뀌지 않게 그대로 보인다
                     st.markdown('**확인할 점** · ' + check_line(comparison, sources, option[3] == 'review'))
                 with detail:
                     _render_points(state, comparison)

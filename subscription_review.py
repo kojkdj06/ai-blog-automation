@@ -5,7 +5,8 @@
 - 버튼 1번(동의 1번) = 화면에 보인 문장 전체. 문장 3개씩 나눠 차례로 CLI를 실행하고, 실행마다 원장에 1건씩 남긴다.
   같은 묶음을 다시 보내지 않는다. 다른 AI·API 키로의 자동 전환 없음.
   로그인·한도·시간 초과·실행 오류면 남은 묶음도 멈춘다. 답의 형식·인용이 틀린 묶음만 버리고 다음 묶음으로 넘어간다.
-  다른 화면으로 옮기거나 원고·자료가 바뀌면 남은 묶음은 보내지 않는다.
+  다른 화면으로 옮기거나 원고·자료가 바뀌면 남은 묶음은 보내지 않는다. 다음 묶음은 이 화면이 떠 있을 때만 시작한다.
+- CLI는 별도 스레드에서 돌고 답은 실행 객체(_Run)에 먼저 담는다. 도는 동안 버튼을 눌러 화면이 다시 그려져도 답을 잃지 않는다.
 - 실행 전: 공급자 목록(코드 고정)·약관 상태 확인 → API 키 등 환경변수 제거(허용 목록) → 로그인 방식이
   구독 로그인인지 확인 → 원장 1건 예약. 하나라도 어긋나면 실행하지 않는다.
 - 보내는 것: 공개 HTTPS로 수집했고 원본 추적이 '변경 없음'인 등록 자료의 구절과 앞뒤 120자, 원고 문장, 제목.
@@ -13,6 +14,7 @@
 - 결과는 기존 parse_response로 검사(인용한 글자가 보낸 원문에 그대로 있어야 하고 하나라도 틀리면 그 묶음 전체 거부).
 - 의견은 세션에만 있고 원고·제목·자료가 바뀌면 지워진다.
 """
+from collections import namedtuple
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -21,6 +23,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import uuid
 
 from case_evidence import cited_sources
@@ -210,18 +213,19 @@ def _cached_jobs(state, rows, root, provider, judged):
     return cached['jobs'], cached['skipped']
 
 
-def _resolve(provider, env, which):
+def _resolve(provider, env, which, windows=os.name == 'nt'):
     # Windows는 현재 폴더(앱 폴더)의 같은 이름 파일을 먼저 찾는다. 앱 폴더에 놓인 파일은 실행하지 않는다.
     found = which(provider.executable, path=env.get('PATH'))
     if found and Path(found).resolve().parent == Path.cwd().resolve():
         found = None
-    if not found and os.name == 'nt' and env.get('USERPROFILE'):
-        # 공식 Windows 설치 위치(code.claude.com/docs/en/setup). PATH에 없는 경우가 있다.
+    usable = found and (not windows or Path(found).suffix.lower() == '.exe')
+    if windows and not usable and env.get('USERPROFILE'):
+        # 공식 Windows 설치 위치(code.claude.com/docs/en/setup). PATH에 없거나 예전 방식의 claude.cmd가 먼저 잡히는 경우가 있다.
         official = Path(env['USERPROFILE']) / '.local' / 'bin' / (provider.executable + '.exe')
-        found = str(official) if official.is_file() else None
+        found = str(official) if official.is_file() else found
     if not found:
         raise SubscriptionReviewError('NOT_INSTALLED', 'claude 프로그램을 찾지 못했습니다. 이 PC에 Claude Code가 설치되어 있는지 확인하세요.')
-    if os.name == 'nt' and Path(found).suffix.lower() != '.exe':
+    if windows and Path(found).suffix.lower() != '.exe':
         # .cmd/.bat는 명령 해석기를 거치므로 인자(JSON 형식)가 안전하게 전달된다고 보장할 수 없다.
         raise SubscriptionReviewError('UNSAFE_EXECUTABLE', 'claude가 .exe 실행 파일이 아닙니다(.cmd 등). 공식 설치 프로그램으로 '
                                                           '설치한 claude.exe만 사용합니다.')
@@ -248,8 +252,11 @@ def _locate_quotes(text, prepared):
         return text
 
 
-def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, environ=None, ledger=None):
-    """동의 1번에 CLI 실행 1번. 실패하면 SubscriptionReviewError(자동 재시도·전환 없음)."""
+def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, environ=None, ledger=None,
+            cancelled=lambda: False):
+    """묶음 하나를 CLI로 한 번 보낸다. 실패하면 SubscriptionReviewError(자동 재시도·전환 없음).
+
+    cancelled()가 참이면 원고를 보내기 전에 멈춘다. 이미 보낸 뒤에는 답을 기다린다."""
     provider = active_provider(environ)
     if provider is None or provider.key != job['provider']:
         raise SubscriptionReviewError('DISABLED', '구독 AI 대조가 켜져 있지 않습니다. 실행 파일에서 켠 경우에만 쓸 수 있습니다.')
@@ -268,6 +275,8 @@ def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, envir
             raise SubscriptionReviewError(error.code, str(error)) from None
         except (OSError, subprocess.SubprocessError):
             raise SubscriptionReviewError('LOGIN_UNKNOWN', 'Claude 로그인 상태를 확인하지 못해 실행하지 않았습니다.') from None
+        if cancelled():
+            raise SubscriptionReviewError('CANCELLED', '보내기 전에 멈췄습니다.')
         try:
             path = ledger or usage.ledger_path(provider)
             usage.ensure(path)
@@ -283,6 +292,8 @@ def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, envir
                 pass
             return SubscriptionReviewError(code, message)
 
+        if cancelled():
+            raise fail('CANCELLED', '보내기 전에 멈췄습니다.', 'failed')
         try:
             done = runner([exe, *args], input=job['prompt'], env=env, cwd=empty, capture_output=True,
                           timeout=steps['timeout'])
@@ -369,25 +380,32 @@ def _missing(entries):
     return ', '.join(DIMENSION_LABELS.get(m, m) for m in names)
 
 
-def attention_text(item):
-    """확인 필요 문장 아래에 보일 글. 확인이 필요 없으면 ''."""
+MAX_QUOTE = 80  # 이유 옆에 보일 인용 길이. 나머지는 원문 칸과 "자세히 보기"에서 본다
+Note = namedtuple('Note', 'title detail')  # title은 앱의 고정 문구, detail은 AI·원고·원문의 글(꾸밈 없이 보여야 한다)
+
+
+def attention_note(item):
+    """확인 필요 문장에 보일 이유. 확인이 필요 없으면 None."""
     v = verdict(item)
     if not v['attention']:
-        return ''
+        return None
     reasons = []
     if v['outcome'] in ATTENTION_REASONS:
         missing = _missing(v['shown'])
         reasons.append(ATTENTION_REASONS[v['outcome']] + (f' (빠진 것: {missing})' if missing else ''))
     if item['conflicts']:
         reasons.append('자료끼리 내용이 다를 수 있음')
-    lines = ['AI 확인 필요 · ' + ' · '.join(reasons)]
-    lines += [f'· {entry["source_title"]}: {entry["reason"]}' + _quote(entry) for entry in v['shown']]
+    several = len({entry['source_title'] for entry in v['shown']}) > 1
+    first = {entry['reason']: entry for entry in reversed(v['shown'])}  # 같은 말을 구절마다 되풀이하지 않는다
+    lines = [f'· {entry["source_title"] + ": " if several else ""}{entry["reason"]}{_quote(entry)}'
+             for entry in v['shown'] if first[entry['reason']] is entry]
     lines += ['· 자료 간 차이: ' + reason for reason in item['conflicts']]
-    return '\n\n'.join(lines)
+    return Note('AI 확인 필요 · ' + ' · '.join(reasons), '\n'.join(lines))
 
 
 def _quote(entry):
-    return (' · 원문: ‘' + ' / '.join(' '.join(quote.split()) for quote in entry['quotes']) + '’') if entry['quotes'] else ''
+    text = ' / '.join(' '.join(quote.split()) for quote in entry['quotes'])
+    return f' (원문: ‘{text if len(text) <= MAX_QUOTE else text[:MAX_QUOTE] + "…"}’)' if text else ''
 
 
 # ---------------------------------------------------------------- 화면 (간편 검수 안에서만 쓴다)
@@ -406,82 +424,138 @@ def _start(state, rows, judged, root, provider, digests):
         state[MESSAGE] = ('error', str(error))
         return
     state[QUEUE] = dict(identity=identity(state, provider), visit=state.get(VISIT), consent=str(uuid.uuid4()),
-                        jobs=jobs, runs=len(jobs), total=sum(job['summary']['sentences'] for job in jobs), done=0)
+                        jobs=jobs, runs=len(jobs), total=sum(map(_size, jobs)), done=0, lost=0, run=None, stop=None,
+                        lock=threading.Lock())
 
 
-def _left(queue):
-    return sum(job['summary']['sentences'] for job in queue['jobs'])
+def _size(job):
+    return job['summary']['sentences']
 
 
-def _advance(state, provider, forget):
-    """보낼 목록의 다음 묶음 하나를 실행하고 결과를 둔다. 실행 중에는 화면 함수(st)를 부르지 않는다(중간에 끊기지 않게)."""
-    queue = state[QUEUE]
-    job = queue['jobs'].pop(0)  # 결과와 상관없이 같은 묶음을 다시 보내지 않는다
-    data = opinions(state, provider)
-    try:
-        result = execute(job, f'{queue["consent"]}-{queue["runs"] - len(queue["jobs"])}')
-        flagged = store(state, provider, job, result)
-    except (SubscriptionReviewError, ProviderError) as error:
-        if error.code in UNUSABLE_ANSWER:
-            data['failed'].update((claim['sentence_id'], str(error)) for claim in job['prepared']['input']['claims'])
-        else:
-            _stop(state, 'error', str(error), job['summary']['sentences'])
-            return
-    except Exception:  # 예상 밖 오류의 내용은 화면에 옮기지 않는다
-        _stop(state, 'error', 'AI 대조 중 예상하지 못한 오류가 났습니다.', job['summary']['sentences'])
-        return
-    else:
-        for sentence_id in flagged:
-            forget(sentence_id)
-    queue['done'] += job['summary']['sentences']
-    if not queue['jobs']:
-        state.pop(QUEUE, None)
+class _Run:
+    """묶음 하나의 실행. 세션(state)을 만지지 않고 답을 여기에만 담는다.
+
+    Streamlit은 세션을 읽는 순간에도 화면 실행을 끊을 수 있다. 화면 쪽에서 직접 돌리면 도는 동안 누른 버튼 하나에 받은 답을 잃는다."""
+
+    def __init__(self, job, consent_id):
+        self.job, self.result, self.error, self.cancelled = job, None, None, threading.Event()
+        self._thread = threading.Thread(target=self._work, args=(consent_id,), daemon=True)
+        self._thread.start()
+
+    def _work(self, consent_id):
+        try:
+            self.result = execute(self.job, consent_id, cancelled=self.cancelled.is_set)
+        except (SubscriptionReviewError, ProviderError) as error:
+            self.error = (error.code, str(error))
+        except Exception:  # 예상 밖 오류의 내용은 화면에 옮기지 않는다
+            self.error = ('UNEXPECTED', 'AI 대조 중 예상하지 못한 오류가 났습니다.')
+
+    def running(self):
+        return self._thread.is_alive()
 
 
-def _stop(state, kind, message, unsent=0):
-    queue = state.pop(QUEUE)
-    left = _left(queue) + unsent
-    state[MESSAGE] = (kind, message + (f' AI 의견이 없는 문장이 {left}개 남았습니다. 직접 보거나 아래 버튼을 다시 누르세요.' if left else ''))
+def _stop(queue, kind, message):
+    """남은 묶음을 보내지 않는다. 도는 묶음은 아직 원고를 보내기 전이면 멈추고, 이미 보냈으면 답을 기다린다."""
+    queue['stop'] = queue['stop'] or (kind, message)
+    if queue['run'] is not None:
+        queue['run'].cancelled.set()
 
 
 def _cancel(state):
-    if state.get(QUEUE):
-        _stop(state, 'info', '멈췄습니다.')
+    queue = state.get(QUEUE)
+    if queue:
+        _stop(queue, 'info', '멈췄습니다.')
 
 
-def _run_queue(state, provider, guard, forget):
-    """진행 표시를 그리고 묶음 하나를 보낸 뒤 화면을 다시 그린다. 보낼 목록이 없거나 무효면 그냥 돌아간다."""
-    import streamlit as st
-    from workspace_ui import action_button
+def _collect(state, provider, queue, forget):
+    """끝난 묶음의 답을 정리한다. 중간에 끊겨 다시 불려도 결과가 같도록, 세션에 다 적은 뒤에 queue를 바꾼다."""
+    run = queue['run']
+    code, message = run.error or ('', '')
+    if not code:
+        for sentence_id in store(state, provider, run.job, run.result):
+            forget(sentence_id)
+    elif code in UNUSABLE_ANSWER:
+        opinions(state, provider)['failed'].update(
+            (claim['sentence_id'], message) for claim in run.job['prepared']['input']['claims'])
+    else:
+        _stop(queue, 'error', message)
+        queue['lost'] = _size(run.job)
+    queue['done'] += _size(run.job)
+    queue['run'] = None
 
+
+def _advance(state, provider, forget):
+    """화면을 그릴 때마다 부른다. 기다릴 묶음이 있으면 True.
+
+    끝난 묶음의 답을 정리하고 다음 묶음을 시작한다. 같은 묶음은 결과와 상관없이 다시 보내지 않는다.
+    끊긴 이전 화면 실행이 아직 여기를 지나고 있을 수 있어 잠그고 하나씩 지나간다."""
     queue = state.get(QUEUE)
     if queue is None:
-        return
-    if queue['identity'] != identity(state, provider) or queue['visit'] != state.get(VISIT):
-        _stop(state, 'info', '다른 화면으로 옮겼거나 원고·자료가 바뀌었습니다.')
-        return
-    first, last = queue['done'] + 1, queue['done'] + queue['jobs'][0]['summary']['sentences']
-    st.progress(queue['done'] / queue['total'], text=f'Claude가 원문과 대조하고 있습니다 · {queue["total"]}문장 중 {first}~{last}번째')
-    st.caption('끝날 때까지 이 화면에 그대로 두세요. 다른 화면으로 옮기면 남은 문장은 보내지 않습니다.')
-    action_button(st.button, '그만하기', key='subscription_cancel', on_click=guard(_cancel, state))
-    _advance(state, provider, forget)
-    st.rerun()
+        return False
+    with queue['lock']:
+        if state.get(QUEUE) is not queue:
+            return False
+        same = queue['identity'] == identity(state, provider)
+        if not same:
+            _stop(queue, 'info', '원고나 자료가 바뀌어 멈췄습니다. 그 전에 받은 AI 의견은 쓰지 않습니다.')
+        elif queue['visit'] != state.get(VISIT):
+            _stop(queue, 'info', '다른 화면으로 옮겨서 멈췄습니다.')
+        if queue['run'] is not None:
+            if queue['run'].running():
+                return True
+            if same:
+                _collect(state, provider, queue, forget)
+            queue['run'] = None
+        if queue['jobs'] and not queue['stop']:
+            job = queue['jobs'].pop(0)
+            queue['run'] = _Run(job, f'{queue["consent"]}-{queue["runs"] - len(queue["jobs"])}')
+            return True
+        if queue['stop']:
+            kind, message = queue['stop']
+            left = queue['lost'] + sum(map(_size, queue['jobs'])) if same else 0
+            state[MESSAGE] = (kind, message + (
+                f' AI 의견이 없는 문장이 {left}개 남았습니다. 직접 보거나 아래 버튼을 다시 누르세요.' if left else ''))
+        state.pop(QUEUE, None)
+        return False
+
+
+def _render_progress(state, guard):
+    import streamlit as st
+
+    queue = state[QUEUE]
+    run = queue['run']
+    first, last = queue['done'] + 1, queue['done'] + _size(run.job)
+    if queue['stop']:
+        st.info('멈추는 중입니다. 이미 보낸 문장의 답이 오면 끝납니다.')
+    else:
+        st.progress(queue['done'] / queue['total'],
+                    text=f'Claude가 원문과 대조하고 있습니다 · {queue["total"]}문장 중 {first}~{last}번째')
+        st.caption('끝날 때까지 이 화면에 그대로 두세요. 다른 화면으로 옮기면 남은 문장은 보내지 않습니다.')
+        st.button('그만하기', key='subscription_cancel', on_click=guard(_cancel, state))
+
+    @st.fragment(run_every=1)
+    def wait():
+        if not run.running():
+            st.rerun()
+    wait()
 
 
 def render_panel(state, rows, judged, root, *, guard, forget):
-    """② 문장별 대조 위의 'AI에 검수 맡기기' 칸. 공급자가 꺼져 있으면 아무것도 그리지 않는다.
+    """② 문장별 대조 위의 'AI에 검수 맡기기' 칸. 공급자가 꺼져 있으면 아무것도 그리지 않는다. 대조가 도는 중이면 True.
 
-    judged는 이미 판정한 문장 ID, forget(sentence_id)는 AI가 뒤늦게 의심한 문장의 '일치'를 지우는 함수다."""
+    judged는 보내지 않을 문장 ID(이미 판정함), forget(sentence_id)는 AI가 뒤늦게 의심한 문장의 '일치'를 지우는 함수다."""
     provider = active_provider()
     if provider is None or not rows:
-        return
+        return False
     import streamlit as st
     from workspace_ui import action_button
 
     data = opinions(state, provider)
     with st.container(border=True):
         st.markdown('**AI에 검수 맡기기**')
-        _run_queue(state, provider, guard, forget)
+        if _advance(state, provider, forget):
+            _render_progress(state, guard)
+            return True
         message = state.get(MESSAGE)
         if message:
             getattr(st, message[0])(message[1])
@@ -489,14 +563,13 @@ def render_panel(state, rows, judged, root, *, guard, forget):
             jobs, skipped = _cached_jobs(state, rows, root, provider, judged)
         except (SubscriptionReviewError, ProviderError) as error:
             st.warning(str(error))
-            return
+            return False
         numbers = {r['sentence']['sentence_id']: r['number'] for r in rows}
         unseen = {**skipped, **{sid: why for sid, why in data['failed'].items() if sid not in judged}}
         if data['items']:
-            flagged = sum(verdict(item)['attention'] for item in data['items'].values())
-            st.caption(f'Claude가 문장 {len(data["items"])}개를 원문과 대조했습니다 · 확인 필요 {flagged}개')
+            st.caption(f'Claude가 문장 {len(data["items"])}개를 원문과 대조했습니다.')
         if jobs:
-            total = sum(job['summary']['sentences'] for job in jobs)
+            total = sum(map(_size, jobs))
             sources = {sid for job in jobs for sid in job['summary']['sources']}
             chars = sum(job['summary']['chars'] for job in jobs)
             again = '아직 AI가 보지 않은 ' if data['items'] or data['failed'] else ''
@@ -504,7 +577,10 @@ def render_panel(state, rows, judged, root, *, guard, forget):
             st.caption(f'누르면 받는 곳({provider.recipient})으로 원고 문장 {total}개와 공개 자료 {len(sources)}건의 구절을 보냅니다'
                        f'({chars:,}자). 내 구독 사용량을 {len(jobs)}번 쓰고 {_duration(len(jobs))} 걸립니다.')
             with st.expander('보낼 내용 전체 보기'):
+                st.caption('원고 문장과 원문 구절')
                 st.json([job['prepared']['input'] for job in jobs], expanded=False)
+                st.caption('함께 보내는 지시문')
+                st.text(INSTRUCTIONS + SYSTEM_SUFFIX)
             action_button(st.button, RUN_LABEL, key='subscription_run', type='secondary' if data['items'] else 'primary',
                           on_click=_start, args=(state, rows, judged, root, provider, [job['digest'] for job in jobs]))
         elif not data['items']:
@@ -516,6 +592,7 @@ def render_panel(state, rows, judged, root, *, guard, forget):
         if grouped:
             st.caption('AI 의견이 없어 직접 볼 문장 · ' + ' / '.join(
                 '문장 ' + '·'.join(map(str, sorted(found))) + f'({why})' for why, found in grouped.items()))
+    return False
 
 
 def _duration(runs):
