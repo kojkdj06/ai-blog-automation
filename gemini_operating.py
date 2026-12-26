@@ -355,7 +355,7 @@ def quota_status():
 
 
 SEOUL = ZoneInfo('Asia/Seoul')
-SAME_REQUEST = '같은 내용은 다시 보내지 않습니다. 주제나 자료를 바꾸세요. (이 요청은 이미 한 번 보낸 기록이 있습니다.)'
+SAME_REQUEST = '같은 내용은 다시 보내지 않습니다. 주제나 자료를 바꾸세요. (이 요청은 이미 보낸 기록이 있습니다.)'
 
 
 RESEND_CONFIRM = '같은 내용을 다시 보내면 1건 더 차감되는 것을 확인했습니다.'

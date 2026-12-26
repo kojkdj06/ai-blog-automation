@@ -14,8 +14,9 @@ import gemini_operating as gemini
 from gemini_fixture import SEND, draft_answer
 import gemini_usage as usage
 from gemini_wire import ENDPOINT, request_hash
+from manual_sources import make_source
 import test_gemini_operating as operating
-from test_gemini_operating import KEY, response
+from test_gemini_operating import KEY, PUBLIC_TEXT, response
 import test_generation_screen as screen
 from test_generation_screen import GENERATE, PREPARE_AGAIN
 import test_semantic_session as review_tests
@@ -152,8 +153,9 @@ class ResendRuleTests(unittest.TestCase):
 
     def test_the_free_limits_stop_a_resend(self):
         body = self.body()
-        failed = self.fail(body, 503)
-        for name, value in dict(rpd=1, requests_month=1, output_tpd=gemini.LIMITS['generation'],
+        self.send(body, server_error(503))
+        failed = self.last_id()  # still inside the same minute, for rpm
+        for name, value in dict(rpm=1, rpd=1, requests_month=1, output_tpd=gemini.LIMITS['generation'],
                                 input_tpd=len(body) + 1024).items():
             limits = json.dumps(dict(usage.APP_LIMITS, **{name: value}))
             with self.subTest(cap=name), patch.dict('os.environ', {'GEMINI_FREE_LIMITS': limits}):
@@ -181,6 +183,7 @@ class ResendScreenTests(unittest.TestCase):
     button = screen.GenerationScreenTests.button
     click = screen.GenerationScreenTests.click
     prepared = screen.GenerationScreenTests.prepared
+    sources_box = screen.GenerationScreenTests.sources_box
 
     def confirm_box(self):
         return next((box for box in self.app.checkbox if box.label == gemini.RESEND_CONFIRM), None)
@@ -238,6 +241,33 @@ class ResendScreenTests(unittest.TestCase):
             self.assertTrue(self.button(GENERATE).disabled)
             post.assert_called_once()
 
+    def test_a_click_after_the_confirmation_is_withdrawn_sends_nothing(self):
+        with patch(SEND, side_effect=server_error(503)) as post:
+            self.click(GENERATE)
+            self.click(PREPARE_AGAIN)
+            self.confirm_box().check().run()
+            button = self.button(GENERATE)
+            self.confirm_box().uncheck()  # not redrawn yet: the button on the screen is still enabled
+            button.click().run()
+            self.assertFalse(self.app.exception)
+            post.assert_called_once()
+            self.assertFalse(self.confirm_box().value)
+
+    def test_the_warning_about_an_unanswered_request_stays_beside_a_resend_offer(self):
+        with patch(SEND, side_effect=server_error(503)):
+            self.click(GENERATE)
+        other = make_source('다른 자료', '가상 기관', url='https://www.example.org/other', text=PUBLIC_TEXT)
+        self.app.session_state['manual_sources'] = [self.source, other]
+        self.app.run()
+        self.sources_box().set_value([other['source_id']]).run()
+        self.click(PREPARE_AGAIN)
+        with patch(SEND, side_effect=TimeoutError()):
+            self.click(GENERATE)
+        self.sources_box().set_value([self.source['source_id']]).run()
+        self.click(PREPARE_AGAIN)
+        self.assertIsNotNone(self.confirm_box())
+        self.assertIn('서버에서 처리됐을 수 있습니다', self.warnings())
+
     def test_a_504_offers_no_resend(self):
         with patch(SEND, side_effect=server_error(504)) as post:
             self.click(GENERATE)
@@ -273,6 +303,18 @@ class ReviewResendScreenTests(unittest.TestCase):
             post.assert_called_once()
         self.assertFalse(self.app.exception)
         self.assertEqual(self.app.session_state['semantic_attempt']['phase'], 'succeeded')
+
+    def test_an_agreement_without_the_warning_sends_nothing(self):
+        self.preview()
+        consent = next(box for box in self.app.checkbox if box.label == gemini.PUBLIC_CONSENT)
+        path, wire = gemini.ledger_path(), self.app.session_state['semantic_preview']['wire']
+        usage.reserve(path, usage.configuration(), purpose='review', request_id='other window',
+                      digest=request_hash(wire), input_reserve=100, output_reserve=100)
+        usage.settle(path, 'other window', 'http_error_503')  # after this screen was drawn
+        with patch(SEND) as post:
+            consent.check().run()
+            self.click('AI 의미 대조 실행')
+            post.assert_not_called()
 
 
 if __name__ == '__main__':
