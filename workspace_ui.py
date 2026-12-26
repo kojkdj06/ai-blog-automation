@@ -22,24 +22,34 @@ PAGE = 'workspace_page'
 ADVANCED = 'workspace_advanced'
 VISIT = 'workspace_visit'
 VISIT_PAGE = 'workspace_visit_page'
+LEFT = 'workspace_visit_left'
 
 
 def new_visit(state):
     state[VISIT] = str(uuid4())
     state[VISIT_PAGE] = state.get(PAGE, 'home')
+    state.pop(LEFT, None)
+
+
+def leave_page(state):
+    """Same work, other screen. What was typed right before the click may still arrive with it (see bind)."""
+    left = state.get(LEFT) or state.get(VISIT)
+    new_visit(state)
+    state[LEFT] = left
 
 
 def _advanced_changed(state):
     # Hiding the advanced menu while one of its screens is open returns to step 1.
     if not state.get(ADVANCED) and state.get(PAGE) in ADVANCED_PAGES:
         state[PAGE] = 'home'
-        new_visit(state)
+        leave_page(state)
 
 
 def navigation():
     import streamlit as st
 
     state = st.session_state
+    state.pop(LEFT, None)  # callbacks of the click that moved here are over
     state.setdefault(PAGE, 'home')
     if state[PAGE] in ADVANCED_PAGES:
         state[ADVANCED] = True
@@ -50,7 +60,7 @@ def navigation():
     st.sidebar.caption('사실 검토·최종 검수(고급)·Blogger·환경 설정 화면이 추가로 보입니다.')
     pages = BASIC_PAGES + (ADVANCED_PAGES if advanced else ())
     selected = menu.radio('작업 화면', pages, format_func=PAGES.get, key=PAGE,
-                          on_change=new_visit, args=(state,))
+                          on_change=leave_page, args=(state,))
     return lambda page: selected == page
 
 
@@ -59,7 +69,7 @@ def go_to(state, page):
         if page in ADVANCED_PAGES:
             state[ADVANCED] = True
         state[PAGE] = page
-        new_visit(state)
+        leave_page(state)
 
 
 def next_step_button(state, page):
@@ -88,7 +98,11 @@ def widget_key(state, name):
 
 
 def bind(widget, label, *options, key, on_change=None, args=(), **kwargs):
-    """Copy inputs into durable session keys only on the current widget's event."""
+    """Copy inputs into durable session keys only on the current widget's event.
+
+    A text box sends its text when it loses focus. When that happens by clicking the menu, both changes arrive
+    together and the menu's callback may come first: the text belongs to the screen being left, so it still counts.
+    After another work was opened it does not."""
     import streamlit as st
 
     state = st.session_state
@@ -104,7 +118,12 @@ def bind(widget, label, *options, key, on_change=None, args=(), **kwargs):
         state[key] = state[temporary]
         if on_change is not None:
             on_change(*args)
-    value = widget(label, *options, key=temporary, on_change=guarded(state, visit, commit), **kwargs)
+    current = guarded(state, visit, commit)
+    def typed():
+        if visit in (state.get(VISIT), state.get(LEFT)) and not restore_incomplete(state):
+            commit()
+    is_text = widget.__name__ in ('text_input', 'text_area')
+    value = widget(label, *options, key=temporary, on_change=typed if is_text else current, **kwargs)
     if key not in state:
         state[key] = value
     return value
