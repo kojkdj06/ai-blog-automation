@@ -5,7 +5,8 @@
 
 ## 현재 기준
 - main = cf2025d (운영 전환 전, 유지). 태그 v3.0.4(13a68b5), v3.1.0-rc.3(21ae940).
-- release/v3.1.0-rc.3 = 152eb59(12/24, 완료 24번까지. GitHub·집 PC 클론·앱 폴더 v310 모두 같음, 이전 값 7cba4d2). main은 그대로.
+- release/v3.1.0-rc.3 = b0e445e(12/26, 자동 저장 완료 29번까지. GitHub·집 PC 클론·앱 폴더 v310 모두 같음, 이전 값 697c5ca). main은 그대로.
+- (이전 기록) release 152eb59(12/24, 완료 24번까지) → 697c5ca(12/25, 확정 지시문·화면 안내 문구).
 - (이전 기록) release/v3.1.0-rc.3 = 12/09 기준 [공식] 판정 규칙(28a8f61)과 메뉴 간소화(완료 11번, 3a5e6a6)까지 포함. 이전: 완료 9·10번(48e5a6c, f8529c1, 12/07) 위에 간편 검수 브랜치(claude/project-thread-q40nj9, b0e81ce까지)를 병합 커밋으로 합친 뒤 --ff-only 반영 (12/08, 사용자 승인). v310은 release 브랜치로 전환.
 - 집 PC 클론 E:\CODEX\ai-blog-automation: 테스트는 `.venv\Scripts\python.exe -m unittest discover -s tests`(시스템 Python엔 의존성 없음). .venv에 requirements-blogger.txt 설치됨(12/07).
 - feature/simple-final-review = 간편 최종 검수 화면 + 문장 대조·상충 표시·핵심 요약 개선(b0e81ce). 위 병합으로 release에 포함.
@@ -24,7 +25,7 @@
 
 ## 완료
 (27·29번은 다른 브랜치와 충돌하지 않게 맨 위에 적음. 28번은 브랜치 claude/project-thread-ohmw51에 있음. 모두 release에 들어오면 목록 끝으로 옮긴다.)
-29. 작업 자동 저장 (12/26, 브랜치 claude/project-thread-hzflie, release 697c5ca 기준, push만·release 미반영): koj "앱닫기 전에 자꾸 까먹어. 자동저장하게" → 선택 "쓰던 작업 파일에 바로 저장".
+29. 작업 자동 저장 (12/26, 브랜치 claude/project-thread-hzflie, release 697c5ca 기준, 12/26 koj 승인으로 release --ff-only 반영·push·v310 갱신 b0e445e): koj "앱닫기 전에 자꾸 까먹어. 자동저장하게" → 선택 "쓰던 작업 파일에 바로 저장".
    - 동작: 주제·원고 등을 적는 순간 작업 파일이 생기고, 바뀔 때마다 같은 파일에 저장(work_autosave.py). 화면 맨 위에 "자동 저장됨 · 시각 · 파일명". 앱을 다시 켜면 1단계 맨 위의 "이어서 하기"로 마지막 작업을 엶. 저장 버튼은 그대로 있음.
    - 저장 내용은 저장 버튼과 같음(검수 기록 포함). 검수 통과·승인·보류 조건은 바꾸지 않음. 불러오기만 하고 고치지 않으면 파일을 건드리지 않음.
    - 덮어쓰지 않는 경우: 화면의 원고가 비었는데 파일에는 원고가 있음, 파일이 다른 창·프로그램에서 바뀜, 파일이 없어짐·깨짐, 다른 작업이 들어 있음 → 원래 파일은 그대로 두고 새 파일에 저장한 뒤 화면에 알림.
@@ -36,7 +37,8 @@
    - 제한: 입력 칸 안에 커서를 둔 채 친 글은 브라우저가 아직 앱에 보내지 않아 저장되지 않음(칸 밖을 누르면 저장). AI 원고 생성 중에 끄면 그 원고는 남지 않음. 주제 변경을 정하는 동안은 잠시 멈춤.
    - 집 PC Windows(12/26, 9370c02, 임시 worktree): Mock 전체 1,138개 중 통과 1,133·실패 0·건너뜀 5(심볼릭 링크를 만들 수 없는 경우로 추정). 저장소 data/와 %LOCALAPPDATA%\AIBlogAutomation 해시 전후 동일.
    - 문장별 대조 브랜치(claude/project-thread-ohmw51, 29ec467)와 시험 병합: 충돌 없음, 관련 테스트 119개 통과(클라우드 Mock, 병합은 올리지 않음).
-   - 남은 일: release·v310 반영(koj 승인), 집 PC 실제 화면 확인(koj).
+   - release 반영(12/26, koj 직접 승인): 697c5ca → b0e445e, GitHub release·집 PC 클론·v310. v310에서 짧은 Mock 테스트 116개 통과·실패 0, v310 data 140개 파일과 %LOCALAPPDATA%\AIBlogAutomation 해시 전후 동일. 갱신 전 v310 data 사본: E:\AI-Blog-Backup-v310-data-20261226-before-autosave. 되돌릴 때는 697c5ca.
+   - 남은 일: 집 PC 실제 화면 확인(koj).
 27. 실제와 다른 화면 안내 문구 고치기 (12/24, 브랜치 claude/project-thread-8duay1, release 152eb59 기준, push만·release 미반영): koj "둘다 하자"(남은 사용량으로 할 개선).
    - 화면에 보이는 글자만 바꿈. 승인·한도·원장·전송·검수 통과 조건은 그대로. AI에 보내는 지시문(DRAFT_RULES·GENERATION_GUIDE)도 그대로.
    - 화면 제목을 왼쪽 메뉴 이름과 같게(PAGES 사용). 없는 메뉴를 가리키던 "4. 근거 확인", "홈", "7. Blogger…", "작업 저장 버튼"을 실제 이름으로.
