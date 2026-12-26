@@ -203,6 +203,7 @@ class RecordTests(AssistedCase):
         wrong = self.rows[0]
         self.assertTrue(sr.set_row(self.state, self.epoch, sid_of(wrong), wrong['selected'], sr.FIX))
         self.accept()
+        work = saved_file(self.state)
         self.assertEqual(sr.commit(self.state, self.epoch), (True, 'rejected'))
         self.assert_left_out(self.state, wrong, '"수정 필요"로 판정한 문장')
         self.assertEqual(assisted.fixed_ids(self.state, self.rows), {sid_of(wrong)})  # 이 문장은 AI에 다시 보내지도 않는다
@@ -210,6 +211,11 @@ class RecordTests(AssistedCase):
         data = saved_file(self.state)  # 저장하고 다시 열어도 같다
         again = reopened(data)
         record.restore(again, data)
+        self.assertEqual(assisted.fixed_ids(again, rows_of(again)), {sid_of(wrong)})
+        older = deepcopy(work)
+        older['v0.2'][record.KEY].pop('fixed')  # 이 칸이 없던 때 저장한 파일: 남은 '수정 필요' 판정에서 되살린다
+        again = reopened(older)
+        self.assertEqual(record.restore(again, older), record.RESTORED)
         self.assertEqual(assisted.fixed_ids(again, rows_of(again)), {sid_of(wrong)})
         for broken in ([10 ** 6], 'x', [True]):
             forged = deepcopy(data)

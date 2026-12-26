@@ -25,7 +25,7 @@ def cited_sources(text):
 
 _NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(%|％|[가-힣])?')
 _NEGATION = re.compile(r'않|없|아니|아닙|못\s*[하했]|불가|제외|금지|반대')
-_UP = re.compile(r'증가|(?<![오하])늘|확대|상승|높아|높은|올라|커졌|급증')
+_UP = re.compile(r'증가|늘|확대|상승|높아|높은|올라|커졌|급증')
 _DOWN = re.compile(r'감소|줄|축소|하락|낮아|낮은|내려|작아|단축|급감')
 _PARTICLE = re.compile(r'(?:은|는|에서는|에서|에는|이|가)$')
 

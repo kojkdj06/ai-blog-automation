@@ -1,4 +1,5 @@
 import copy
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -8,7 +9,7 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 from app_test_support import app_source, prepared_app
 import evidence_candidates
-from evidence_candidates import build_candidates, validate_book, select_candidate, context_revision
+from evidence_candidates import CURRENT_METHOD, build_candidates, validate_book, select_candidate, context_revision
 from manual_sources import make_source, revision
 from storage import validate_work
 
@@ -249,6 +250,30 @@ class CandidateAppTests(unittest.TestCase):
         self.click('불러오기')
         self.assert_cleared()
         self.assertEqual(target.read_bytes(), before)
+
+
+
+class SavedWorkStillOpensTests(unittest.TestCase):
+    """작업 파일을 열 때 근거 후보를 다시 계산해 저장된 것과 한 글자라도 다르면 열지 않는다.
+
+    아래 값이 달라졌으면 근거 후보 규칙(case_evidence 등)이 바뀌어 사용자가 전에 저장한 파일이 열리지 않는다는 뜻이다.
+    값을 고치기 전에 규칙을 되돌리거나, CURRENT_METHOD에 새 이름을 붙이고 이전 방식도 열리게 한다."""
+
+    EXPECTED = '3b5799d7841426ae3ff0fbdab5a47b4682cb781e0f1585b1640e77200ab3a79a'
+
+    def test_the_rules_of_the_current_method_have_not_changed(self):
+        fixture = json.loads((Path(__file__).parent / 'fixtures' / 'repro_case_post.json').read_text(encoding='utf-8'))
+        cases = [(fixture['draft_body'], fixture['sources'], fixture['draft_title'])]
+        for excerpt, claim in (('문서 작성 시간이 크게 줄었다고 밝혔다.', '문서 작성 시간이 크게 달라졌다고 오늘 밝혔습니다'),
+                               ('상담 건수가 1,200건으로 늘었다고 오늘 밝혔다.', '상담 건수가 1,200건으로 줄었다고 밝혔습니다'),
+                               ('신청 대상은 청년이며 신청 기간은 3월 5일까지다.', '청년은 3월 5일까지 신청할 수 있습니다')):
+            source = make_source('가상 사례 자료', '가상 기관', url='https://www.example.org/1', published_at='2026-12-01',
+                                 text='가상 기관은 공무원이 만든 상담 도구 덕분에 ' + excerpt)
+            source.update(source_id='sample', registered_at='2026-12-01T00:00:00+09:00', updated_at='2026-12-01T00:00:00+09:00')
+            cases.append((f'가상 기관은 공무원이 만든 상담 도구 덕분에 {claim} [자료 ID: sample].', [source], '가상 제목'))
+        books = [build_candidates(*case, method=CURRENT_METHOD) for case in cases]
+        text = json.dumps([CURRENT_METHOD, books], ensure_ascii=False, sort_keys=True)
+        self.assertEqual(sha256(text.encode('utf-8')).hexdigest(), self.EXPECTED)
 
 
 if __name__ == '__main__':

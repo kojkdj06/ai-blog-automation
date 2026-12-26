@@ -36,6 +36,8 @@ _MONEY = re.compile(rf'(?<![\d.,])(?=\d)(?:{_NUM}\s?[십백천]?\s?[조억만]\s
 _ISO = re.compile(r'(?<![\d.])((?:19|20)\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})(?!\d)')
 # '7.3.(금)'·'7.3.~7.5.'만 날짜로 읽는다. '3.5~4.2%' 같은 소수는 날짜가 아니다.
 _DOTTED = re.compile(r'(?<![\d.])(\d{1,2})\.\s?(\d{1,2})(?:\.(?=\s?(?:[~∼〜–-]|부터|까지))|\.?(?=\s?\([월화수목금토일][)요,]))')
+# 날짜 바로 뒤의 '~ 3. 31.'. 공고문의 신청 기간에서 뒤 날짜는 해를 적지 않는다.
+_UNTIL = re.compile(r'\.?\s*(?:\([월화수목금토일]\))?\s*[~∼〜–-]\s*(\d{1,2})\.\s?(\d{1,2})(?!\d|\.\d)')
 _ORDINAL = re.compile(r'제\s?(\d+)\s?([조항호회차])')  # '제89조'는 금액 89조가 아니다
 _YEAR = re.compile(r'(?<!\d)((?:19|20)\d{2})\s*(?:회계연도|학?년도?)|[\'’‘](\d{2})\s*년도?')
 _MONTH = re.compile(r'(?<!\d)(?:(\d{1,2})\s*[~∼〜–-]\s*)?(\d{1,2})\s*월(?:\s*(\d{1,2})\s*일)?')
@@ -73,12 +75,20 @@ def quantities(text, base_year=None):
         shown = match[0].strip()
         found.extend(Quantity(unit, value, match.start(), match.start() + len(match[0].rstrip()), shown) for value in values)
 
+    def until(start):
+        match = _UNTIL.match(text, start)
+        if match and 1 <= int(match[1]) <= 12 and 1 <= int(match[2]) <= 31:
+            taken[start:match.end()] = [True] * (match.end() - start)
+            found.append(Quantity('date', (int(match[1]), int(match[2])), match.start(1), match.end(2), text[match.start(1):match.end(2)]))
+
     for match in _ISO.finditer(text):
         add(match, 'date', (int(match[2]), int(match[3])))
+        until(match.end())
         found.append(Quantity('year', int(match[1]), match.start(), match.start(1) + 4, match[1]))
     for match in _DOTTED.finditer(text):
-        if 1 <= int(match[1]) <= 12 and 1 <= int(match[2]) <= 31:
+        if 1 <= int(match[1]) <= 12 and 1 <= int(match[2]) <= 31 and not taken[match.start()]:
             add(match, 'date', (int(match[1]), int(match[2])))
+            until(match.end())
     for match in _YEAR.finditer(text):
         add(match, 'year', int(match[1] or '20' + match[2]))
     for match in _MONTH.finditer(text):

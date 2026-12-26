@@ -193,6 +193,8 @@ def _read(record, data):
                   and type(row[2]) is list and all(type(text) is str for text in row[2]))
             rows[sid] = (row[0], row[1], tuple(row[2]))
         _need(set(rows) <= {sentence['sentence_id'] for sentence in book.get('sentences', ())})
+        # 'fixed' 칸이 없던 때 저장한 '수정 필요'도 기억한다
+        fixed |= {s['text'] for s in book['sentences'] if s['sentence_id'] in rows and rows[s['sentence_id']][1] == FIX}
         assisted = _texts(progress.get('assisted', []), rows)
         _need(all(rows[sid][1] == MATCH for sid in assisted))
         sources = _texts(progress['sources'], [row['source_id'] for row in meta.get('manual_sources', [])])

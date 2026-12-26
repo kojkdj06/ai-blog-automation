@@ -7,6 +7,7 @@
 - 판정·기록은 simple_review가 하고, 직접 대조한 문장과 구분해 남긴다. 외부 호출 없음.
 """
 from collections import namedtuple
+import re
 
 import claim_points
 from case_evidence import cited_sources, claim_core, direction_agrees
@@ -28,6 +29,7 @@ def app_reason(row, option, sources):
     claim, excerpt = row['sentence']['text'], option[2]
     if compare_claim(claim, excerpt)[0] == 'different_values':
         return '앱이 원고와 원문의 값 차이를 감지함'
+    source = next((s for s in sources if s['source_id'] == option[4]), None)
     cited = cited_sources(claim)
     if cited and option[4].casefold() not in cited:
         return '문장이 인용한 자료가 아닌 다른 자료에서 근거를 찾음'
@@ -35,15 +37,22 @@ def app_reason(row, option, sources):
         kind, text = finding.point.kind, finding.point.text
         if kind == 'number' and finding.state != 'here':
             return f'AI가 근거로 든 구절에 없는 숫자·날짜: {text}'
-        if kind == 'target' and finding.state != 'here':
+        if kind == 'target' and finding.state != 'here' and not _whole_source_about(finding.point, excerpt, source):
             return f'AI가 근거로 든 구절에 없는 대상: {text}'
         if kind == 'name' and finding.state in ('missing', 'outside'):
             return f'원문 본문에서 찾지 못한 말: {text}'
-    if not direction_agrees(claim_core(claim), excerpt):
+    # '오늘'의 '늘'은 늘었다는 말이 아니다. case_evidence의 규칙을 고치면 저장된 근거 묶음과 달라져 작업 파일이 열리지 않는다.
+    if not direction_agrees(*(re.sub('오늘|하늘', '', text) for text in (claim_core(claim), excerpt))):
         return '늘었는지 줄었는지, 또는 "않다·제외" 같은 말이 원문 구절과 다름'
     if option[3] != 'candidate':  # 앱이 이 문장의 근거로 고르지 않고 보류한 구절
         return 'AI가 근거로 든 구절이 같은 사업·제도 이야기인지 앱이 확정하지 못함'
-    return difference(claim_core(claim), excerpt, next((s for s in sources if s['source_id'] == option[4]), None))
+    return difference(claim_core(claim), excerpt, source)
+
+
+def _whole_source_about(target, excerpt, source):
+    """자료 전체가 그 대상 이야기인지('청년 월세 지원사업 공고'). 구절에 다른 대상이 나오면 그 구절은 믿지 않는다."""
+    return bool(source and re.search(target.value, source['title'])
+                and not any(point.kind == 'target' for point in claim_points.points(excerpt)))
 
 
 def fixed_ids(state, rows):

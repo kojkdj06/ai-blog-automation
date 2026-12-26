@@ -15,15 +15,16 @@ _ONES = {'한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5, '여섯': 6, '일�
 _TENS = {'열': 10, '스무': 20, '스물': 20, '서른': 30, '마흔': 40, '쉰': 50, '예순': 60, '일흔': 70, '여든': 80, '아흔': 90}
 _COUNTERS = {'배': '배', '곱절': '배', '곳': '곳', '군데': '곳', '명': '명', '사람': '명', '개': '개', '가지': '가지', '건': '건',
              '번째': '회', '번': '회', '차례': '회', '시간': '시간', '달': '개월', '주': '주', '살': '세', '가구': '가구', '종': '종'}
-_WORD_COUNT = re.compile(rf'(?<![가-힣])({"|".join(_TENS)})?({"|".join(_ONES)})?\s?({"|".join(_COUNTERS)})(?!에\s)')
+_WORD_COUNT = re.compile(rf'(?<![가-힣])(?!세종)({"|".join(_TENS)})?({"|".join(_ONES)})?\s?({"|".join(_COUNTERS)})'
+                         r'(?!에\s)(?![가-힣](?<![은는이가을를의에로으과와도만씩정류늘넘까부]))')
 # (이 말이 원고에 있으면, 이 가운데 하나가 구절에도 있어야 한다)
 _SAME_WORDS = tuple((re.compile(said), re.compile(also)) for said, also in (
     (r'절반|반토막', r'절반|반토막|(?<![\d.])50\s?(?:%|％|퍼센트)'),
     (r'과반', r'과반|절반\s?이상'),
     (r'갑절', r'갑절|(?:두|2)\s?배'),
     (r'유일', r'유일'),
-    (r'최초|(?<![가-힣])첫', r'최초|(?<![가-힣])첫|처음'),
-    (r'매년|해마다', r'매년|해마다|연\s?\d|연간'), (r'매월|매달', r'매월|매달|월\s?\d+\s?(?:회|번)|다달이'),
+    (r'최초|(?<![가-힣])첫(?!째)', r'최초|(?<![가-힣])첫|처음'),
+    (r'매년|해마다', r'매년|해마다|연\s?\d|연간'), (r'매월|매달', r'매월|매달|(?<![가-힣\d])월\s?(?:최대\s?)?\d|다달이'),
     (r'매주', r'매주|주\s?\d+\s?(?:회|번)'), (r'매일|날마다', r'매일|날마다'),
     (r'상반기', r'상반기'), (r'하반기', r'하반기'),
     (r'지난달|전월', r'지난달|전월'), (r'이달|이번\s?달', r'이달|이번\s?달'), (r'다음\s?달|내달', r'다음\s?달|내달'),
@@ -33,22 +34,34 @@ _VAGUE = re.compile(r'(?<![가-힣])(?:수|몇)\s?[십백천만억조]\s?[만억
 _FRACTION = re.compile(r'(\d+|[가-힣]{1,2})\s?분의\s?(\d+|[일이삼사오육칠팔구]|한|두|세)')
 _YEARS = ((re.compile('올해|금년'), 0), (re.compile('내년'), 1), (re.compile('지난해|작년|전년'), -1))
 
+_POINT, _PERCENT = re.compile(r'(?:%|％|퍼센트)\s?포인트'), re.compile(r'퍼센트|％')
+
 # ---- 숫자에 붙은 말 ----------------------------------------------------------------------------------------
 _TAIL = r'^[.\s]*(?:\([월화수목금토일]\)|\()?\s?'
 _AFTER = tuple((re.compile(f'{_TAIL}(?:{pattern})'), bound) for pattern, bound in (
-    (r'이상', '이상'), (r'이하|이내|한도|내(?![가-힣])', '이하'), (r'미만', '미만'), (r'초과|(?:을|를|이|가)?\s?넘', '초과'),
+    (r'이상', '이상'), (r'이하|이내|한도|최대\)|내(?![가-힣])', '이하'), (r'미만', '미만'), (r'초과|(?:을|를|이|가)?\s?넘', '초과'),
     (r'부터|이후|[~∼〜–]', '부터'), (r'까지|이전', '까지')))
-_BEFORE = re.compile(r'(?:(최소|적어도)|(최대|많게는))\s*(?:(?:월|연|하루|총|1?인당|가구당)\s*)*$')
+_BEFORE = re.compile(r'(?:(최소|적어도)|(최대|많게는|(?:한도|상한)액?(?:은|는)?\s?[:：]?))\s*(?:(?:월|연|하루|총|1?인당|가구당)\s*)*$')
+_PERIOD = re.compile(r'(?<![가-힣])(?:(?P<월>매?월|매달|월평균)|(?P<연>연간?|매년|연평균)|(?P<일>하루|매일|일)|(?P<총>총))\s*(?:(?:최대|최소|평균|약)\s*)?$')
+_PERIOD_WORD = {'월': re.compile(r'(?<![가-힣\d])매?월(?![가-힣])|매달'), '연': re.compile(r'(?<![가-힣])연간?(?![가-힣])|매년'),
+                '일': re.compile(r'하루|매일')}
 _RANGE_END = re.compile(r'[~∼〜–]\s*$')
 _MINUS = re.compile(r'(?:[△▽▼−]\s?|(?<![\d가-힣A-Za-z%.)~\-])-)$')
 # 두 값 사이의 글과 뒤 값 다음의 글. '3시간에서 1시간으로'는 범위가 아니라 바뀐 것이다.
 _RANGE_WORDS = ((re.compile(r'^[^\d]{0,8}?[~∼〜–-]\s?$'), re.compile('')),
                 (re.compile(r'^\s?(?:에서|부터)\s?$'), re.compile(r'\s?(?:까지|사이)')),
                 (re.compile(r'^\s?이상\s?$'), re.compile(r'\s?이하')))
-_OTHER_UNIT = re.compile(r'\s?(?!은|는|이|가|을|를|의|에|로|와|과|도)([가-힣A-Za-z㎡㎢℃])')
+_OTHER_UNIT = re.compile(r'\s?여?\s?(?!은|는|이|가|을|를|의|에|로|와|과|도)([가-힣A-Za-z㎡㎢℃])')
 
-_PLANNED = re.compile(r'예정|[가-힣]\s계획(?:이|입)|방침(?:이|입)|검토\s?중')
-_NOT_YET = re.compile(r'예정|계획|방침|검토|전망|목표|추진|앞으로|것입|것이|겠')
+
+def _ending(number):
+    """받침이 number번째인 모든 글자. 8 = ㄹ('할'), 20 = ㅆ('했')."""
+    return ''.join(chr(code) for code in range(0xAC00 + number, 0xD7A4, 28))
+
+
+_PLANNED = re.compile(f'예정|[{_ending(8)}]\\s?(?:계획|방침)|기로\\s?[했하]|검토\\s?중')
+_STILL_PLANNED = re.compile(r'기로|전망|목표|겠')
+_DONE = re.compile(f'([가-힣]*(?![있겠])[{_ending(20)}])(?:습니)?다$')  # '지원했습니다' → '지원했'
 
 # ---- 지역 --------------------------------------------------------------------------------------------------
 _REGIONS = {name: re.compile(r'(?<![가-힣])(?:' + pattern + ')') for name, pattern in dict(
@@ -59,6 +72,8 @@ _REGIONS = {name: re.compile(r'(?<![가-힣])(?:' + pattern + ')') for name, pat
 
 def difference(claim, excerpt, source=None):
     """원고 문장(소제목·인용 표기 제외)의 표현이 구절과 다르면 이유, 문제없으면 ''."""
+    claim, excerpt = (_POINT.sub('%p', text) for text in (claim, excerpt))
+    claim, excerpt = (_PERCENT.sub('%', text) for text in (claim, excerpt))  # 숫자 바로 뒤의 '이상'을 읽을 수 있게 맞춘다
     source = source or {}
     year = _base_year(source)
     return (_words(claim, excerpt, year) or _numbers(claim, excerpt, year) or _ranges(claim, excerpt)
@@ -133,6 +148,8 @@ def _numbers(claim, excerpt, year):
         same = [q for q in same if _unit(excerpt, q) == _unit(claim, quantity)]
         if not same:
             return f'숫자의 단위가 원문 구절과 다름: {quantity.text}'
+        if quantity.unit == 'money' and not _same_period(claim, quantity, excerpt, same):
+            return f'월·연·하루 같은 기준이 원문 구절과 다름: {quantity.text}'
         if quantity.unit == '일':
             lasting = lambda text, q: q.text.endswith('간') or text[q.end:].lstrip().startswith('동안')
             same = [q for q in same if lasting(excerpt, q) == lasting(claim, quantity)]
@@ -146,6 +163,19 @@ def _numbers(claim, excerpt, year):
                 or minus(claim, quantity) and not any(minus(excerpt, q) for q in same) and not falls(excerpt)):
             return f'원문 구절의 빼기 표시(△·-)가 원고와 다름: {quantity.text}'
     return ''
+
+
+def _same_period(claim, quantity, excerpt, same):
+    """'월 20만 원'과 '연 20만 원'. 원문에 있는 기준이 원고에서 빠진 것도 다른 것으로 본다."""
+    def period(text, q):
+        found = _PERIOD.search(text[:q.start])
+        return found.lastgroup if found else ''
+    mine, theirs = period(claim, quantity), {period(excerpt, q) for q in same}
+    if mine in theirs:
+        return True
+    if mine in ('', '총'):
+        return bool(theirs & {'', '총'}) or not mine and bool(_PERIOD_WORD[min(theirs)].search(claim))
+    return '' in theirs and bool(_PERIOD_WORD[mine].search(excerpt))
 
 
 def _range_pairs(text):
@@ -169,8 +199,9 @@ def _ranges(claim, excerpt):
 
 
 def _plan(claim, excerpt):
-    if _PLANNED.search(excerpt) and not _NOT_YET.search(claim):
-        return '원문 구절은 예정·계획이라고 하는데 원고에는 그런 말이 없음'
+    done = _DONE.search(claim.rstrip(' .'))
+    if done and done[1] not in excerpt and _PLANNED.search(excerpt) and not (_PLANNED.search(claim) or _STILL_PLANNED.search(claim)):
+        return f'원문 구절은 예정·계획이라고 하는데 원고는 이미 한 일로 적음: {done[0]}'
     return ''
 
 
