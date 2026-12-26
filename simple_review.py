@@ -7,7 +7,8 @@
 - "최종 검수 완료"를 눌러야 기존 형식으로 기록한다. 모두 일치면 근거 문구가 붙은 독립 검토(manual)와
   확인(confirmed), 하나라도 수정 필요·상충이면 오류(issue) 기록이 되어 반려된다.
 - 자동 통과 없음: 모든 판정은 사람이 누른 값이다. 근거 후보 선택(evidence_candidates)은 바꾸지 않는다.
-- 외부 호출 없음.
+- 외부 호출 없음. 단, 구독 AI 대조(subscription_review)가 실행 파일에서 켜져 있으면 사람이 동의 버튼을
+  누를 때만 1회 보낸다. 그 결과는 'AI 의견(제안)'으로만 보이고 판정·기록에 쓰이지 않는다.
 """
 from hashlib import sha256
 import json
@@ -621,6 +622,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
     from final_review import REASONS
     from review_comparison import render_pair
     from workspace_ui import VISIT, action_button, guarded, widget_key
+    import subscription_review
 
     st.subheader('최종 검수(간편)')
     guide = missing_input_guide(state)
@@ -702,6 +704,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             st.markdown(COLOR_LEGEND)
             with st.expander('색과 판정 기준 설명'):
                 st.markdown(POINTS_GUIDE)
+            subscription_review.render_panel(state, rows, root, guard=guard)  # 구독 AI가 켜졌을 때만 보임
         for row in rows:
             sid = row['sentence']['sentence_id']
             verdict = data['rows'].get(sid)
@@ -749,6 +752,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                     _render_points(state, comparison)
                     if warning and option[3] == 'review':
                         st.caption(warning)
+                with pair:
+                    subscription_review.render_row(state, sid)  # AI 의견(제안). 판정은 아래 버튼으로 사람이 한다.
                 line.button('일치', key=widget_key(state, f'simple_match_{epoch}_{sid}'),
                             type='primary' if verdict and verdict[1] == MATCH else 'secondary',
                             on_click=guard(set_row, state, epoch, sid, chosen, MATCH, local, meaning))

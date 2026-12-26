@@ -13,6 +13,8 @@ MAX_SEMANTIC_BYTES = 32 * 1024
 ALGORITHM = 'semantic_review_v1'
 # Documentation-checked capabilities, NOT account access or a default model.
 SUPPORTED_MODELS = frozenset({'gpt-4.1-mini', 'gpt-6-luna'})
+# Subscription CLI review providers (review_providers.py). A label for the request record, not an API model.
+SUBSCRIPTION_MODELS = frozenset({'claude-cli-subscription'})
 OUTCOMES = ['supports_in_context', 'omits_qualifications', 'contradicts_in_context',
             'insufficient_evidence', 'undetermined']
 DIMENSIONS = ['business', 'target', 'period', 'amount', 'conditions']
@@ -93,7 +95,7 @@ def build_request(review, draft, sources, title='', *, selections, model, contex
     can fit entirely in the bounded context; no separate full document is attached.
     provenance is bounded observation data; the I/O coordinator obtains it afresh.
     """
-    if type(model) is not str or model not in SUPPORTED_MODELS | {GEMINI_MODEL}:
+    if type(model) is not str or model not in SUPPORTED_MODELS | SUBSCRIPTION_MODELS | {GEMINI_MODEL}:
         raise SemanticReviewError('의미 검토 모델이 없거나 지원되지 않습니다.')
     if type(context_radius) is not int or context_radius not in (120,400):
         raise SemanticReviewError('문맥은 120자 또는 명시적으로 선택한 400자만 지원합니다.')
