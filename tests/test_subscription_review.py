@@ -218,13 +218,45 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         self.assertEqual(fake.ledger_rows(), [('claude_cli', 'failed', 3)])
 
     def test_an_answer_that_breaks_the_contract_is_thrown_away_whole(self):
-        for mode, code in (('bad_citation', 'CITATION'), ('incomplete', 'RESULT_SCHEMA'), ('no_output', 'OUTPUT_MISSING')):
+        for mode, code in (('bad_citation', 'CITATION'), ('no_output', 'OUTPUT_MISSING')):
             with self.subTest(mode=mode):
                 fake = self.cli(mode)
                 with self.assertRaises(sub.SubscriptionReviewError) as caught:
                     self.run_job(fake, self.job())
                 self.assertEqual(caught.exception.code, code)
                 self.assertEqual(fake.ledger_rows(), [('claude_cli', 'invalid_result', 3)])
+
+    def test_a_skipped_assessment_costs_only_that_sentence(self):
+        fake, job = self.cli('incomplete'), self.job()
+        result = self.run_job(fake, job)
+        sids = [c['sentence_id'] for c in job['prepared']['input']['claims']]
+        self.assertEqual(set(result['dropped']), {sids[-1]})
+        self.assertIn('REVIEW_ASSESSMENT_MISSING', result['dropped'][sids[-1]])
+        self.assertEqual({a['sentence_id'] for a in result['ai_result']['assessments']}, set(sids[:-1]))
+        sub.store(self.state, rp.CLAUDE_CLI, job, result)
+        data = sub.opinions(self.state, rp.CLAUDE_CLI)
+        self.assertEqual((set(data['items']), set(data['failed'])), (set(sids[:-1]), {sids[-1]}))
+
+    def test_a_mistyped_name_never_moves_an_answer_to_another_quote(self):
+        job = self.job()
+        def answer(change):
+            rows = [dict(sentence_id=claim['sentence_id'], candidate_id=c['candidate_id'], outcome='supports_in_context',
+                         missing_dimensions=[], reason='의견', citations=[dict(
+                             candidate_id=c['candidate_id'], source_id=c['source_id'], **c['excerpt'])])
+                    for claim in job['sent']['claims'] for c in claim['candidates']]
+            change(rows)
+            return json.dumps(dict(version=1, input_revision='v1', assessments=rows, source_relations=[
+                dict(pair, business_relation='undetermined', scope_relation='undetermined', content_relation='undetermined',
+                     reason='모름', citations=[next(q for r in rows for q in r['citations'] if q['candidate_id'] == pair[k])
+                                              for k in ('left_candidate_id', 'right_candidate_id')])
+                for pair in job['sent']['source_pairs']]))
+        first = job['prepared']['input']['claims'][0]['sentence_id']
+        self.assertEqual(sub._check(answer(lambda rows: None), job)['dropped'], {})
+        for name in ('c 1', 'c2'):
+            with self.subTest(name=name):
+                self.assertEqual(set(sub._check(answer(lambda rows: rows[0].update(candidate_id=name)), job)['dropped']), {first})
+        with self.assertRaises(sub.SemanticReviewError):
+            sub._check(answer(lambda rows: rows[0].update(sentence_id='s9')), job)
 
     def test_only_the_position_numbers_of_a_word_for_word_quote_are_recounted(self):
         fake = self.cli('bad_position')
@@ -341,14 +373,14 @@ class QueueTests(unittest.TestCase):
         judged = {self.rows[0]['sentence']['sentence_id']}
         fake = self.start('ok', judged)
         self.drain()
-        sent = {c['sentence_id'] for run in fake.runs() for c in json.loads(run['stdin'])['claims']}
-        self.assertEqual(sent, {r['sentence']['sentence_id'] for r in self.rows} - judged)
+        sent = {c['text'] for run in fake.runs() for c in json.loads(run['stdin'])['claims']}
+        self.assertEqual(sent, {r['sentence']['text'] for r in self.rows if r['sentence']['sentence_id'] not in judged})
 
     def test_an_unusable_answer_costs_only_its_own_sentences(self):
         fake = self.start('ok bad_citation ok')
         self.drain()
         data = sub.opinions(self.state, self.provider)
-        lost = {c['sentence_id'] for c in json.loads(fake.runs()[1]['stdin'])['claims']}
+        lost = {r['sentence']['sentence_id'] for r in self.rows[3:6]}
         self.assertEqual(len(fake.runs()), 4)  # 버린 묶음을 다시 보내지 않고 다음으로 넘어간다
         self.assertEqual(set(data['failed']), lost)
         self.assertFalse(set(data['items']) & lost)
@@ -501,7 +533,7 @@ class PlanAndLedgerTests(unittest.TestCase):
         self.assertEqual(job['summary']['sources'], [collected['source_id']])
         self.assertNotIn('41건', job['prompt'].decode('utf-8'))
         self.assertEqual(set(skipped), {rows[1]['sentence']['sentence_id']})
-        self.assertEqual(job['sent']['draft_context'], {})
+        self.assertEqual(job['sent']['draft_context'], [])
         Path(preview.storage_path).write_bytes(b'changed')
         self.assertEqual(sub.prepare(state, rows, root, rp.CLAUDE_CLI)[0], [])
 

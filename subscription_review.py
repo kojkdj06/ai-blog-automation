@@ -4,7 +4,7 @@
 - 실행 파일이 AIBLOG_SUBSCRIPTION_REVIEW=<공급자 키>를 넣었을 때만 켜진다. 화면을 여는 것만으로는 아무것도 보내지 않는다.
 - 버튼 1번(동의 1번) = 화면에 보인 문장 전체. 문장 3개씩 나눠 차례로 CLI를 실행하고, 실행마다 원장에 1건씩 남긴다.
   같은 묶음을 다시 보내지 않는다. 다른 AI·API 키로의 자동 전환 없음.
-  로그인·한도·시간 초과·실행 오류면 남은 묶음도 멈춘다. 답의 형식·인용이 틀린 묶음만 버리고 다음 묶음으로 넘어간다.
+  로그인·한도·시간 초과·실행 오류면 남은 묶음도 멈춘다. 답의 형식·인용이 틀린 문장만 버리고 다음 묶음으로 넘어간다.
   다른 화면으로 옮기거나 원고·자료가 바뀌면 남은 묶음은 보내지 않는다. 다음 묶음은 이 화면이 떠 있을 때만 시작한다.
 - CLI는 별도 스레드에서 돌고 답은 실행 객체(_Run)에 먼저 담는다. 도는 동안 버튼을 눌러 화면이 다시 그려져도 답을 잃지 않는다.
 - 실행 전: 공급자 목록(코드 고정)·약관 상태 확인 → API 키 등 환경변수 제거(허용 목록) → 로그인 방식이
@@ -12,7 +12,8 @@
 - 보내는 것: 공개 HTTPS로 수집했고 원본 추적이 '변경 없음'인 등록 자료의 구절과 앞뒤 120자, 원고 문장, 제목,
   그 문장 앞의 원고(소제목부터, 최대 600자쯤, 공개 자료를 인용한 문장만. '서울시' 같은 대상이 앞에 적힌 문장을 AI가 제대로 읽도록. 근거로는 쓰지 않음).
   직접 붙여 넣은 자료·참고 메모·연락처가 들어간 문맥은 보내지 않는다.
-- 결과는 기존 parse_response로 검사(인용한 글자가 보낸 원문에 그대로 있어야 하고 하나라도 틀리면 그 묶음 전체 거부).
+- 결과는 기존 parse_response로 검사(인용한 글자가 보낸 원문에 그대로 있어야 하고 평가를 빠뜨려도 안 됨). 문장별로 검사해
+  틀린 문장만 버린다. 버린 문장은 사람이 직접 본다.
 - 의견은 세션에만 있고 원고·제목·자료가 바뀌면 지워진다.
 """
 from collections import namedtuple
@@ -59,6 +60,7 @@ SYSTEM_SUFFIX = (' 사람은 supports_in_context가 나온 문장을 하나씩 �
                  ' 구절이 문장과 다른 말을 하면 contradicts_in_context, 구절에 적힌 조건·범위·예외가 문장에서 빠져 독자가 틀리게 이해할 수 있으면 '
                  'omits_qualifications, 구절이 문장의 주장을 다루지 않으면 insufficient_evidence를 쓰세요.'
                  ' missing_dimensions는 outcome이 omits_qualifications일 때만 채우고, 다른 outcome에서는 빈 배열로 두세요.'
+                 ' assessments에는 required_assessments의 모든 줄에 대해 빠짐없이 하나씩 답하세요. 한 구절로 이미 판단이 섰어도 나머지 구절을 생략하지 마세요.'
                  ' source_relations에는 source_pairs에 있는 쌍만 넣고, source_pairs가 비어 있으면 빈 배열로 두세요.'
                  ' business_relation과 scope_relation이 둘 다 same이 아니면 content_relation은 undetermined로 두세요.'
                  ' 인용은 context.text에서 글자·띄어쓰기를 그대로 옮기세요. reason은 중학생도 알 수 있는 200자 이내의 한국어로 쓰세요.'
@@ -172,6 +174,26 @@ def _before(draft, start, sentences, public):
     return text if len(text) <= 600 else f'{text[:200]} … {text[-400:]}'
 
 
+ID_FIELDS = ('sentence_id', 'candidate_id', 'left_candidate_id', 'right_candidate_id', 'source_id', 'input_revision')
+
+
+def _short_names(data):
+    """긴 ID → 짧은 이름(s1, c1, r1). AI가 64글자 번호를 옮겨 적다 틀려 답을 통째로 버린 일이 있어(12/27) 짧게 바꿔 보낸다."""
+    candidates = [c for claim in data['claims'] for c in claim['candidates']]
+    names = {data['input_revision']: 'v1'}
+    for letter, ids in (('s', [c['sentence_id'] for c in data['claims']]), ('c', [c['candidate_id'] for c in candidates]),
+                        ('r', [c['source_id'] for c in candidates])):
+        names.update((long, f'{letter}{number}') for number, long in enumerate(dict.fromkeys(ids), 1))
+    return names
+
+
+def _rename(value, names):
+    """ID 칸의 값만 바꾼 사본. 목록에 없는 값은 그대로 두어 검사에서 거부되게 한다."""
+    if type(value) is dict:
+        return {k: names.get(v, v) if k in ID_FIELDS and type(v) is str else _rename(v, names) for k, v in value.items()}
+    return [_rename(v, names) for v in value] if type(value) is list else value
+
+
 def _ledger_digest(args, prompt):
     return sha256(json.dumps([args, prompt.decode('utf-8')], ensure_ascii=False).encode('utf-8')).hexdigest()
 
@@ -195,11 +217,15 @@ def _job(review, state, selections, root, provider):
     args = provider.check_args(runner['run_args'](response_schema(), INSTRUCTIONS + SYSTEM_SUFFIX))
     public = {row['source_id'].casefold() for row in sources if _public(root, row)}
     before = {claim['sentence_id']: _before(draft, claim['start'], review['sentences'], public) for claim in prepared['input']['claims']}
-    sent = dict(prepared['input'], draft_context={sid: text for sid, text in before.items() if text and _safe_text(text)})
+    names = _short_names(prepared['input'])
+    sent = _rename(dict(prepared['input'], draft_context=[
+        dict(sentence_id=sid, text=text) for sid, text in before.items() if text and _safe_text(text)]), names)
+    sent['required_assessments'] = [dict(sentence_id=claim['sentence_id'], candidate_id=c['candidate_id'])
+                                    for claim in sent['claims'] for c in claim['candidates']]
     prompt = json.dumps(sent, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
     summary = dict(sentences=len(prepared['input']['claims']), sources=sorted(chosen_sources),
                    chars=len(prompt.decode('utf-8')))
-    return dict(prepared=prepared, sent=sent, args=args, prompt=prompt, digest=_ledger_digest(args, prompt),
+    return dict(prepared=prepared, sent=sent, names=names, args=args, prompt=prompt, digest=_ledger_digest(args, prompt),
                 provider=provider.key, summary=summary)
 
 
@@ -305,6 +331,44 @@ def _tidy(text, prepared):
         return text
 
 
+def _check(text, job):
+    """답을 문장별로 나눠 기존 규칙(parse_response)으로 검사한다. 틀린 문장만 버리고 dropped에 이유를 남긴다.
+
+    모든 문장이 틀렸거나 묻지 않은 문장이 섞였으면 전체를 거부한다."""
+    prepared = job['prepared']
+    try:
+        data = _rename(json.loads(text), {short: long for long, short in job['names'].items()})
+        sids = [claim['sentence_id'] for claim in prepared['input']['claims']]
+        rows = [row for part in ('assessments', 'source_relations') for row in data[part]]
+        splittable = all(row['sentence_id'] in sids for row in rows)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        splittable = False
+    if not splittable:
+        return dict(parse_response(semantic_envelope(text), prepared), dropped={})
+    good, dropped, last = [], {}, None
+    for sid in sids:
+        only = lambda found: [row for row in found if row['sentence_id'] == sid]
+        part = dict(prepared, input=dict(prepared['input'], claims=only(prepared['input']['claims']),
+                                         source_pairs=only(prepared['input']['source_pairs'])))
+        answer = json.dumps(dict(data, assessments=only(data['assessments']),
+                                 source_relations=only(data['source_relations'])), ensure_ascii=False)
+        try:
+            good.append(parse_response(semantic_envelope(_tidy(_locate_quotes(answer, part), part)), part))
+        except SemanticReviewError as error:
+            dropped[sid], last = _unusable(error)[1], error
+    if not good:
+        raise last
+    merged = {key: [row for result in good for row in result['ai_result'][key]] for key in ('assessments', 'source_relations')}
+    return dict(good[0], ai_result=dict(good[0]['ai_result'], **merged), dropped=dropped)
+
+
+def _unusable(error):
+    # error.code는 코드에 고정된 이름이라 AI가 쓴 글이 섞이지 않는다
+    if isinstance(error, SemanticSourceError):
+        return 'CITATION', f'AI가 인용한 글자가 보낸 원문에 그대로 있지 않아 답을 버렸습니다(코드 {error.code}).'
+    return 'RESULT_SCHEMA', f'AI 답의 형식이 규칙과 맞지 않아 답을 버렸습니다(코드 {error.code}).'
+
+
 def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, environ=None, ledger=None,
             cancelled=lambda: False):
     """묶음 하나를 CLI로 한 번 보낸다. 실패하면 SubscriptionReviewError(자동 재시도·전환 없음).
@@ -359,13 +423,11 @@ def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, envir
         try:
             text = steps['extract']((done.stdout or b'').decode('utf-8'))
             _sensitive(_response_scan(text), stage='response_safety', public=True, contacts=True)
-            result = parse_response(semantic_envelope(_tidy(_locate_quotes(text, job['prepared']), job['prepared'])), job['prepared'])
+            result = _check(text, job)
         except ProviderError as error:
             raise fail(error.code, str(error), 'invalid_result' if error.code in UNUSABLE_ANSWER else 'failed') from None
-        except SemanticSourceError as error:
-            raise fail('CITATION', f'AI가 인용한 글자가 보낸 원문에 그대로 있지 않아 답을 버렸습니다(코드 {error.code}).', 'invalid_result') from None
-        except SemanticReviewError as error:  # error.code는 코드에 고정된 이름이라 AI가 쓴 글이 섞이지 않는다
-            raise fail('RESULT_SCHEMA', f'AI 답의 형식이 규칙과 맞지 않아 답을 버렸습니다(코드 {error.code}).', 'invalid_result') from None
+        except SemanticReviewError as error:
+            raise fail(*_unusable(error), 'invalid_result') from None
         except Exception:
             raise fail('RESULT_UNKNOWN', 'AI 답을 검사하지 못해 버렸습니다.', 'invalid_result') from None
         try:
@@ -378,7 +440,9 @@ def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, envir
 def store(state, provider, job, result):
     """검사를 통과한 결과를 문장별 의견으로 정리해 세션에만 둔다. 확인이 필요한 문장 ID를 돌려준다."""
     data = opinions(state, provider)
-    claims = {c['sentence_id']: c for c in job['prepared']['input']['claims']}
+    dropped = result.get('dropped', {})
+    claims = {c['sentence_id']: c for c in job['prepared']['input']['claims'] if c['sentence_id'] not in dropped}
+    data['failed'].update(dropped)
     items = dict(data['items'])
     for sid, claim in claims.items():
         candidates = {c['candidate_id']: c for c in claim['candidates']}
