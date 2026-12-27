@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from case_evidence import auto_link
 from evidence_candidates import CURRENT_METHOD, build_candidates
+import assisted_review
 import final_review as fr
 from manual_sources import make_source
 import review_providers as rp
@@ -237,27 +238,6 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         data = sub.opinions(self.state, rp.CLAUDE_CLI)
         self.assertEqual((set(data['items']), set(data['failed'])), (set(sids[:-1]), {sids[-1]}))
 
-    def test_a_mistyped_name_never_moves_an_answer_to_another_quote(self):
-        job = self.job()
-        def answer(change):
-            rows = [dict(sentence_id=claim['sentence_id'], candidate_id=c['candidate_id'], outcome='supports_in_context',
-                         missing_dimensions=[], reason='의견', citations=[dict(
-                             candidate_id=c['candidate_id'], source_id=c['source_id'], **c['excerpt'])])
-                    for claim in job['sent']['claims'] for c in claim['candidates']]
-            change(rows)
-            return json.dumps(dict(version=1, input_revision='v1', assessments=rows, source_relations=[
-                dict(pair, business_relation='undetermined', scope_relation='undetermined', content_relation='undetermined',
-                     reason='모름', citations=[next(q for r in rows for q in r['citations'] if q['candidate_id'] == pair[k])
-                                              for k in ('left_candidate_id', 'right_candidate_id')])
-                for pair in job['sent']['source_pairs']]))
-        first = job['prepared']['input']['claims'][0]['sentence_id']
-        self.assertEqual(sub._check(answer(lambda rows: None), job)['dropped'], {})
-        for name in ('c 1', 'c2'):
-            with self.subTest(name=name):
-                self.assertEqual(set(sub._check(answer(lambda rows: rows[0].update(candidate_id=name)), job)['dropped']), {first})
-        with self.assertRaises(sub.SemanticReviewError):
-            sub._check(answer(lambda rows: rows[0].update(sentence_id='s9')), job)
-
     def test_only_the_position_numbers_of_a_word_for_word_quote_are_recounted(self):
         fake = self.cli('bad_position')
         job = self.job()
@@ -324,6 +304,53 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
         with self.assertRaises(sub.SubscriptionReviewError):
             self.run_job(fake, dict(job, prompt=job['prompt'] + b' '))
         self.assertEqual(fake.calls(), [])
+
+
+class AnswerCheckTests(unittest.TestCase):
+    """프로그램 실행 없이 답 검사만 본다(Windows에서도 실행)."""
+
+    def setUp(self):
+        public_ok(self)
+        self.state = make_state()
+        self.rows = rows_of(self.state)
+
+    def jobs(self):
+        return sub.prepare(self.state, self.rows, None, rp.CLAUDE_CLI)[0]
+
+    def answer(self, job, change):
+        rows = [dict(sentence_id=claim['sentence_id'], candidate_id=c['candidate_id'], outcome='supports_in_context',
+                     missing_dimensions=[], reason='의견', citations=[dict(
+                         candidate_id=c['candidate_id'], source_id=c['source_id'], **c['excerpt'])])
+                for claim in job['sent']['claims'] for c in claim['candidates']]
+        change(rows)
+        return json.dumps(dict(version=1, input_revision='v1', assessments=rows, source_relations=[
+            dict(pair, business_relation='undetermined', scope_relation='undetermined', content_relation='undetermined',
+                 reason='모름', citations=[next(q for r in rows for q in r['citations'] if q['candidate_id'] == pair[k])
+                                          for k in ('left_candidate_id', 'right_candidate_id')])
+            for pair in job['sent']['source_pairs']]))
+
+    def test_a_mistyped_name_never_moves_an_answer_to_another_quote(self):
+        job = self.jobs()[0]
+        answer = lambda change: self.answer(job, change)
+        first = job['prepared']['input']['claims'][0]['sentence_id']
+        self.assertEqual(sub._check(answer(lambda rows: None), job)['dropped'], {})
+        for name in ('c 1', 'c2'):
+            with self.subTest(name=name):
+                self.assertEqual(set(sub._check(answer(lambda rows: rows[0].update(candidate_id=name)), job)['dropped']), {first})
+        with self.assertRaises(sub.SemanticReviewError):
+            sub._check(answer(lambda rows: rows[0].update(sentence_id='s9')), job)
+
+    def test_a_named_doubt_without_its_kind_is_never_bundled(self):
+        # 한 구절이 "조건이 빠졌다"면서 무엇인지 적지 않았고 다른 구절은 일치인 답
+        job = self.jobs()[0]
+        sid = job['prepared']['input']['claims'][0]['sentence_id']
+        result = sub._check(self.answer(job, lambda rows: rows[1].update(outcome='omits_qualifications')), job)
+        self.assertEqual(set(result['dropped']), {sid})
+        sub.store(self.state, rp.CLAUDE_CLI, job, result)
+        with patch.dict(os.environ, {sub.ENV_SWITCH: 'claude_cli'}):
+            ready = assisted_review.check(self.state, self.rows, set()).ready
+        self.assertNotIn(sid, ready)
+        self.assertTrue(ready)
 
 
 @POSIX_ONLY
@@ -533,7 +560,7 @@ class PlanAndLedgerTests(unittest.TestCase):
         self.assertEqual(job['summary']['sources'], [collected['source_id']])
         self.assertNotIn('41건', job['prompt'].decode('utf-8'))
         self.assertEqual(set(skipped), {rows[1]['sentence']['sentence_id']})
-        self.assertEqual(job['sent']['draft_context'], [])
+        self.assertNotIn('41건', json.dumps(job['sent'], ensure_ascii=False))
         Path(preview.storage_path).write_bytes(b'changed')
         self.assertEqual(sub.prepare(state, rows, root, rp.CLAUDE_CLI)[0], [])
 
@@ -546,7 +573,10 @@ class PlanAndLedgerTests(unittest.TestCase):
         for text in texts:
             at = draft.index(text)
             sentences.append(dict(text=text, start=at, end=at + len(text)))
-        self.assertEqual(sub._before(draft, sentences[-1]['start'], sentences, {a}), '## 서울시 사례 서울시 직원이 씁니다.')
+        last = sentences[-1]['start']
+        self.assertEqual(sub._before(draft, last, sentences, {a}), '[생략] 서울시 직원이 씁니다. [생략]')  # 비공개 자료를 인용한 구역
+        self.assertEqual(sub._before(draft, last, sentences[:4] + sentences[5:], {a}), '## 서울시 사례 서울시 직원이 씁니다. [생략]')
+        self.assertEqual(sub._before(draft, last, sentences[2:4], {a}, {texts[3]}), '## 서울시 사례 [생략]')
         self.assertEqual(sub._before(draft, sentences[2]['start'], sentences, {a}), '')
 
     def test_tidy_never_turns_an_answer_into_a_pass(self):
@@ -556,7 +586,7 @@ class PlanAndLedgerTests(unittest.TestCase):
             data = json.loads(sub._tidy(json.dumps(data), ask))
             return data['assessments'][0]['outcome'], data['assessments'][0]['missing_dimensions'], len(data['source_relations'])
         self.assertEqual(tidy('supports_in_context', ['target', 'target']), ('omits_qualifications', ['target'], 0))
-        self.assertEqual(tidy('omits_qualifications', []), ('undetermined', [], 0))
+        self.assertEqual(tidy('omits_qualifications', []), ('omits_qualifications', [], 0))  # 고치지 않고 버리게 둔다
         self.assertEqual(tidy('contradicts_in_context', ['amount']), ('contradicts_in_context', [], 0))
         pair = dict(sentence_id='s', left_candidate_id='l', right_candidate_id='r', business_relation='same', scope_relation='same')
         self.assertEqual(tidy('supports_in_context', [], [dict(pair, content_relation='consistent')])[2], 0)

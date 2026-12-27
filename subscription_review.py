@@ -29,8 +29,9 @@ import tempfile
 import threading
 import uuid
 
-from case_evidence import cited_sources
+from case_evidence import cited_sources, is_heading_line
 from claim_review import review_claims
+from final_review import FIXED
 from gemini_operating import _response_scan, _sensitive, _verify_public
 from gemini_wire import semantic_envelope
 from manual_sources import revision
@@ -56,6 +57,7 @@ SYSTEM_SUFFIX = (' 사람은 supports_in_context가 나온 문장을 하나씩 �
                  ' 조금이라도 애매하면 쓰지 마세요.'
                  ' draft_context는 각 문장 바로 앞에 있는 원고(소제목 포함)입니다. 이 문장이 누구·무엇·언제를 말하는지 읽는 데만 쓰고, 근거로 쓰거나 인용하지 마세요.'
                  ' 대상이나 시기가 draft_context에 분명히 적혀 있으면 문장에 다시 적지 않았다는 이유만으로 빠졌다고 하지 마세요.'
+                 ' [생략]은 보내지 않은 원고가 있다는 표시입니다. 가리키는 대상이나 시기가 생략된 곳에 있을 수 있으면 omits_qualifications를 쓰세요.'
                  ' draft_context에도 없으면 빠진 것입니다. draft_context와 이어 읽은 뜻이 구절과 다르면 contradicts_in_context를 쓰세요.'
                  ' 구절이 문장과 다른 말을 하면 contradicts_in_context, 구절에 적힌 조건·범위·예외가 문장에서 빠져 독자가 틀리게 이해할 수 있으면 '
                  'omits_qualifications, 구절이 문장의 주장을 다루지 않으면 insufficient_evidence를 쓰세요.'
@@ -157,21 +159,30 @@ def plan(state, rows, review, root):
     return selections, skipped
 
 
-def _before(draft, start, sentences, public):
-    """문장 앞의 원고: 가장 가까운 소제목 줄과, 그 뒤 문장 중 공개 자료만 인용한 것. 길면 가운데를 줄인다.
+OMITTED = '[생략]'
 
-    인용이 없거나 직접 붙여 넣은 자료를 인용한 문장은 그 자료의 내용일 수 있어 넣지 않는다.
-    문장이 소제목으로 시작하면 앞 문단은 다른 이야기이므로 빈 글자."""
+
+def _before(draft, start, sentences, public, fixed=()):
+    """문장 앞의 원고: 가장 가까운 소제목과, 그 뒤 문장 중 공개 자료만 인용한 것. 뺀 자리에는 [생략]을 남긴다.
+
+    인용이 없거나 직접 붙여 넣은 자료를 인용한 문장은 그 자료의 내용일 수 있고, 사람이 "수정 필요"로 판정한 문장(fixed)은
+    틀린 단서라서 뺀다. 문장이 소제목으로 시작하면 앞 문단은 다른 이야기이므로 빈 글자."""
     if re.match(r'#{1,6}\s', draft[start:]):
         return ''
     headings = [m.start() for m in re.finditer(r'(?<!\S)#{1,6}\s', draft[:start])]
     since = headings[-1] if headings else 0
-    line, newline, _ = draft[since:start].partition('\n')
-    parts = [line] if headings and newline and len(line) <= 120 and not cited_sources(line) else []
-    parts += [s['text'] for s in sentences if since <= s['start'] and s['end'] <= start
-              and cited_sources(s['text']) and cited_sources(s['text']) <= public]
-    text = ' '.join(re.sub(r'\s*\[자료 ID:[^\]]*\]', '', part).strip() for part in parts if _safe_text(part))
-    return text if len(text) <= 600 else f'{text[:200]} … {text[-400:]}'
+    section = [s['text'] for s in sentences if since <= s['start'] and s['end'] <= start]
+    private = any(cited_sources(text) - public for text in section)  # 이 구역의 소제목도 비공개 자료의 내용일 수 있다
+    parts = []
+    for text in section:
+        cited = cited_sources(text)
+        usable = cited <= public if cited else is_heading_line(text) and not private
+        if usable and text not in fixed and _safe_text(text):
+            parts.append(re.sub(r'\s*\[자료 ID:[^\]]*\]', '', text).strip())
+        elif parts[-1:] != [OMITTED]:
+            parts.append(OMITTED)
+    text = ' '.join(parts)
+    return text if len(text) <= 600 else f'{text[:200]} {OMITTED} {text[-400:]}'
 
 
 ID_FIELDS = ('sentence_id', 'candidate_id', 'left_candidate_id', 'right_candidate_id', 'source_id', 'input_revision')
@@ -216,7 +227,7 @@ def _job(review, state, selections, root, provider):
     runner = RUNNERS[provider.key]
     args = provider.check_args(runner['run_args'](response_schema(), INSTRUCTIONS + SYSTEM_SUFFIX))
     public = {row['source_id'].casefold() for row in sources if _public(root, row)}
-    before = {claim['sentence_id']: _before(draft, claim['start'], review['sentences'], public) for claim in prepared['input']['claims']}
+    before = {claim['sentence_id']: _before(draft, claim['start'], review['sentences'], public, state.get(FIXED, ())) for claim in prepared['input']['claims']}
     names = _short_names(prepared['input'])
     sent = _rename(dict(prepared['input'], draft_context=[
         dict(sentence_id=sid, text=text) for sid, text in before.items() if text and _safe_text(text)]), names)
@@ -308,21 +319,20 @@ def _locate_quotes(text, prepared):
 def _tidy(text, prepared):
     """판정이 느슨해지지 않는 형식 실수만 바로잡는다. 나머지는 그대로 두어 parse_response가 거부하게 한다.
 
-    '일치'인데 빠진 조건을 적었으면 '빠짐'으로, '빠짐'인데 무엇이 빠졌는지 없으면 '판단 못 함'으로 바꾼다(둘 다 직접 볼 문장).
-    묻지 않은 자료 쌍은 '충돌 가능'이 아닐 때만 뺀다."""
+    '일치'인데 빠진 조건을 적었으면 '빠짐'으로 바꾼다. '빠짐'인데 무엇이 빠졌는지 없으면 고치지 않고 버리게 둔다
+    ('판단 못 함'으로 바꾸면 다른 구절이 일치일 때 지적이 사라지고 통과한다).
+    묻지 않은 자료 쌍은 일치·판단 불가일 때만 뺀다."""
     try:
         data = json.loads(text)
         for row in data['assessments']:
             missing = list(dict.fromkeys(row['missing_dimensions']))
             if row['outcome'] == 'supports_in_context' and missing:
                 row['outcome'] = 'omits_qualifications'
-            elif row['outcome'] == 'omits_qualifications' and not missing:
-                row['outcome'] = 'undetermined'
             row['missing_dimensions'] = missing if row['outcome'] == 'omits_qualifications' else []
         names = ('sentence_id', 'left_candidate_id', 'right_candidate_id')
         asked = {tuple(pair[n] for n in names) for pair in prepared['input']['source_pairs']}
         data['source_relations'] = [row for row in data['source_relations'] if tuple(row[n] for n in names) in asked
-                                    or row['content_relation'] == 'potential_conflict']
+                                    or row['content_relation'] not in ('consistent', 'undetermined')]
         for row in data['source_relations']:
             if row['content_relation'] == 'consistent' and not row['business_relation'] == row['scope_relation'] == 'same':
                 row['content_relation'] = 'undetermined'
@@ -340,6 +350,7 @@ def _check(text, job):
         data = _rename(json.loads(text), {short: long for long, short in job['names'].items()})
         sids = [claim['sentence_id'] for claim in prepared['input']['claims']]
         rows = [row for part in ('assessments', 'source_relations') for row in data[part]]
+        text = json.dumps(data, ensure_ascii=False)
         splittable = all(row['sentence_id'] in sids for row in rows)
     except (ValueError, TypeError, KeyError, AttributeError):
         splittable = False
