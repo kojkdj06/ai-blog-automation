@@ -178,7 +178,7 @@ class ExecuteWithFakeCliTests(unittest.TestCase):
             self.assertEqual(call['env']['CLAUDE_CODE_DISABLE_CLAUDE_MDS'], '1')
             self.assertNotIn('--bare', call['args'])
             self.assertEqual(os.listdir(call['cwd']) if os.path.exists(call['cwd']) else [], [])
-        self.assertEqual(json.loads(calls[1]['stdin']), job['prepared']['input'])
+        self.assertEqual(json.loads(calls[1]['stdin']), job['sent'])
         self.assertEqual(fake.ledger_rows(), [('claude_cli', 'completed', 3)])
 
     def test_opinions_are_suggestions_only_and_do_not_record_review(self):
@@ -501,8 +501,34 @@ class PlanAndLedgerTests(unittest.TestCase):
         self.assertEqual(job['summary']['sources'], [collected['source_id']])
         self.assertNotIn('41건', job['prompt'].decode('utf-8'))
         self.assertEqual(set(skipped), {rows[1]['sentence']['sentence_id']})
+        self.assertEqual(job['sent']['draft_context'], {})
         Path(preview.storage_path).write_bytes(b'changed')
         self.assertEqual(sub.prepare(state, rows, root, rp.CLAUDE_CLI)[0], [])
+
+    def test_text_before_a_sentence_names_the_target_without_private_text(self):
+        a, b = 'aaaaaaaa-0000-4000-8000-000000000000', 'bbbbbbbb-0000-4000-8000-000000000000'
+        texts = ['## 앞 단락', f'부산 이야기입니다 [자료 ID: {a}].', '## 서울시 사례', f'서울시 직원이 씁니다 [자료 ID: {a}].',
+                 f'붙여 넣은 메모 41건입니다 [자료 ID: {b}].', '출처 없는 문장입니다.', f'담당자 010-1234-5678입니다 [자료 ID: {a}].',
+                 f'시간이 줄었습니다 [자료 ID: {a}].']
+        draft, sentences = '\n\n'.join(texts), []
+        for text in texts:
+            at = draft.index(text)
+            sentences.append(dict(text=text, start=at, end=at + len(text)))
+        self.assertEqual(sub._before(draft, sentences[-1]['start'], sentences, {a}), '## 서울시 사례 서울시 직원이 씁니다.')
+        self.assertEqual(sub._before(draft, sentences[2]['start'], sentences, {a}), '')
+
+    def test_tidy_never_turns_an_answer_into_a_pass(self):
+        ask = dict(input=dict(source_pairs=[]))
+        def tidy(outcome, missing, relations=()):
+            data = dict(assessments=[dict(outcome=outcome, missing_dimensions=missing)], source_relations=list(relations))
+            data = json.loads(sub._tidy(json.dumps(data), ask))
+            return data['assessments'][0]['outcome'], data['assessments'][0]['missing_dimensions'], len(data['source_relations'])
+        self.assertEqual(tidy('supports_in_context', ['target', 'target']), ('omits_qualifications', ['target'], 0))
+        self.assertEqual(tidy('omits_qualifications', []), ('undetermined', [], 0))
+        self.assertEqual(tidy('contradicts_in_context', ['amount']), ('contradicts_in_context', [], 0))
+        pair = dict(sentence_id='s', left_candidate_id='l', right_candidate_id='r', business_relation='same', scope_relation='same')
+        self.assertEqual(tidy('supports_in_context', [], [dict(pair, content_relation='consistent')])[2], 0)
+        self.assertEqual(tidy('supports_in_context', [], [dict(pair, content_relation='potential_conflict')])[2], 1)
 
     def test_contact_in_context_skips_that_candidate(self):
         public_ok(self)

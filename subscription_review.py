@@ -9,7 +9,8 @@
 - CLI는 별도 스레드에서 돌고 답은 실행 객체(_Run)에 먼저 담는다. 도는 동안 버튼을 눌러 화면이 다시 그려져도 답을 잃지 않는다.
 - 실행 전: 공급자 목록(코드 고정)·약관 상태 확인 → API 키 등 환경변수 제거(허용 목록) → 로그인 방식이
   구독 로그인인지 확인 → 원장 1건 예약. 하나라도 어긋나면 실행하지 않는다.
-- 보내는 것: 공개 HTTPS로 수집했고 원본 추적이 '변경 없음'인 등록 자료의 구절과 앞뒤 120자, 원고 문장, 제목.
+- 보내는 것: 공개 HTTPS로 수집했고 원본 추적이 '변경 없음'인 등록 자료의 구절과 앞뒤 120자, 원고 문장, 제목,
+  그 문장 앞의 원고(소제목부터, 최대 600자쯤, 공개 자료를 인용한 문장만. '서울시' 같은 대상이 앞에 적힌 문장을 AI가 제대로 읽도록. 근거로는 쓰지 않음).
   직접 붙여 넣은 자료·참고 메모·연락처가 들어간 문맥은 보내지 않는다.
 - 결과는 기존 parse_response로 검사(인용한 글자가 보낸 원문에 그대로 있어야 하고 하나라도 틀리면 그 묶음 전체 거부).
 - 의견은 세션에만 있고 원고·제목·자료가 바뀌면 지워진다.
@@ -19,6 +20,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -51,10 +53,15 @@ RUN_LABEL = '동의하고 AI에 검수 맡기기'
 SYSTEM_SUFFIX = (' 사람은 supports_in_context가 나온 문장을 하나씩 다시 읽지 않을 수 있습니다. 그 구절과 문맥만으로 문장의 모든 주장'
                  '(누가·무엇을·숫자·날짜·대상·조건·원인·예정인지 확정인지)이 확인될 때만 supports_in_context를 쓰세요.'
                  ' 조금이라도 애매하면 쓰지 마세요.'
+                 ' draft_context는 각 문장 바로 앞에 있는 원고(소제목 포함)입니다. 이 문장이 누구·무엇·언제를 말하는지 읽는 데만 쓰고, 근거로 쓰거나 인용하지 마세요.'
+                 ' 대상이나 시기가 draft_context에 분명히 적혀 있으면 문장에 다시 적지 않았다는 이유만으로 빠졌다고 하지 마세요.'
+                 ' draft_context에도 없으면 빠진 것입니다. draft_context와 이어 읽은 뜻이 구절과 다르면 contradicts_in_context를 쓰세요.'
                  ' 구절이 문장과 다른 말을 하면 contradicts_in_context, 구절에 적힌 조건·범위·예외가 문장에서 빠져 독자가 틀리게 이해할 수 있으면 '
                  'omits_qualifications, 구절이 문장의 주장을 다루지 않으면 insufficient_evidence를 쓰세요.'
                  ' missing_dimensions는 outcome이 omits_qualifications일 때만 채우고, 다른 outcome에서는 빈 배열로 두세요.'
-                 ' 인용은 context.text에서 글자·띄어쓰기를 그대로 옮기세요. reason은 중학생도 알 수 있는 짧은 한국어로 쓰세요.'
+                 ' source_relations에는 source_pairs에 있는 쌍만 넣고, source_pairs가 비어 있으면 빈 배열로 두세요.'
+                 ' business_relation과 scope_relation이 둘 다 same이 아니면 content_relation은 undetermined로 두세요.'
+                 ' 인용은 context.text에서 글자·띄어쓰기를 그대로 옮기세요. reason은 중학생도 알 수 있는 200자 이내의 한국어로 쓰세요.'
                  ' 응답은 지정된 JSON 형식 하나로만 하세요. 도구를 사용하지 마세요.')
 
 
@@ -148,6 +155,23 @@ def plan(state, rows, review, root):
     return selections, skipped
 
 
+def _before(draft, start, sentences, public):
+    """문장 앞의 원고: 가장 가까운 소제목 줄과, 그 뒤 문장 중 공개 자료만 인용한 것. 길면 가운데를 줄인다.
+
+    인용이 없거나 직접 붙여 넣은 자료를 인용한 문장은 그 자료의 내용일 수 있어 넣지 않는다.
+    문장이 소제목으로 시작하면 앞 문단은 다른 이야기이므로 빈 글자."""
+    if re.match(r'#{1,6}\s', draft[start:]):
+        return ''
+    headings = [m.start() for m in re.finditer(r'(?<!\S)#{1,6}\s', draft[:start])]
+    since = headings[-1] if headings else 0
+    line, newline, _ = draft[since:start].partition('\n')
+    parts = [line] if headings and newline and len(line) <= 120 and not cited_sources(line) else []
+    parts += [s['text'] for s in sentences if since <= s['start'] and s['end'] <= start
+              and cited_sources(s['text']) and cited_sources(s['text']) <= public]
+    text = ' '.join(re.sub(r'\s*\[자료 ID:[^\]]*\]', '', part).strip() for part in parts if _safe_text(part))
+    return text if len(text) <= 600 else f'{text[:200]} … {text[-400:]}'
+
+
 def _ledger_digest(args, prompt):
     return sha256(json.dumps([args, prompt.decode('utf-8')], ensure_ascii=False).encode('utf-8')).hexdigest()
 
@@ -169,10 +193,13 @@ def _job(review, state, selections, root, provider):
         raise SubscriptionReviewError('NOT_PUBLIC', '공개 자료 확인 또는 민감정보 검사를 통과하지 못함') from None
     runner = RUNNERS[provider.key]
     args = provider.check_args(runner['run_args'](response_schema(), INSTRUCTIONS + SYSTEM_SUFFIX))
-    prompt = json.dumps(prepared['input'], ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    public = {row['source_id'].casefold() for row in sources if _public(root, row)}
+    before = {claim['sentence_id']: _before(draft, claim['start'], review['sentences'], public) for claim in prepared['input']['claims']}
+    sent = dict(prepared['input'], draft_context={sid: text for sid, text in before.items() if text and _safe_text(text)})
+    prompt = json.dumps(sent, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
     summary = dict(sentences=len(prepared['input']['claims']), sources=sorted(chosen_sources),
                    chars=len(prompt.decode('utf-8')))
-    return dict(prepared=prepared, args=args, prompt=prompt, digest=_ledger_digest(args, prompt),
+    return dict(prepared=prepared, sent=sent, args=args, prompt=prompt, digest=_ledger_digest(args, prompt),
                 provider=provider.key, summary=summary)
 
 
@@ -252,6 +279,32 @@ def _locate_quotes(text, prepared):
         return text
 
 
+def _tidy(text, prepared):
+    """판정이 느슨해지지 않는 형식 실수만 바로잡는다. 나머지는 그대로 두어 parse_response가 거부하게 한다.
+
+    '일치'인데 빠진 조건을 적었으면 '빠짐'으로, '빠짐'인데 무엇이 빠졌는지 없으면 '판단 못 함'으로 바꾼다(둘 다 직접 볼 문장).
+    묻지 않은 자료 쌍은 '충돌 가능'이 아닐 때만 뺀다."""
+    try:
+        data = json.loads(text)
+        for row in data['assessments']:
+            missing = list(dict.fromkeys(row['missing_dimensions']))
+            if row['outcome'] == 'supports_in_context' and missing:
+                row['outcome'] = 'omits_qualifications'
+            elif row['outcome'] == 'omits_qualifications' and not missing:
+                row['outcome'] = 'undetermined'
+            row['missing_dimensions'] = missing if row['outcome'] == 'omits_qualifications' else []
+        names = ('sentence_id', 'left_candidate_id', 'right_candidate_id')
+        asked = {tuple(pair[n] for n in names) for pair in prepared['input']['source_pairs']}
+        data['source_relations'] = [row for row in data['source_relations'] if tuple(row[n] for n in names) in asked
+                                    or row['content_relation'] == 'potential_conflict']
+        for row in data['source_relations']:
+            if row['content_relation'] == 'consistent' and not row['business_relation'] == row['scope_relation'] == 'same':
+                row['content_relation'] = 'undetermined'
+        return json.dumps(data, ensure_ascii=False)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return text
+
+
 def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, environ=None, ledger=None,
             cancelled=lambda: False):
     """묶음 하나를 CLI로 한 번 보낸다. 실패하면 SubscriptionReviewError(자동 재시도·전환 없음).
@@ -306,13 +359,13 @@ def execute(job, consent_id, *, runner=subprocess.run, which=shutil.which, envir
         try:
             text = steps['extract']((done.stdout or b'').decode('utf-8'))
             _sensitive(_response_scan(text), stage='response_safety', public=True, contacts=True)
-            result = parse_response(semantic_envelope(_locate_quotes(text, job['prepared'])), job['prepared'])
+            result = parse_response(semantic_envelope(_tidy(_locate_quotes(text, job['prepared']), job['prepared'])), job['prepared'])
         except ProviderError as error:
             raise fail(error.code, str(error), 'invalid_result' if error.code in UNUSABLE_ANSWER else 'failed') from None
-        except SemanticSourceError:
-            raise fail('CITATION', 'AI가 인용한 글자가 보낸 원문에 그대로 있지 않아 답을 버렸습니다.', 'invalid_result') from None
-        except SemanticReviewError:
-            raise fail('RESULT_SCHEMA', 'AI 답의 형식이 규칙과 맞지 않아 답을 버렸습니다.', 'invalid_result') from None
+        except SemanticSourceError as error:
+            raise fail('CITATION', f'AI가 인용한 글자가 보낸 원문에 그대로 있지 않아 답을 버렸습니다(코드 {error.code}).', 'invalid_result') from None
+        except SemanticReviewError as error:  # error.code는 코드에 고정된 이름이라 AI가 쓴 글이 섞이지 않는다
+            raise fail('RESULT_SCHEMA', f'AI 답의 형식이 규칙과 맞지 않아 답을 버렸습니다(코드 {error.code}).', 'invalid_result') from None
         except Exception:
             raise fail('RESULT_UNKNOWN', 'AI 답을 검사하지 못해 버렸습니다.', 'invalid_result') from None
         try:
@@ -574,11 +627,11 @@ def render_panel(state, rows, judged, root, *, guard, forget):
             chars = sum(job['summary']['chars'] for job in jobs)
             again = '아직 AI가 보지 않은 ' if data['items'] or data['failed'] else ''
             st.markdown(f'{again}문장 {total}개를 Claude가 원문과 대조합니다. AI가 짚은 문장만 직접 보고, 나머지는 버튼 한 번으로 "일치" 처리합니다.')
-            st.caption(f'누르면 받는 곳({provider.recipient})으로 원고 문장 {total}개와 공개 자료 {len(sources)}건의 구절을 보냅니다'
+            st.caption(f'누르면 받는 곳({provider.recipient})으로 원고 문장 {total}개와 그 앞의 원고, 공개 자료 {len(sources)}건의 구절을 보냅니다'
                        f'({chars:,}자). 내 구독 사용량을 {len(jobs)}번 쓰고 {_duration(len(jobs))} 걸립니다.')
             with st.expander('보낼 내용 전체 보기'):
-                st.caption('원고 문장과 원문 구절')
-                st.json([job['prepared']['input'] for job in jobs], expanded=False)
+                st.caption('원고 문장과 그 앞의 원고, 원문 구절')
+                st.json([job['sent'] for job in jobs], expanded=False)
                 st.caption('함께 보내는 지시문')
                 st.text(INSTRUCTIONS + SYSTEM_SUFFIX)
             action_button(st.button, RUN_LABEL, key='subscription_run', type='secondary' if data['items'] else 'primary',
