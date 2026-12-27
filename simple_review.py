@@ -13,14 +13,16 @@
 """
 from hashlib import sha256
 import json
+import re
 
 import claim_points
-from case_evidence import MARKER
+from case_evidence import MARKER, direction_agrees
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
-from final_review import (EVIDENCE_ITEMS, FIXED, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
+from final_review import (DIFFERENT_WORDS, EVIDENCE_ITEMS, FIXED, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
 from final_review_display import compare_claim, privacy_findings
-from review_comparison import colored, comparison_topics, escape, marked, selected_pairs
+from numeric_analysis import numeric_values
+from review_comparison import colored, comparison_topics, escape, highlighted, marked, render_pair, selected_pairs
 from review_scope import commentary_candidates, doubted_texts, sentence_scope
 
 STATE = 'simple_review'
@@ -29,14 +31,10 @@ MATCH, FIX = 'match', 'fix'
 NO_CONFLICT, CONFLICT = 'none', 'conflict'
 FULL_PREFIX = 'full:'  # 선택지: 등록 원문 전체에서 사람이 직접 확인
 PAIR_LABELS = ('원고 (확인할 문장)', '원문 (근거)')
-CONFLICT_GUIDE = ('자료 간 상충은 여러 자료가 같은 대상을 서로 다르게 말하는지 보는 칸입니다. 아래는 앱이 자동으로 '
-                  '판단하지 못해 사람에게 넘긴 내용입니다. "동일성을 확정할 수 없다"는 말은 틀렸다는 뜻이 아니라 '
-                  '이름·약칭이 달라 같은 대상인지 앱이 확정하지 못했다는 뜻입니다. 같은 사실을 서로 다르게 적은 곳이 '
-                  '없으면 "상충 없음"을 누르세요.')
-NO_CONFLICT_GUIDE = ('자료 간 상충은 여러 자료가 같은 대상을 서로 다르게 말하는지 보는 칸입니다. 앱이 자료 사이에서 '
-                     '비교할 같은 대상(같은 사업·항목의 금액·날짜 등)을 찾지 못해 보여 줄 원문이 없습니다. 자료마다 '
-                     '다른 내용을 다루면 보통 "상충 없음"입니다. 같은 사실을 서로 다르게 적은 곳을 직접 발견했을 때만 '
-                     '"상충 있음"을 누르세요.')
+COMMENTARY_LABEL = '사실 주장 없음 · 대조에서 빼기'
+CONFLICT_GUIDE = ('여러 자료가 같은 대상을 서로 다르게 말하면 "상충"입니다. 예: 한 자료는 월 20만 원, 다른 자료는 월 25만 원. '
+                  '자료마다 다른 내용을 다루거나 같은 말을 다르게 적은 것은 상충이 아닙니다. 위에 다른 내용이 보이지 않고 '
+                  '직접 발견한 것도 없으면 "상충 없음"을 누르세요.')
 
 
 def _book(state):
@@ -376,7 +374,7 @@ def progress(state, session, issues):
         todo.append(f'① 출처 확인 {len(unchecked)}건')
     eligible = commentary_candidates(state, spans(state.get('draft', ''))) if _book(state) else []
     if eligible:
-        todo.append(f'② 해설 문장 확인 {len(eligible)}건')
+        todo.append(f'② 먼저 할 일(사실 주장이 없는 문장) {len(eligible)}건')
     judged = judged_rows(data, rows)
     missing = len(rows) - len(judged)
     if missing:
@@ -388,7 +386,7 @@ def progress(state, session, issues):
         todo.append('② 자료 간 상충 확인')
     for item in ('privacy', 'draft'):
         if data['checks'].get(item) is not True:
-            todo.append('③ ' + ITEMS[item] + ' 확인')
+            todo.append('③ ' + ITEMS[item].removesuffix(' 확인') + ' 확인')
     blocked = [ITEMS[item] for item, review in session.reviews.items() if review.outcome == 'issue']
     if blocked:
         todo.append('기존 오류 기록 철회 필요(고급 화면 상세 확인) · ' + ', '.join(blocked))
@@ -396,15 +394,85 @@ def progress(state, session, issues):
     return todo, fixes, judged
 
 
-def conflict_findings(issues):
-    """자료 간 상충 의견을 문구별로 묶는다: [(문구, [(원고 문장, 원문 발췌, 자료명), ...])]. 같은 짝은 한 번만."""
-    grouped = {}
+def _disagree(first, second):
+    """두 글이 다르게 말할 수 있는 표시가 있는지: 같은 종류의 값(금액·날짜·비율 등)이 다름, 늘고 줄음·부정, 이상·이하 같은 표현."""
+    left, right = numeric_values(first), numeric_values(second)
+    limits = lambda text: set(re.findall('이상|이하|미만|초과', text))
+    return (any(not set(left[kind]) <= set(right[kind]) for kind in left.keys() & right.keys())
+            or not direction_agrees(first, second) or bool(limits(first) and limits(second) and limits(first) != limits(second)))
+
+
+def conflict_view(state, shown, issues):
+    """'자료 간 상충' 칸에 보일 것. 판정과 완료 조건은 바꾸지 않는다.
+
+    pairs: 서로 다르게 말할 수 있는 두 구절 [((이름, 글), (이름, 글))], notes: 그 밖의 의심 [(문구, [(원고, 구절, 자료명)])].
+    unsure: 같은 대상인지 모르거나 말만 다르고 _disagree의 표시는 없는 구절 [(자료명, 구절)]. 이것만 접어서 보인다.
+    AI나 로컬 검토가 자료 간 충돌을 의심했으면 두 자료의 짝은 하나도 접지 않는다."""
+    chosen = {sentence['text']: candidate for sentence, candidate in selected_pairs(state)[0]}
+    titles = [source['title'] for source in state.get('manual_sources', [])]
+    open_question = {(row['text'], candidate['excerpt'], candidate['classification']['reason'])
+                     for row in (state.get('evidence_candidates') or {}).get('sentences', ())
+                     for candidate in row.get('review_candidates', ())}
+    pairs, notes, unsure = [], {}, []
+
+    def add(found, item):
+        if item not in found:
+            found.append(item)
+
+    raised = [f for f in issues.get('conflicts', ()) if f.message != DIFFERENT_WORDS
+              and (f.claim, f.excerpt, f.message) not in open_question]
+    for _, left, right in shown.get('conflicts', ()):
+        pair = (left['title'], left['excerpt']), (right['title'], right['excerpt'])
+        if raised or _disagree(left['excerpt'], right['excerpt']) or _disagree(right['excerpt'], left['excerpt']):
+            add(pairs, pair)
+        else:
+            for passage in pair:
+                add(unsure, passage)
+    listed = {passage for pair in pairs for passage in pair}
     for finding in issues.get('conflicts', ()):
-        pairs = grouped.setdefault(finding.message, [])
-        pair = (finding.claim, finding.excerpt, finding.source)
-        if finding.claim and finding.excerpt and pair not in pairs:
-            pairs.append(pair)
-    return list(grouped.items())
+        if finding.message == DIFFERENT_WORDS and shown.get('conflicts'):
+            continue  # 그 짝은 위에서 넣었다
+        passage = (finding.source, finding.excerpt)
+        if (finding.claim, finding.excerpt, finding.message) in open_question:
+            mine = chosen.get(finding.claim)
+            if mine and mine['title'] == finding.source and titles.count(finding.source) == 1:
+                add(unsure, passage)  # 문장의 근거와 같은 자료라 '자료 간' 차이가 아니다
+            elif passage not in listed and _disagree(mine['excerpt'] if mine else finding.claim, finding.excerpt):
+                add(pairs, ((mine['title'], mine['excerpt']) if mine else ('원고', finding.claim), passage))
+            elif passage not in listed:
+                add(unsure, passage)
+            continue
+        found = notes.setdefault(finding.message, [])
+        if finding.claim and finding.excerpt and passage not in listed:
+            add(found, (finding.claim, finding.excerpt, finding.source))
+    return pairs, list(notes.items()), unsure
+
+
+def _render_conflicts(state, shown, issues):
+    import streamlit as st
+
+    sources = state.get('manual_sources', [])
+    pairs, notes, unsure = conflict_view(state, shown, issues)
+    text = lambda value: short_citations(value, (), sources)[0]
+    if pairs:
+        st.warning(f'자료끼리 다르게 말할 수 있는 곳 {len(pairs)}곳입니다. 같은 대상인데 내용이 다르면 "상충 있음"을 누르세요.')
+    for (left, first), (right, second) in pairs:
+        render_pair(text(first), text(second), labels=(escape(_clip(left, 40)), escape(_clip(right, 40))))
+    for message, found in notes:
+        st.warning(message)
+        for claim, excerpt, source in found:
+            render_pair(text(claim), text(excerpt), labels=('원고', escape(_clip(source, 40)) or '원문'))
+        if not found and not pairs:
+            st.caption('함께 보여 줄 구절이 없습니다. 위 문장별 대조에서 본 내용으로 판단하세요.')
+    if not pairs and not notes:
+        st.markdown('등록한 자료가 1건이라 서로 비교할 자료가 없습니다. "상충 없음"을 누르세요.' if len(sources) == 1 else
+                    '앱이 자료끼리 다르게 말하는 곳을 찾지 못했습니다. 직접 본 것도 없으면 "상충 없음"을 누르세요.')
+    if unsure:
+        with st.expander(f'비슷한 이야기를 하는 구절 {len(unsure)}개 (다른 값은 못 찾음)'):
+            for source, excerpt in unsure:
+                st.markdown(f'**{escape(_clip(source, 40))}** · {highlighted(excerpt)}')
+    with st.expander('상충이 무엇인가요?'):
+        st.caption(CONFLICT_GUIDE)
 
 
 def _clip(text, size):
@@ -688,7 +756,7 @@ def _render_assisted(state, epoch, rows, judged, data, waiting_commentary, guard
     hidden = assisted_review.render_passed(
         state, rows, judged, data.get('assisted', ()), checked, guard=guard, accept=accept,
         undo=lambda: undo_assisted(state, epoch),
-        blocked='위의 "해설로 확인"을 먼저 처리하세요. 나중에 누르면 판정이 초기화됩니다.' if waiting_commentary else '')
+        blocked=f'위의 "먼저 할 일"에서 "{COMMENTARY_LABEL}"를 누르면 여기에 한 번에 처리하는 버튼이 나옵니다.' if waiting_commentary else '')
     if hidden:
         rest = [row for row in rows if row['sentence']['sentence_id'] not in hidden]
         waiting = sum(row['sentence']['sentence_id'] not in judged for row in rest)
@@ -703,7 +771,6 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
     edit(widget_key, sentence_id, context)는 문장 바로 고치기, relink()는 근거 다시 연결(둘 다 로컬) 콜백이다."""
     import streamlit as st
     from final_review import REASONS
-    from review_comparison import render_pair
     from workspace_ui import VISIT, action_button, guarded, widget_key
     import assisted_review
     import subscription_review
@@ -769,13 +836,15 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
         eligible = commentary_candidates(state, spans(state.get('draft', ''))) if rows is not None else []
         explained = explained_count(state)
         if eligible:
-            st.markdown(f'**해설·의견 문장 {len(eligible)}개** · 숫자·인용·고유명이 없어 해설로 볼 수 있는 문장입니다.')
-            for _, text in eligible:
-                st.text('· ' + text)
-            st.caption('사실을 주장하는 문장이 섞여 있으면 누르지 말고 원고를 고치세요. 누르면 아래 판정이 초기화됩니다.')
             from review_scope import confirm_commentary
-            action_button(st.button, '해설로 확인', key='simple_commentary_' + epoch,
-                          on_click=confirm_commentary, args=(state, [start for start, _ in eligible]))
+            with st.container(border=True):
+                st.markdown(f'**먼저 할 일** · 아래 {len(eligible)}문장이 느낌·의견·마무리 말인지 읽어 주세요. 사실 주장이 없으면 원문과 대조하지 않아도 됩니다.')
+                for _, text in eligible:
+                    st.text('· ' + text)
+                action_button(st.button, COMMENTARY_LABEL, key='simple_commentary_' + epoch, type='primary',
+                              on_click=confirm_commentary, args=(state, [start for start, _ in eligible]))
+                st.caption('사실 주장이 섞여 있으면 누르지 말고 "3. 원고 만들기"에서 그 문장에 출처를 붙이거나 문장을 지우세요. '
+                           '이미 누른 "일치" 판정이 있으면 이 버튼을 누를 때 초기화됩니다.')
         if explained:
             st.caption(f'해설·안내로 확인된 문장 {explained}개는 대조에서 제외했습니다.')
         if rows is None:
@@ -873,19 +942,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                                      key=widget_key(state, f'simple_full_source_{epoch}'))
                 st.text(next(s['text'] for s in sources if s['source_id'] == shown))
         st.markdown('**자료 간 상충**')
-        findings = conflict_findings(issues)
-        if findings:
-            st.caption(CONFLICT_GUIDE)
-            for message, pairs in findings:
-                st.warning(message)
-                for claim, excerpt, source in pairs:
-                    render_pair(short_citations(claim, (), sources)[0], excerpt,
-                                labels=('원고', '원문 발췌 · ' + source if source else '원문 발췌'),
-                                source_first=True)
-                if not pairs:
-                    st.caption('앱이 함께 보여 줄 문장·원문 구절이 없는 의견입니다. 위 ② 문장별 대조에서 본 내용으로 판단하세요.')
-        else:
-            st.caption(NO_CONFLICT_GUIDE)
+        _render_conflicts(state, prepared_view[3][0], issues)
         conflicts = conflict_verdict(data, issues)
         line = st.container(horizontal=True)
         line.button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),

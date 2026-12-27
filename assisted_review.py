@@ -125,11 +125,12 @@ def render_passed(state, rows, judged, assisted, checked, *, guard, accept, undo
     with st.container(border=True):
         if checked.ready:
             st.markdown(f'**AI 통과 문장 {len(checked.ready)}개** · Claude와 앱 점검이 모두 문제를 찾지 못했습니다.')
-            st.caption('문장을 고치면 AI 의견이 지워지니 이 버튼을 먼저 누르세요. AI도 틀릴 수 있으니 게시 전에 원고 전체를 한 번 읽어 주세요.')
-            st.button(f'AI 통과 문장 {len(checked.ready)}개 모두 일치로 처리', key=widget_key(state, 'simple_accept_assisted'),
-                      type='primary', disabled=bool(blocked), on_click=guard(accept, dict(checked.ready)))
             if blocked:
-                st.caption(blocked)
+                st.warning(blocked)
+            else:
+                st.caption('문장을 고치면 AI 의견이 지워지니 이 버튼을 먼저 누르세요. AI도 틀릴 수 있으니 게시 전에 원고 전체를 한 번 읽어 주세요.')
+                st.button(f'AI 통과 문장 {len(checked.ready)}개 모두 일치로 처리', key=widget_key(state, 'simple_accept_assisted'),
+                          type='primary', on_click=guard(accept, dict(checked.ready)))
         if accepted:
             line = st.container(horizontal=True, vertical_alignment='center')
             line.markdown(f'AI 통과 문장 {len(accepted)}개를 "일치"로 처리했습니다.')

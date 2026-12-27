@@ -113,7 +113,7 @@ class CarryOverTests(unittest.TestCase):
         self.assertIn(f'② 문장 대조 {len(rows) - carried}건', todo)
         self.assertIn('② 자료 간 상충 확인', todo)
         self.assertIn('③ ' + fr.ITEMS['privacy'] + ' 확인', todo)
-        self.assertIn('③ ' + fr.ITEMS['draft'] + ' 확인', todo)
+        self.assertIn('③ 최종 원고 확인', todo)
         self.assertFalse(any(t.startswith('① 출처 확인') for t in todo))  # 자료가 그대로라 이어받음
         for row in rows:
             self.assertEqual(row['sentence']['sentence_id'] in judged, row['number'] not in near)

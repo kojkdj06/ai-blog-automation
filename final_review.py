@@ -28,6 +28,7 @@ EVIDENCE_ITEMS = frozenset(('source', 'numbers', 'dates', 'scope', 'conflicts'))
 STATE = 'final_review_session'
 ACK = 'final_single_source_ack'
 DOUBTS = 'final_review_ai_doubts'  # {(sentence text, evidence IDs): outcome}
+DIFFERENT_WORDS = '자료 간 발췌가 다릅니다. 같은 항목과 조건인지 확인하세요.'
 FIXED = 'final_review_fixed_texts'  # sentences a person judged to need a correction, until a person says otherwise
 BASIS_PREFIX = 'final_basis_'
 
@@ -426,7 +427,7 @@ def comparison_coverage(state, pairs, count, local, meaning):
                     if key not in conflict_keys:
                         shown['conflicts'].append((row, left, right))
                         conflict_keys.add(key)
-                    issues['conflicts'].append(ComparisonFinding('자료 간 발췌가 다릅니다. 같은 항목과 조건인지 확인하세요.'))
+                    issues['conflicts'].append(ComparisonFinding(DIFFERENT_WORDS))
                 else:
                     matching_sources.setdefault(sid, (row, left, right))
 

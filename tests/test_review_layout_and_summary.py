@@ -2,9 +2,13 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from case_evidence import auto_link
+from evidence_candidates import CURRENT_METHOD, build_candidates
+from final_review import ComparisonFinding, comparison_coverage
+from manual_sources import make_source
 import publication as pub
+from review_comparison import selected_pairs
 import simple_review as sr
-from final_review import ComparisonFinding
 
 
 class SourceFirstPairTests(unittest.TestCase):
@@ -46,18 +50,50 @@ class SourceFirstPairTests(unittest.TestCase):
             self.assertEqual(highlighted(text), shown)
 
 
-class ConflictFindingTests(unittest.TestCase):
-    def test_groups_by_message_with_pairs_once(self):
-        a = ComparisonFinding('명칭 차이', '원고 A', '원문 A', '서울시')
-        issues = {'conflicts': [a, a, ComparisonFinding('명칭 차이', '원고 B', '원문 B', '행안부'),
-                                ComparisonFinding('AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.')]}
-        grouped = sr.conflict_findings(issues)
-        self.assertEqual([m for m, _ in grouped], ['명칭 차이', 'AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.'])
-        self.assertEqual(grouped[0][1], [('원고 A', '원문 A', '서울시'), ('원고 B', '원문 B', '행안부')])
-        self.assertEqual(grouped[1][1], [])
+class ConflictViewTests(unittest.TestCase):
+    """'자료 간 상충' 칸: 다르게 말할 수 있는 곳은 늘 보이고, 같은 대상인지만 모르는 구절은 접는다."""
 
-    def test_empty(self):
-        self.assertEqual(sr.conflict_findings({'conflicts': []}), [])
+    def view(self, second, first='가상 청년 월세 사업은 청년에게 월 20만 원을 지원한다.'):
+        sources = [make_source('가상 안내', '가상시', url='https://www.example.go.kr/a', published_at='2026-12-01', text=first),
+                   make_source('가상 보도자료', '가상도', url='https://www.example.go.kr/b', published_at='2026-12-02', text=second)]
+        draft = f'가상 청년 월세 사업은 청년에게 월 20만 원을 지원합니다 [자료 ID: {sources[0]["source_id"]}].'
+        state = dict(draft=draft, draft_title='가상 청년 월세', manual_sources=sources, evidence_candidates=auto_link(
+            build_candidates(draft, sources, '가상 청년 월세', method=CURRENT_METHOD)))
+        pairs, count = selected_pairs(state)
+        shown, _, _, issues, _ = comparison_coverage(state, pairs, count, None, None)
+        return sr.conflict_view(state, shown, issues), issues
+
+    def test_another_amount_in_another_source_is_always_shown_side_by_side(self):
+        (pairs, _, unsure), issues = self.view('가상 청년 월세 사업은 청년에게 월 25만 원을 지원한다.')
+        self.assertTrue(issues['conflicts'])
+        self.assertEqual([[name for name, _ in pair] for pair in pairs], [['가상 안내', '가상 보도자료']])
+        self.assertIn('25만', pairs[0][1][1])
+        self.assertFalse(any('25만' in text for _, text in unsure))
+
+    def test_the_same_amount_is_only_counted(self):
+        (pairs, notes, unsure), issues = self.view('가상 청년 월세 사업은 모든 청년에게 월 20만 원을 지원한다.')
+        self.assertTrue(issues['conflicts'])
+        self.assertEqual((pairs, notes), ([], []))
+        self.assertIn('가상 보도자료', [name for name, _ in unsure])
+
+    def test_a_passage_that_only_says_less_is_folded(self):
+        (pairs, notes, unsure), _ = self.view('가상 청년 주거 사업은 월세 20만 원 상당을 돕는다.')
+        self.assertEqual((pairs, notes), ([], []))
+
+    def test_an_opposite_limit_is_not_folded(self):
+        self.assertTrue(sr._disagree('5명 이상 모집', '5명 이하 모집'))
+        self.assertFalse(sr._disagree('5명 이상 모집', '5명 이상 뽑음'))
+
+    def test_a_denial_in_the_other_source_is_not_folded(self):
+        (pairs, _, _), _ = self.view('가상 청년 월세 사업은 청년에게 월 20만 원을 지원하지 않는다.')
+        self.assertTrue(any('않는다' in text for pair in pairs for _, text in pair))
+
+    def test_a_doubt_the_ai_or_the_app_raised_is_never_folded(self):
+        doubt = ComparisonFinding('AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.')
+        named = ComparisonFinding('모르는 새 문구', '원고', '구절', '가상 자료')
+        pairs, notes, unsure = sr.conflict_view({}, {}, {'conflicts': [doubt, named, named]})
+        self.assertEqual(notes, [(doubt.message, []), (named.message, [('원고', '구절', '가상 자료')])])
+        self.assertEqual((pairs, unsure), ([], []))
 
 
 class SummaryDanglingTests(unittest.TestCase):

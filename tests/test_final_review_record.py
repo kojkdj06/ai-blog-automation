@@ -90,7 +90,7 @@ class SavedReviewTests(unittest.TestCase):
         self.assertEqual(status(fresh), 'hold')
         session = fr.synchronize(fresh)
         todo, _, judged = sr.progress(fresh, session, issues_of(fresh))
-        self.assertEqual(todo, ['③ 최종 원고 확인 확인'])
+        self.assertEqual(todo, ['③ 최종 원고 확인'])
         self.assertEqual(judged, state[sr.STATE]['rows'])
         self.assertTrue(sr.set_check(fresh, session.epoch, 'draft', True))
         self.assertEqual(sr.commit(fresh, session.epoch), (True, 'recorded'))

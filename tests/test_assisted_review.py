@@ -402,8 +402,11 @@ class ScreenTests(unittest.TestCase):
         app = self.open(ON, commentary=True)
         self.click(app, sub.RUN_LABEL)
         self.finish(app)
-        bundle = next(b for b in app.button if b.label.startswith('AI 통과 문장'))
-        self.assertTrue(bundle.disabled)
+        bundled = lambda: [b.label for b in app.button if b.label.startswith('AI 통과 문장')]
+        self.assertEqual(bundled(), [])  # 꺼진 버튼 대신 먼저 할 일을 알려 준다
+        self.assertTrue(any('먼저 할 일' in w.value for w in app.warning))
+        self.click(app, sr.COMMENTARY_LABEL)
+        self.assertEqual(len(bundled()), 1)
 
 
 if __name__ == '__main__':
