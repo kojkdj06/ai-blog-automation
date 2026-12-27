@@ -16,12 +16,11 @@ import json
 import re
 
 import claim_points
-from case_evidence import MARKER, direction_agrees
+from case_evidence import MARKER, claim_core, coverage, direction_agrees
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
 from final_review import (DIFFERENT_WORDS, EVIDENCE_ITEMS, FIXED, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
 from final_review_display import compare_claim, privacy_findings
-from numeric_analysis import numeric_values
 from review_comparison import colored, comparison_topics, escape, highlighted, marked, render_pair, selected_pairs
 from review_scope import commentary_candidates, doubted_texts, sentence_scope
 
@@ -394,18 +393,55 @@ def progress(state, session, issues):
     return todo, fixes, judged
 
 
+COMPARED_UNITS = frozenset(('money', 'date', 'year', '%', '%p', '명', '가구', '세대', '세', '개월', '년', '일', '주', '시간'))
+SAME_TOPIC = 0.45  # 숫자를 뺀 글자가 이만큼 겹치면 같은 대상으로 보고 두 구절을 바로 펼친다. 못 미쳐도 한 줄로는 늘 보인다
+
+
+def _other_values(text, against):
+    """text에 있는 값 중 against에 같은 종류의 값은 있지만 같은 값은 없는 것."""
+    def same(left, right):
+        if left.unit == right.unit == 'date':
+            return left.value[0] == right.value[0] and (left.value[1] == right.value[1] or None in (left.value[1], right.value[1]))
+        return left.unit == right.unit and left.value == right.value
+
+    others = claim_points.quantities(against)
+    return [q for q in claim_points.quantities(text) if q.unit in COMPARED_UNITS and any(q.unit == o.unit for o in others)
+            and not any(same(q, o) for o in others)]
+
+
+def _opposite(first, second):
+    """늘고 줄음·부정이 다르거나 이상·이하 같은 표현이 다름."""
+    limits = lambda text: set(re.findall('이상|이하|미만|초과', text))
+    return not direction_agrees(first, second) or not direction_agrees(second, first) or bool(
+        limits(first) and limits(second) and limits(first) != limits(second))
+
+
 def _disagree(first, second):
     """두 글이 다르게 말할 수 있는 표시가 있는지: 같은 종류의 값(금액·날짜·비율 등)이 다름, 늘고 줄음·부정, 이상·이하 같은 표현."""
-    left, right = numeric_values(first), numeric_values(second)
-    limits = lambda text: set(re.findall('이상|이하|미만|초과', text))
-    return (any(not set(left[kind]) <= set(right[kind]) for kind in left.keys() & right.keys())
-            or not direction_agrees(first, second) or bool(limits(first) and limits(second) and limits(first) != limits(second)))
+    return bool(_other_values(first, second) or _other_values(second, first) or _opposite(first, second))
+
+
+def _clearly_disagree(first, second):
+    """같은 대상으로 보이고, 양쪽에 서로 없는 값이 있거나 방향이 반대인지. 펼쳐 보일지만 정한다."""
+    plain = lambda text: re.sub(r'\d[\d,.]*', ' ', claim_core(text))
+    same_topic = max(coverage(plain(first), plain(second)), coverage(plain(second), plain(first))) >= SAME_TOPIC
+    left, right = _other_values(first, second), _other_values(second, first)
+    return same_topic and (bool({q.unit for q in left} & {q.unit for q in right}) or _opposite(first, second))
+
+
+def _difference(first, second):
+    """한 줄에 적을 다른 점: second에만 있는 값. 없으면 무엇이 다른지."""
+    values = list(dict.fromkeys(q.text for q in _other_values(second, first)))
+    if values:
+        return values
+    return ['값이 일부만 있음'] if _other_values(first, second) else ['늘고 줄음·부정·이상/이하 표현이 다름']
 
 
 def conflict_view(state, shown, issues):
     """'자료 간 상충' 칸에 보일 것. 판정과 완료 조건은 바꾸지 않는다.
 
-    pairs: 서로 다르게 말할 수 있는 두 구절 [((이름, 글), (이름, 글))], notes: 그 밖의 의심 [(문구, [(원고, 구절, 자료명)])].
+    pairs: 펼쳐 보일 두 구절 [((이름, 글), (이름, 글))], notes: 그 밖의 의심 [(문구, [(원고, 구절, 자료명)])].
+    lines: 다른 표시는 있지만 다른 대상이거나 한쪽이 덜 말한 것 같은 구절 [((이름, 글), [(이름, 글)])]. 앞 구절마다 한 줄로 늘 보인다.
     unsure: 같은 대상인지 모르거나 말만 다르고 _disagree의 표시는 없는 구절 [(자료명, 구절)]. 이것만 접어서 보인다.
     AI나 로컬 검토가 자료 간 충돌을 의심했으면 두 자료의 짝은 하나도 접지 않는다."""
     chosen = {sentence['text']: candidate for sentence, candidate in selected_pairs(state)[0]}
@@ -413,22 +449,28 @@ def conflict_view(state, shown, issues):
     open_question = {(row['text'], candidate['excerpt'], candidate['classification']['reason'])
                      for row in (state.get('evidence_candidates') or {}).get('sentences', ())
                      for candidate in row.get('review_candidates', ())}
-    pairs, notes, unsure = [], {}, []
+    pairs, lines, notes, unsure = [], {}, {}, []
 
     def add(found, item):
         if item not in found:
             found.append(item)
 
+    def differs(left, right):
+        if raised or _clearly_disagree(left[1], right[1]):
+            add(pairs, (left, right))
+        else:
+            add(lines.setdefault(left, []), right)
+
     raised = [f for f in issues.get('conflicts', ()) if f.message != DIFFERENT_WORDS
               and (f.claim, f.excerpt, f.message) not in open_question]
     for _, left, right in shown.get('conflicts', ()):
         pair = (left['title'], left['excerpt']), (right['title'], right['excerpt'])
-        if raised or _disagree(left['excerpt'], right['excerpt']) or _disagree(right['excerpt'], left['excerpt']):
-            add(pairs, pair)
+        if raised or _disagree(left['excerpt'], right['excerpt']):
+            differs(*pair)
         else:
             for passage in pair:
                 add(unsure, passage)
-    listed = {passage for pair in pairs for passage in pair}
+    listed = {passage for pair in pairs for passage in pair} | {p for left, found in lines.items() for p in (left, *found)}
     for finding in issues.get('conflicts', ()):
         if finding.message == DIFFERENT_WORDS and shown.get('conflicts'):
             continue  # 그 짝은 위에서 넣었다
@@ -438,33 +480,43 @@ def conflict_view(state, shown, issues):
             if mine and mine['title'] == finding.source and titles.count(finding.source) == 1:
                 add(unsure, passage)  # 문장의 근거와 같은 자료라 '자료 간' 차이가 아니다
             elif passage not in listed and _disagree(mine['excerpt'] if mine else finding.claim, finding.excerpt):
-                add(pairs, ((mine['title'], mine['excerpt']) if mine else ('원고', finding.claim), passage))
+                differs((mine['title'], mine['excerpt']) if mine else ('원고', finding.claim), passage)
             elif passage not in listed:
                 add(unsure, passage)
             continue
         found = notes.setdefault(finding.message, [])
         if finding.claim and finding.excerpt and passage not in listed:
             add(found, (finding.claim, finding.excerpt, finding.source))
-    return pairs, list(notes.items()), unsure
+    return pairs, list(lines.items()), list(notes.items()), unsure
 
 
 def _render_conflicts(state, shown, issues):
     import streamlit as st
 
     sources = state.get('manual_sources', [])
-    pairs, notes, unsure = conflict_view(state, shown, issues)
+    pairs, lines, notes, unsure = conflict_view(state, shown, issues)
     text = lambda value: short_citations(value, (), sources)[0]
     if pairs:
-        st.warning(f'자료끼리 다르게 말할 수 있는 곳 {len(pairs)}곳입니다. 같은 대상인데 내용이 다르면 "상충 있음"을 누르세요.')
+        st.warning(f'서로 다르게 말할 수 있는 곳 {len(pairs)}곳입니다. 같은 대상인데 내용이 다르면 "상충 있음"을 누르세요.')
     for (left, first), (right, second) in pairs:
         render_pair(text(first), text(second), labels=(escape(_clip(left, 40)), escape(_clip(right, 40))))
     for message, found in notes:
         st.warning(message)
         for claim, excerpt, source in found:
             render_pair(text(claim), text(excerpt), labels=('원고', escape(_clip(source, 40)) or '원문'))
-        if not found and not pairs:
+        if not found and not pairs and not lines:
             st.caption('함께 보여 줄 구절이 없습니다. 위 문장별 대조에서 본 내용으로 판단하세요.')
-    if not pairs and not notes:
+    if lines:
+        st.markdown(f'아래 {len(lines)}줄은 값이나 표현이 다르지만, 앱이 보기에 **다른 대상이거나 한쪽이 덜 말한 곳**입니다. '
+                    '앱의 짐작이 틀릴 수 있으니 훑어보고, 같은 대상을 다르게 말하면 "상충 있음"을 누르세요.')
+    for (left, first), found in lines:
+        words = list(dict.fromkeys(word for _, second in found for word in _difference(first, second)))
+        shown_words = ' · '.join(words[:4]) + (f' 외 {len(words) - 4}개' if len(words) > 4 else '')
+        with st.expander(escape(f'{_clip(claim_core(text(first)), 45)} ↔ {shown_words}')):
+            st.markdown(f'**{escape(_clip(left, 40))}** · {highlighted(text(first))}')
+            for source, second in found:
+                st.markdown(f'**{escape(_clip(source, 40))}** · {highlighted(text(second))}')
+    if not pairs and not lines and not notes:
         st.markdown('등록한 자료가 1건이라 서로 비교할 자료가 없습니다. "상충 없음"을 누르세요.' if len(sources) == 1 else
                     '앱이 자료끼리 다르게 말하는 곳을 찾지 못했습니다. 직접 본 것도 없으면 "상충 없음"을 누르세요.')
     if unsure:
