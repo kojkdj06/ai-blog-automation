@@ -130,6 +130,21 @@ class RealStepsTests(unittest.TestCase):
             self.assertEqual(self.steps.remaining()['generate'], before - 1)
             self.assertEqual(ad.quota_problem(self.steps), '')
 
+    def test_a_day_that_gemini_would_refuse_stops_before_the_search(self):
+        for case in ('rate_limited', 'output tokens'):
+            with self.subTest(case):
+                ledger = use_gemini(self)
+                limits = dict(gemini_usage.APP_LIMITS)
+                if case == 'output tokens':
+                    limits['output_tpd'] = 4096 * 2 + 100
+                with patch('gemini_usage.ledger_path', return_value=ledger), \
+                        patch.dict(gemini_usage.APP_LIMITS, limits), patch('tavily_free.usage', return_value=(0, 100)):
+                    self.assertEqual(ad.quota_problem(self.steps), '')
+                    gemini_usage.reserve(ledger, gemini_usage.configuration(), purpose='generation', request_id='r',
+                                         digest='d', input_reserve=1, output_reserve=4096)
+                    gemini_usage.settle(ledger, 'r', 'rate_limited' if case == 'rate_limited' else 'succeeded')
+                    self.assertIn('generate', ad.quota_problem(self.steps))
+
     def test_search_off_makes_no_provider_call(self):
         with patch('tavily_free.availability', return_value=(False, '꺼짐')), \
                 patch('research.get_search_provider') as provider:

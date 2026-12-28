@@ -75,6 +75,14 @@ class AutoDailyTests(unittest.TestCase):
     def run_once(self, steps, now=NOON, **kwargs):
         return ad.run_once(self.store, steps, now=now, **kwargs)
 
+    def test_a_topic_that_never_became_a_draft_can_be_queued_again(self):
+        self.assertEqual(self.run_once(Counting(fail='search'))['status'], 'failed')
+        self.store.set_queue(['가상 청년수당 정리'])
+        again = self.run_once(Counting(), now=NOON + timedelta(days=1))
+        self.assertEqual((again['status'], again['skipped']), ('passed', []))
+        self.store.set_queue(['가상 청년수당 정리'])
+        self.assertEqual(self.run_once(Counting(), now=NOON + timedelta(days=2))['status'], 'no_topic')
+
     def test_one_topic_runs_through_and_passes_within_budget(self):
         steps = Counting()
         record = self.run_once(steps)
@@ -161,7 +169,7 @@ class AutoDailyTests(unittest.TestCase):
         self.assertTrue(any('자동 연결되지 않은' in reason for reason in record['reasons']))
 
     def test_bad_duplicate_and_blocked_topics_are_skipped_locally(self):
-        self.store.set_history([dict(date='2026-12-01', topic='가상 청년수당 정리 안내', status='passed')])
+        self.store.set_history([dict(date='2026-12-01', topic='가상 청년수당 정리 안내', status='passed', drafted=True)])
         self.store.set_queue(['가상 청년수당 정리', '연락처 010-1234-5678 정리', '근무지명 업무 정리', '가상 주거 지원 정리'])
         steps = Counting()
         record = self.run_once(steps, blocked_words=('근무지명',))

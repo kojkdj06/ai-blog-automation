@@ -25,6 +25,7 @@ class RealSteps:
 
     # ------------------------------------------------------------ 남은 양(읽기만)
     def remaining(self, now=None):
+        import gemini_operating
         import gemini_usage
         import tavily_free
         now = now or datetime.now(timezone.utc)
@@ -38,9 +39,11 @@ class RealSteps:
             confirmed = gemini_usage.configuration(now)
             # 사용 건수에는 결과를 모르는(미확정) 요청도 들어 있다. 미확정 기록은 풀리지 않으므로, 하나라도 있으면
             # 멈추게 하면 응답 시간 초과 한 번으로 자동 초안이 영영 멈춘다.
-            daily, monthly, _ = gemini_usage.snapshot(gemini_usage.ledger_path(), now)
-            left['generate'] = max(0, min(confirmed.limits['rpd'] - daily,
-                                          confirmed.limits['requests_month'] - monthly))
+            # 토큰 한도나 오늘의 429 기록으로 거부될 날이면 검색과 주제를 쓰기 전에 멈춘다.
+            left['generate'] = gemini_usage.sends_left(
+                gemini_usage.ledger_path(), confirmed, now=now,
+                input_reserve=gemini_operating.MAX_INPUT['generation'],
+                output_reserve=gemini_operating.LIMITS['generation'])
         except Exception:
             pass
         return left

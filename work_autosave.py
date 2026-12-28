@@ -78,12 +78,12 @@ def latest_copy(data_dir, name):
     return (folder / names[-1], datetime.strptime(names[-1], '%Y%m%d_%H%M%S_%f.json')) if names else None
 
 
-def latest_work(data_dir):
+def latest_work(data_dir, *, skip_suffix=None):
     """마지막으로 바뀐 작업 파일의 (이름, 바뀐 시각 ns). 없으면 None."""
     found = []
     try:
         for path in data_dir.glob('*.json'):
-            if path.is_file():
+            if path.is_file() and not (skip_suffix and path.name.endswith(skip_suffix)):
                 found.append((path.stat().st_mtime_ns, path.name))
     except OSError:
         return None

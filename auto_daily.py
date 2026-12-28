@@ -47,6 +47,7 @@ DUPLICATE_OVERLAP = 0.6
 # 사람이 주 1회 남기는 자동 실행 허용(Gemini 무료 등급·결제 미연결, Tavily 무료 요금제 확인 포함). 실행 파일이 쓴다.
 PERMIT_FILE = 'permit.json'
 PERMIT_DAYS = 7
+STUCK_HOURS = 2
 BLOCKED_WORDS_FILE = 'blocked-words.txt'
 SUMMARY_FILE = '오늘의-자동-초안.txt'
 
@@ -62,7 +63,7 @@ STATUS_TEXT = {
     'blocked': '이전 실행 기록을 확인해야 해서 시작하지 않음',
     'quota_low': '남은 사용량이 부족해 시작하지 않음',
     'not_permitted': '주 1회 자동 실행 허용이 없거나 만료돼 시작하지 않음',
-    'interrupted': '중단된 실행(사람이 --resolve-running으로 정리함) · 그날은 다시 시도하지 않음',
+    'interrupted': '중단된 실행(사람이 정리함) · 그날은 다시 시도하지 않음',
 }
 
 
@@ -121,11 +122,21 @@ class Store:
             raise AutoDailyError('STORE', 'queue.json의 주제는 글자여야 합니다.')
         return topics
 
-    def replace_queue(self, topics):
-        """앱 화면에서 사람이 고친 목록으로 바꾼다. 실행 중(잠금)에는 바꾸지 않는다."""
+    def stuck(self, now=None):
+        """끝나지 않은 채 멈춘 실행이 있는지. 잠금은 예약의 최대 실행 시간(30분)을 넉넉히 넘긴 것만 멈춘 것으로 본다."""
+        try:
+            locked = datetime.fromtimestamp(self._path('run.lock').stat().st_mtime, timezone.utc)
+        except FileNotFoundError:
+            return any(run.get('status') == 'running' for run in self.history())
+        return (now or datetime.now(timezone.utc)) - locked > timedelta(hours=STUCK_HOURS)
+
+    def replace_queue(self, topics, expected):
+        """앱 화면에서 사람이 고친 목록으로 바꾼다. 실행 중이거나 화면에 보이던 목록(expected)이 아니면 바꾸지 않는다."""
         if not self.acquire():
             raise AutoDailyError('LOCKED', '자동 초안이 실행 중이라 저장하지 않았습니다. 잠시 뒤 다시 누르세요.')
         try:
+            if self.queue() != expected:
+                raise AutoDailyError('CHANGED', '그 사이 주제 목록이 바뀌었습니다. 새 목록을 보고 다시 고쳐 주세요.')
             self.set_queue(' '.join(topic.split()) for topic in topics if topic.strip())
         finally:
             self.release()
@@ -399,7 +410,8 @@ def run_once(store, steps, *, now=None, blocked_words=(), work_dir=None):
                   used={}, started=(now or datetime.now(timezone.utc)).isoformat(timespec='seconds'))
     if not store.acquire():
         record.update(status='blocked', reasons=['잠금 파일(run.lock)이 남아 있습니다. 다른 실행이 진행 중이거나 비정상 '
-                                                 '종료됐습니다. 확인 후 --unlock으로 풀어 주세요.'])
+                                                 '종료됐습니다. 2시간이 지나도 그대로면 앱 1단계 "하루 1편 자동 초안"에서 '
+                                                 '"멈춘 실행 정리"를 누르세요.'])
         store.save_result(record)
         return record
     try:
@@ -408,8 +420,8 @@ def run_once(store, steps, *, now=None, blocked_words=(), work_dir=None):
             record.update(status='already_done', reasons=['오늘(한국 날짜) 실행 기록이 이미 있습니다.'])
             return record
         if any(run.get('status') == 'running' for run in runs):
-            record.update(status='blocked', reasons=['이전 실행이 끝나지 않은 채 남아 있습니다. 사용량 원장을 확인한 뒤 '
-                                                     '--resolve-running으로 그 기록을 \'중단됨\'으로 정리하세요.'])
+            record.update(status='blocked', reasons=['이전 실행이 끝나지 않은 채 남아 있습니다. 앱 1단계 '
+                                                     '"하루 1편 자동 초안"에서 "멈춘 실행 정리"를 누르세요.'])
             store.save_result(record)
             return record
         problem = quota_problem(steps)
@@ -417,7 +429,8 @@ def run_once(store, steps, *, now=None, blocked_words=(), work_dir=None):
             record.update(status='quota_low', reasons=[problem])
             store.save_result(record)
             return record
-        used = [run['topic'] for run in runs if run.get('topic')]
+        # 원고가 나온 주제만 '이미 다룬 주제'다. 검색 실패 등으로 원고가 없던 주제는 사람이 다시 넣을 수 있다.
+        used = [run['topic'] for run in runs if run.get('drafted')]
         topic, skipped, rest = pick_topic(store.queue(), used, blocked_words)
         record['skipped'] = [dict(topic=t, reason=r) for t, r in skipped]
         if topic is None:
@@ -445,10 +458,11 @@ def run_once(store, steps, *, now=None, blocked_words=(), work_dir=None):
                           code='UNKNOWN')
         if record['status'] == 'failed' and made.get('draft'):
             record['reasons'].append('원고는 만들어져 결과 폴더에 남겼습니다(앱에서 사람이 검토).')
+        record['drafted'] = bool(made.get('draft'))
         if made.get('draft') and work_dir is not None:
             try:
                 record['work_file'] = save_work(work_dir, topic, made, now)
-            except (OSError, ValueError):
+            except Exception:  # 어떤 오류든 이미 받은 원고는 아래 결과 폴더에 남긴다
                 record['reasons'].append('앱 작업 파일을 만들지 못했습니다. 원고는 결과 폴더에 있습니다.')
         record['ai_review'] = AI_REVIEW_NOTE
         record['used'] = dict(budget.used)

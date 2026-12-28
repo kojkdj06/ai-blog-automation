@@ -1717,22 +1717,31 @@ def render_resume():
     latest = work_autosave.latest_work(data_dir)
     if latest is None:
         return
+    offer_resume(latest, 'autosave_resume')
+    if latest[0].endswith(auto_daily.WORK_SUFFIX):  # an automatic draft must not hide what the person was writing
+        own = work_autosave.latest_work(data_dir, skip_suffix=auto_daily.WORK_SUFFIX)
+        if own is not None:
+            offer_resume(own, 'autosave_resume_own')
+
+
+def offer_resume(latest, slot):
+    state = st.session_state
     name, changed = latest
-    if state.get('autosave_resume', (None,))[0] != latest:
+    if state.get(slot, (None,))[0] != latest:
         try:
             data = read_work(data_dir / name)
             title = data.get('v0.2', {}).get('draft_title') or data['블로그 주제'] or '제목 없음'
         except (OSError, ValueError):
             title = None
-        state['autosave_resume'] = (latest, title)
-    title = state['autosave_resume'][1]
+        state[slot] = (latest, title)
+    title = state[slot][1]
     if title is None:
         return
     when = datetime.fromtimestamp(changed / 10**9, ZoneInfo('Asia/Seoul')).strftime('%m/%d %H:%M')
-    with ui_style.card(st, 'resume'):
-        kind = '자동 초안 · 아직 검수 전' if name.endswith(auto_daily.WORK_SUFFIX) else '마지막 작업'
+    with ui_style.card(st, 'resume' if slot == 'autosave_resume' else 'resume-own'):
+        kind = '자동 초안' if name.endswith(auto_daily.WORK_SUFFIX) else '마지막 작업'
         st.text(f'{kind} · {title} · {when} 저장')
-        action_button(st.button, '이어서 하기', key='autosave_resume_open', type='primary',
+        action_button(st.button, '이어서 하기', key=slot + '_open', type='primary',
                       on_click=resume_work, args=(name,))
 
 
@@ -1752,12 +1761,24 @@ def render_revert():
 
 
 @guard_restore_callback
-def save_auto_topics(folder):
+def save_auto_topics(folder, shown, key):
     try:
-        auto_daily.Store(folder).replace_queue(st.session_state['auto_daily_topics'].splitlines())
+        auto_daily.Store(folder).replace_queue(st.session_state[key].splitlines(), shown)
         st.session_state['auto_daily_notice'] = '주제 목록을 저장했습니다.'
     except (OSError, auto_daily.AutoDailyError) as error:
         st.session_state['auto_daily_notice'] = f'저장하지 못했습니다: {error}'
+
+
+@guard_restore_callback
+def clear_stuck_run(folder):
+    try:
+        store = auto_daily.Store(folder)
+        if store.stuck():
+            store.release()
+            auto_daily.resolve_running(store)
+        st.session_state['auto_daily_notice'] = '멈춘 실행을 정리했습니다. 다음 예약부터 다시 실행합니다.'
+    except (OSError, auto_daily.AutoDailyError) as error:
+        st.session_state['auto_daily_notice'] = f'정리하지 못했습니다: {error}'
 
 
 def render_auto_daily():
@@ -1766,15 +1787,20 @@ def render_auto_daily():
         store = auto_daily.Store(auto_daily.default_folder())
         if not store.folder.is_dir():
             return
-        topics = store.queue()
+        topics, stuck = store.queue(), store.stuck()
     except (OSError, auto_daily.AutoDailyError):
         return
     summary = store.last_summary()
     with st.expander(f'하루 1편 자동 초안 · 남은 주제 {len(topics)}개'):
         st.text(summary or '아직 실행한 기록이 없습니다.')
-        st.text_area('쓸 주제(한 줄에 하나, 위에서부터 하루 1개)', value='\n'.join(topics), key='auto_daily_topics')
+        if stuck:
+            st.warning('이전 실행이 끝나지 않은 채 멈춰 있어 자동 초안이 쉬고 있습니다(실행 중 PC가 꺼진 경우 등).')
+            action_button(st.button, '멈춘 실행 정리', key='auto_daily_clear', on_click=clear_stuck_run, args=(store.folder,))
+        # The key follows the file, so a list changed by a run or another window replaces the one on screen.
+        key = 'auto_daily_topics_' + hashlib.sha256('\n'.join(topics).encode()).hexdigest()[:12]
+        st.text_area('쓸 주제(한 줄에 하나, 위에서부터 하루 1개)', value='\n'.join(topics), key=key)
         action_button(st.button, '주제 목록 저장', key='auto_daily_save', on_click=save_auto_topics,
-                      args=(store.folder,))
+                      args=(store.folder, topics, key))
         if 'auto_daily_notice' in st.session_state:
             st.info(st.session_state.pop('auto_daily_notice'))
 

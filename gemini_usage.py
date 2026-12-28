@@ -181,6 +181,19 @@ def snapshot(path, now=None):
     return daily[0], monthly, pending
 
 
+def sends_left(path, confirmation, *, input_reserve, output_reserve, now=None):
+    """How many more requests of this size reserve() would accept today, ignoring its per-minute limits. Read-only."""
+    now = now or datetime.now(timezone.utc)
+    day, limits = now.astimezone(PACIFIC).date().isoformat(), confirmation.limits
+    with _transaction(path) as db:
+        if db.execute("SELECT 1 FROM attempts WHERE day=? AND status IN ('rate_limited','over_limit')", (day,)).fetchone():
+            return 0
+        daily, _, monthly = _totals(db, day, int(now.timestamp()) - 60, day[:7])
+    return max(0, min(limits['rpd'] - daily[0], limits['requests_month'] - monthly,
+                      (limits['input_tpd'] - daily[1]) // input_reserve,
+                      (limits['output_tpd'] - daily[2]) // output_reserve))
+
+
 def next_reset(now=None):
     """When the app's daily count starts over: the next midnight in US Pacific time (read-only, no I/O)."""
     now = now or datetime.now(timezone.utc)
