@@ -82,7 +82,7 @@ CLAUDE_TERMS = Terms(
     sources=('https://code.claude.com/docs/en/legal-and-compliance', 'https://www.anthropic.com/legal/consumer-terms',
              'https://code.claude.com/docs/en/authentication'),
     note='본인 PC·본인 구독·수정하지 않은 공식 claude 프로그램을, 본인이 버튼을 누를 때만 글 1편 분량(문장 3개씩 몇 차례) 호출. '
-         '본인 앱이 대신 호출하는 경우를 직접 허용한 문구는 없음(회색). 배포·타인 요청 대행·예약 무인 실행은 이 판단에 들어 있지 않음.')
+         '본인 앱이 대신 호출하는 경우를 직접 허용한 문구는 없음(회색). 배포·타인 요청 대행은 이 판단에 들어 있지 않고, 무인 실행(하루 1편 자동 초안)에는 쓰지 않음.')
 CLAUDE_MODEL_ALIAS = 'sonnet'  # 구독 사용량을 아끼려는 선택. 바꾸려면 코드에서만.
 CLAUDE_TIMEOUT_SECONDS = 180
 CLAUDE_MAX_BUDGET_USD = '0.50'  # 이중 안전장치: CLI가 추정한 사용액이 이 값에 닿으면 멈춘다(구독에서는 청구액이 아니라 추정치)

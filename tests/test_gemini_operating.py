@@ -189,7 +189,8 @@ class FreeGeminiTests(unittest.TestCase):
         known = {'127.0.0.1', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com',  # Blogger login and drafts
                  'api.tavily.com', 'generativelanguage.googleapis.com', 'aistudio.google.com'}
         # Links to the official terms and manuals the subscription check was judged by. The app never opens them.
-        documents = {'review_providers.py': {'code.claude.com', 'support.claude.com', 'www.anthropic.com'}}
+        documents = {'review_providers.py': {'code.claude.com', 'support.claude.com', 'www.anthropic.com'},
+                     'auto_daily.py': {'www.example.go.kr'}}  # made-up address in the --demo material, never opened
         root = Path(__file__).resolve().parents[1]
         for path in (*root.glob('*.py'), *root.glob('scripts/*.py')):
             code = path.read_text(encoding='utf-8')

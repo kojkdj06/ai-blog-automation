@@ -27,6 +27,7 @@ import streamlit as st
 from storage import (AI_REVIEW_RECORDS, WorkFileChanged, atomic_write, digest, read_work_json, read_work_snapshot,
                      replace_work)
 import work_autosave
+import auto_daily
 from source_provenance import ProvenanceError, save_provenance
 from html_extraction import HTMLExtractionError
 from fetch_policy import FetchPolicyError, validate_url
@@ -1729,7 +1730,8 @@ def render_resume():
         return
     when = datetime.fromtimestamp(changed / 10**9, ZoneInfo('Asia/Seoul')).strftime('%m/%d %H:%M')
     with ui_style.card(st, 'resume'):
-        st.text(f'마지막 작업 · {title} · {when} 저장')
+        kind = '자동 초안 · 아직 검수 전' if name.endswith(auto_daily.WORK_SUFFIX) else '마지막 작업'
+        st.text(f'{kind} · {title} · {when} 저장')
         action_button(st.button, '이어서 하기', key='autosave_resume_open', type='primary',
                       on_click=resume_work, args=(name,))
 
@@ -1747,6 +1749,34 @@ def render_revert():
                    '되돌리면 지금 상태도 남겨 두므로, 한 번 더 눌러 지금 상태로 돌아올 수 있습니다.')
         action_button(st.button, '이전 상태로 되돌리기', key='autosave_revert', on_click=revert_work,
                       args=(name, latest[0].name))
+
+
+@guard_restore_callback
+def save_auto_topics(folder):
+    try:
+        auto_daily.Store(folder).replace_queue(st.session_state['auto_daily_topics'].splitlines())
+        st.session_state['auto_daily_notice'] = '주제 목록을 저장했습니다.'
+    except (OSError, auto_daily.AutoDailyError) as error:
+        st.session_state['auto_daily_notice'] = f'저장하지 못했습니다: {error}'
+
+
+def render_auto_daily():
+    """하루 1편 자동 초안의 마지막 결과와 주제 목록. 허용 실행 파일을 한 번이라도 쓴 PC에서만 보인다. 외부 호출 없음."""
+    try:
+        store = auto_daily.Store(auto_daily.default_folder())
+        if not store.folder.is_dir():
+            return
+        topics = store.queue()
+    except (OSError, auto_daily.AutoDailyError):
+        return
+    summary = store.last_summary()
+    with st.expander(f'하루 1편 자동 초안 · 남은 주제 {len(topics)}개'):
+        st.text(summary or '아직 실행한 기록이 없습니다.')
+        st.text_area('쓸 주제(한 줄에 하나, 위에서부터 하루 1개)', value='\n'.join(topics), key='auto_daily_topics')
+        action_button(st.button, '주제 목록 저장', key='auto_daily_save', on_click=save_auto_topics,
+                      args=(store.folder,))
+        if 'auto_daily_notice' in st.session_state:
+            st.info(st.session_state.pop('auto_daily_notice'))
 
 
 def render_home_controls():
@@ -1802,6 +1832,7 @@ def render_home_controls():
         else:
             save_loaded_work(selected_file)
     render_revert()
+    render_auto_daily()
 
 
 def tavily_binding(state, topic):
