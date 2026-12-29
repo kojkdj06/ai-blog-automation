@@ -315,13 +315,39 @@ class NearCopyTests(AssistedCase):
         claim = '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용됩니다'
         self.assertEqual(self.reason(claim, '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되며, 업종에 따른 차등 적용은 없습니다.'), '')
         self.assertIn('제외', self.reason(claim, '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되지 않습니다.'))
+        self.assertTrue(self.reason(claim.replace('적용됩니다', '적용되지 않습니다'), '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되며, 업종에 따른 차등 적용은 없습니다.'))
 
-    def test_only_a_plain_number_may_stand_just_outside_the_passage(self):
-        row = '가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다.'
-        self.assertEqual(self.reason('제14차 가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다', row, 'candidate', '제14차\n' + row), '')
-        self.assertIn('제15차', self.reason('제15차 가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다', row, 'candidate', '제14차\n' + row))
-        paid = '가상 수당은 8시간에 시급을 곱한 금액입니다.'
-        self.assertIn('85,600원', self.reason('가상 수당은 8시간에 시급을 곱한 금액으로 85,600원입니다', paid, 'candidate', paid + '\n85,600원'))
+    def test_a_value_taken_from_another_place_in_the_passage_is_held(self):
+        """AI가 놓쳐도, 구절에 함께 있는 다른 값으로 바뀐 문장은 묶음에 넣지 않는다(12/29 집 PC에서 찾은 구멍)."""
+        cases = [
+            ('가상 최저시급은 10,700원이며, 하루 8시간씩 주 5일 근무하는 근로자의 가상 환산 시급은 12,840원입니다.',
+             self.CLAIM, ('12,840원', '10,700원')),
+            ('가상 최저임금은 2026년 시급 10,320원에서 2027년 시급 10,700원으로 380원 오릅니다.',
+             '가상 최저임금은 2026년 시급 10,320원에서 2027년 시급 10,700원으로 380원 오릅니다', ('10,320원', '10,700원')),
+            ('가상 위원회는 7월 14일 가상 안을 의결했고, 가상 장관은 8월 5일 가상 고시 제60호로 최종 고시했습니다. 가상 고시 제55호는 폐지합니다.',
+             '가상 장관은 8월 5일 가상 고시 제60호로 최종 고시했습니다', ('8월 5일', '7월 14일')),
+            ('가상 위원회는 7월 14일 가상 안을 의결했고, 가상 장관은 8월 5일 가상 고시 제60호로 최종 고시했습니다. 가상 고시 제55호는 폐지합니다.',
+             '가상 장관은 8월 5일 가상 고시 제60호로 최종 고시했습니다', ('제60호', '제55호')),
+            ('가상 위원회는 근로자위원, 사용자위원, 공익위원 각 9명씩 총 27명으로 구성됩니다.',
+             '가상 위원회는 근로자위원, 사용자위원, 공익위원 각 9명씩 총 27명으로 구성됩니다', ('9명', '27명')),
+        ]
+        for passage, claim, (one, two) in cases:
+            swapped = claim.replace(one, '*').replace(two, one).replace('*', two)
+            with self.subTest(swapped):
+                self.assertEqual(self.reason(claim, passage), '')
+                self.assertTrue(self.reason(swapped, passage))
+                self.assertTrue(self.reason(swapped, passage, 'candidate'))
+
+    def test_a_near_copy_with_one_different_word_is_held(self):
+        passage = '가상 의무를 어긴 사업주에게는 100만 원 이하의 가상 과태료가 부과됩니다.'
+        claim = '가상 의무를 어긴 사업주에게는 100만 원 이하의 가상 과태료가 부과됩니다'
+        self.assertEqual(self.reason(claim, passage), '')
+        self.assertIn('벌금', self.reason(claim.replace('과태료가', '벌금이'), passage))
+
+    def test_a_number_must_be_in_the_passage_itself(self):
+        paid = '가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다.'
+        for wrong in ('제12차', '제14차'):
+            self.assertIn(wrong, self.reason(f'{wrong} ' + paid[:-1], paid, 'candidate', '제12차 제14차\n' + paid))
 
     def test_a_dated_sentence_is_sent_with_the_passages_on_the_screen(self):
         self.enterContext(patch.object(sub, '_verify_public', lambda root, rows: None))

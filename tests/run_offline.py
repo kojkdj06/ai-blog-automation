@@ -51,6 +51,8 @@ def main(argv=None):
         stack.enter_context(patch('socket.socket.connect', new=local_only(_connect)))
         stack.enter_context(patch('socket.socket.connect_ex', new=local_only(_connect_ex)))
         stack.enter_context(patch.dict(os.environ, {'TAVILY_ENABLE_NETWORK': '0'}))
+        # 집 PC의 실제 자동 초안 폴더(주제 목록)가 시험 화면에 보이거나 바뀌지 않게 한다.
+        stack.enter_context(patch('auto_daily.default_folder', return_value=ROOT / 'tests' / 'no-auto-daily-folder'))
         collected_at = time.perf_counter()
         suite = (unittest.defaultTestLoader.loadTestsFromNames(args.modules) if args.modules else
                  unittest.defaultTestLoader.discover(str(ROOT / 'tests')))

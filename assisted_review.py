@@ -22,6 +22,7 @@ from wording_check import difference
 # ready: {sentence_id: option_id} 한 번에 처리할 문장과 근거 구절 / notes: {sentence_id: 직접 봐야 하는 이유(Note)}
 Checked = namedtuple('Checked', 'ready notes')
 SHOW = 'simple_show_assisted'
+PLACE = 14  # 값의 자리를 견줄 때 보는 앞뒤 글자 수
 NEAR_COPY = 0.7  # 원고 문장의 글자쌍이 이만큼 구절에 있으면 거의 같은 글로 본다
 
 
@@ -34,45 +35,77 @@ def app_reason(row, option, sources):
     cited = cited_sources(claim)
     if cited and option[4].casefold() not in cited:
         return '문장이 인용한 자료가 아닌 다른 자료에서 근거를 찾음'
-    read = _read_by_ai(row, option, source)
     for finding in claim_points.compare(claim, excerpt, sources).findings:
         kind, text = finding.point.kind, finding.point.text
-        if kind == 'number' and finding.state != 'here' and not _nearby(finding.point, read):
+        if kind == 'number' and finding.state != 'here':
             return f'AI가 근거로 든 구절에 없는 숫자·날짜: {text}'
         if kind == 'target' and finding.state != 'here' and not _whole_source_about(finding.point, excerpt, source):
             return f'AI가 근거로 든 구절에 없는 대상: {text}'
         if kind == 'name' and finding.state in ('missing', 'outside'):
             return f'원문 본문에서 찾지 못한 말: {text}'
+    moved = _in_another_place(claim_core(claim), excerpt)
+    if moved:
+        return f'구절에 비슷한 값이 여럿이라 이 값의 자리가 맞는지 앱이 확인하지 못함: {moved}'
     # '오늘'의 '늘'은 늘었다는 말이 아니다. case_evidence의 규칙을 고치면 저장된 근거 묶음과 달라져 작업 파일이 열리지 않는다.
     if not any(direction_agrees(*(re.sub('오늘|하늘', '', text) for text in (claim_core(claim), part))) for part in _parts(claim, excerpt)):
         return '늘었는지 줄었는지, 또는 "않다·제외" 같은 말이 원문 구절과 다름'
     # 앱이 이 문장의 근거로 고르지 않고 보류한 구절. 문장이 구절과 거의 같은 글이면 같은 이야기로 본다.
-    if option[3] != 'candidate' and coverage(claim_core(claim), excerpt) < NEAR_COPY:
-        return 'AI가 근거로 든 구절이 같은 사업·제도 이야기인지 앱이 확정하지 못함'
+    if option[3] != 'candidate':
+        if coverage(claim_core(claim), excerpt) < NEAR_COPY:
+            return 'AI가 근거로 든 구절이 같은 사업·제도 이야기인지 앱이 확정하지 못함'
+        # 한 낱말만 달라도('과태료'와 '벌금') 다른 말이 될 수 있다.
+        absent = [point.text for point in claim_points.points(claim_core(claim)) if point.kind == 'word' and not claim_points.locate(point, excerpt)]
+        if absent:
+            return f'AI가 근거로 든 구절에 없는 말: {absent[0]}'
     return difference(claim_core(claim), excerpt, source)
 
 
-def _read_by_ai(row, option, source):
-    """AI가 이 구절과 함께 읽은 앞뒤 글까지."""
-    sentence = row['sentence']
-    candidate = next((c for c in (*sentence.get('candidates', ()), *sentence.get('review_candidates', ())) if c['candidate_id'] == option[0]), None)
-    if candidate is None or source is None:
-        return option[2]
-    radius = subscription_review.RADIUS
-    return source['text'][max(0, candidate['start'] - radius):candidate['end'] + radius]
+def _in_another_place(claim, excerpt):
+    """구절에 같은 종류의 다른 값이 있을 때, 문장의 값이 구절에서도 같은 자리(앞뒤 말)에 있는지 본다. 아니거나 가릴 수 없으면 그 값.
+
+    '최저시급은 10,700원, 환산 시급은 12,840원'에서 '환산 시급은 10,700원'이라고 쓰면 값은 구절에 있어도 자리가 다르다."""
+    def spans(text):
+        found = {}
+        for quantity in claim_points.quantities(text):
+            found.setdefault((quantity.start, quantity.end), []).append(quantity)
+        return found
+
+    there = spans(excerpt)
+    for (start, end), values in spans(claim).items():
+        same, other = [], []
+        for (left, right), group in there.items():
+            if values[0].unit in {q.unit for q in group}:
+                agrees = all(any(claim_points._same_quantity(v, q) for q in group) for v in values)
+                (same if agrees else other).append(_place_likeness((claim[:start], claim[end:]), (excerpt[:left], excerpt[right:])))
+        if same and other and max(same) <= max(other):
+            return claim[start:end]
+    return ''
 
 
-def _nearby(point, read):
-    """'제14차'·'40시간' 같은 숫자는 AI가 함께 읽은 바로 앞뒤 글에 있어도 된다. 금액·날짜·비율은 구절 안에 있어야 한다."""
-    return (not {q.unit for q in point.value} & {'money', 'date', 'year', '%', '%p'}
-            and claim_points.locate(point, read) is not None)
+def _place_likeness(first, second):
+    """값의 앞뒤 글이 얼마나 같은지. 값에 바로 붙은 말이 이어서 같을수록 크다."""
+    squash = lambda text: re.sub(r'[^가-힣A-Za-z0-9%]', '', text)
+    ends = [_range_end(*sides) for sides in (first, second)]
+    total = PLACE if ends[0] and ends[0] == ends[1] else 0
+    for a, b in ((squash(first[0])[::-1], squash(second[0])[::-1]), (squash(first[1]), squash(second[1]))):
+        a, b = a[:PLACE], b[:PLACE]
+        joined = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        total += joined + len({a[i:i + 2] for i in range(len(a) - 1)} & {b[i:i + 2] for i in range(len(b) - 1)})
+    return total
+
+
+def _range_end(before, after):
+    """값이 기간의 시작('부터', '~' 앞)인지 끝('까지', '~' 뒤)인지. 모르면 ''."""
+    if re.match(r'\.?\s*(?:\([월화수목금토일]\))?\s*(?:까지|이내)', after) or re.search(r'(?:부터|[~∼〜])\s*$', before):
+        return 'end'
+    return 'start' if re.match(r'\.?\s*(?:\([월화수목금토일]\))?\s*(?:부터|[~∼〜])', after) else ''
 
 
 def _parts(claim, excerpt):
-    """구절 전체와, 구절이 여러 말을 이어 적었으면 문장과 거의 같은 토막. '…까지 적용되며, 업종별 차등은 없습니다'의 '없'은 앞 토막의 말이 아니다."""
+    """방향을 견줄 글: 구절에서 문장과 거의 같은 토막, 없으면 구절 전체. '…까지 적용되며, 업종별 차등은 없습니다'의 '없'은 앞 토막의 말이 아니다."""
     core = claim_core(claim)
     pieces = re.split(r'(?<=[며고]),\s*|(?<=다)\.\s*|\n+', excerpt)
-    return [excerpt, *(piece for piece in pieces if piece and len(pieces) > 1 and coverage(core, piece) >= NEAR_COPY)]
+    return [piece for piece in pieces if piece and coverage(core, piece) >= NEAR_COPY] or [excerpt]
 
 
 def _whole_source_about(target, excerpt, source):

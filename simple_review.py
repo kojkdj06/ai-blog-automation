@@ -485,10 +485,10 @@ def conflict_view(state, shown, issues, seen=None, reported=()):
         if item not in found:
             found.append(item)
 
-    def answer(sentence, *candidates):
+    def answer(sentence, *candidates, ask):
         answers = [_ai_answer(seen, sentence, candidate) for candidate in candidates]
         for candidate, given in zip(candidates, answers):
-            if not given and 'candidate_id' in candidate:
+            if ask and not given and 'candidate_id' in candidate:
                 asked[sentence['sentence_id'], candidate['candidate_id']] = sentence, candidate
         return 'doubt' if 'doubt' in answers else '' if '' in answers else 'fine'
 
@@ -504,8 +504,9 @@ def conflict_view(state, shown, issues, seen=None, reported=()):
               and (f.claim, f.excerpt, f.message) not in open_question]
     for sentence, left, right in shown.get('conflicts', ()):
         pair = (left['title'], left['excerpt']), (right['title'], right['excerpt'])
-        given = answer(sentence, left, right)
-        if raised or given == 'doubt' or _disagree(left['excerpt'], right['excerpt']):
+        differ = raised or _disagree(left['excerpt'], right['excerpt'])
+        given = answer(sentence, left, right, ask=differ)  # 다른 점이 보이지 않는 구절까지 묻지는 않는다(하루 실행 횟수)
+        if differ or given == 'doubt':
             differs(*pair, given)
         else:
             for passage in pair:
@@ -522,11 +523,12 @@ def conflict_view(state, shown, issues, seen=None, reported=()):
                     or cited_sources(finding.claim) == {candidate.get('source_id', '').casefold()}):
                 add(unsure, passage)  # 문장의 근거와 같은 자료라 '자료 간' 차이가 아니다. 문장별 대조에서 본다
                 continue
-            given = answer(sentence, candidate)
             left = (mine['title'], mine['excerpt']) if mine else ('원고', finding.claim)
+            differ = _disagree(left[1], finding.excerpt)
+            given = answer(sentence, candidate, ask=differ)
             if given == 'doubt':
                 add(pairs, (left, passage))
-            elif passage not in listed and _disagree(left[1], finding.excerpt):
+            elif passage not in listed and differ:
                 differs(left, passage, given)
             elif passage not in listed:
                 add(unsure, passage)
