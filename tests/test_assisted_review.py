@@ -405,6 +405,13 @@ class ConflictTests(AssistedCase):
         opine(self.state, self.row, conflicts=['금액이 다름'])
         self.assertFalse(sr.conflicts_clear(self.state, self.view()))
 
+    def test_another_line_of_the_only_cited_source_is_not_a_conflict_between_sources(self):
+        other = '하루 6시간씩 주 5일 근무하는 가상 근로자의 환산 시급은 9,630원입니다.'
+        state = two_sources([self.CLAIM], self.CLAIM + '.\n' + other, '관계없는 다른 글입니다.')
+        pairs, count = sr.selected_pairs(state)
+        view = sr.conflicts_now(state, sr.comparison_coverage(state, pairs, count, None, None)[0], issues_of(state))
+        self.assertEqual((view.pairs, view.lines, view.asked), ([], [], []))
+
     def test_the_same_passage_is_not_asked_twice(self):
         self.answer('insufficient_evidence')
         self.assertEqual(self.view().asked, [])

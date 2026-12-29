@@ -17,7 +17,7 @@ import json
 import re
 
 import claim_points
-from case_evidence import MARKER, claim_core, coverage, direction_agrees
+from case_evidence import MARKER, cited_sources, claim_core, coverage, direction_agrees
 from claim_review import check_source_link
 from evidence_candidates import CURRENT_METHOD, spans
 from final_review import (DIFFERENT_WORDS, EVIDENCE_ITEMS, FIXED, ITEMS, OTHER_PASSAGE, apply_action, comparison_coverage, synchronize)
@@ -517,10 +517,12 @@ def conflict_view(state, shown, issues, seen=None, reported=()):
         passage = (finding.source, finding.excerpt)
         if (finding.claim, finding.excerpt, finding.message) in open_question:
             mine = chosen.get(finding.claim)
-            if mine and mine['title'] == finding.source and titles.count(finding.source) == 1:
-                add(unsure, passage)  # 문장의 근거와 같은 자료라 '자료 간' 차이가 아니다
+            sentence, candidate = open_question[finding.claim, finding.excerpt, finding.message]
+            if (mine and mine['title'] == finding.source and titles.count(finding.source) == 1
+                    or cited_sources(finding.claim) == {candidate.get('source_id', '').casefold()}):
+                add(unsure, passage)  # 문장의 근거와 같은 자료라 '자료 간' 차이가 아니다. 문장별 대조에서 본다
                 continue
-            given = answer(*open_question[finding.claim, finding.excerpt, finding.message])
+            given = answer(sentence, candidate)
             left = (mine['title'], mine['excerpt']) if mine else ('원고', finding.claim)
             if given == 'doubt':
                 add(pairs, (left, passage))
@@ -550,7 +552,7 @@ def conflicts_clear(state, view):
     return bool(subscription_review.passage_opinions(state)) and not (view.pairs or view.lines or view.notes or view.asked)
 
 
-def _render_conflicts(state, view):
+def _render_conflicts(state, view, done=False):
     import streamlit as st
 
     sources = state.get('manual_sources', [])
@@ -579,7 +581,8 @@ def _render_conflicts(state, view):
     if not pairs and not lines and not notes:
         st.markdown('등록한 자료가 1건이라 서로 비교할 자료가 없습니다. "상충 없음"을 누르세요.' if len(sources) == 1 else
                     ('AI와 앱이' if conflicts_clear(state, view) else '앱이')
-                    + ' 자료끼리 다르게 말하는 곳을 찾지 못했습니다. 직접 본 것도 없으면 "상충 없음"을 누르세요.')
+                    + ' 자료끼리 다르게 말하는 곳을 찾지 못했습니다.'
+                    + ('' if done else ' 직접 본 것도 없으면 "상충 없음"을 누르세요.'))
     if settled:
         with st.expander(f'AI가 같은 내용이거나 다른 이야기로 본 곳 {len(settled)}곳'):
             for (left, first), (right, second) in settled:
@@ -1065,7 +1068,7 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                                      key=widget_key(state, f'simple_full_source_{epoch}'))
                 st.text(next(s['text'] for s in sources if s['source_id'] == shown))
         st.markdown('**자료 간 상충**' + (' · AI 대조 후 "상충 없음"으로 처리했습니다' if data.get('conflicts_assisted') and decided else ''))
-        _render_conflicts(state, view)
+        _render_conflicts(state, view, bool(decided))
         conflicts = conflict_verdict(data, issues)
         line = st.container(horizontal=True)
         line.button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),
