@@ -63,6 +63,8 @@ def _progress(data, epoch):
     assisted = sorted(set(data.get('assisted', ())) & set(data['rows']))
     if assisted:  # 없을 때는 적지 않아, 이 칸을 모르는 이전 버전도 같은 기록을 읽는다
         progress['assisted'] = assisted
+    if data['conflicts'] and data.get('conflicts_assisted'):
+        progress['conflicts_assisted'] = True
     return progress if any(progress.values()) else None
 
 
@@ -183,10 +185,12 @@ def _read(record, data):
     progress = record['progress']
     if progress is not None:
         _need(type(progress) is dict
-              and set(progress) - {'assisted'} == {'sources', 'rows', 'conflicts', 'checks', 'carried'}
+              and set(progress) - {'assisted', 'conflicts_assisted'} == {'sources', 'rows', 'conflicts', 'checks', 'carried'}
               and type(progress['rows']) is dict)
         conflicts, seen = progress['conflicts'] or ('', '')
         _need(conflicts in ('', NO_CONFLICT, CONFLICT) and type(seen) is str)
+        together = progress.get('conflicts_assisted', False)
+        _need(type(together) is bool and (not together or conflicts == NO_CONFLICT))
         rows = {}
         for sid, row in progress['rows'].items():
             _need(type(row) is list and len(row) == 3 and type(row[0]) is str and row[1] in (MATCH, FIX)
@@ -200,7 +204,7 @@ def _read(record, data):
         sources = _texts(progress['sources'], [row['source_id'] for row in meta.get('manual_sources', [])])
         progress = dict(sources=dict.fromkeys(sources, True), rows=rows, conflicts=conflicts, conflicts_seen=seen,
                         checks=dict.fromkeys(_texts(progress['checks'], ('privacy', 'draft')), True),
-                        carried=_texts(progress['carried'], rows), assisted=assisted)
+                        carried=_texts(progress['carried'], rows), assisted=assisted, conflicts_assisted=together)
     return reviews, failed_items, overrides, doubts, fixed, progress
 
 

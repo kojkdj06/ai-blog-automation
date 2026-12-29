@@ -10,7 +10,7 @@ from collections import namedtuple
 import re
 
 import claim_points
-from case_evidence import cited_sources, claim_core, direction_agrees
+from case_evidence import cited_sources, claim_core, coverage, direction_agrees
 from final_review import FIXED
 from final_review_display import compare_claim
 from review_comparison import escape
@@ -22,6 +22,7 @@ from wording_check import difference
 # ready: {sentence_id: option_id} 한 번에 처리할 문장과 근거 구절 / notes: {sentence_id: 직접 봐야 하는 이유(Note)}
 Checked = namedtuple('Checked', 'ready notes')
 SHOW = 'simple_show_assisted'
+NEAR_COPY = 0.7  # 원고 문장의 글자쌍이 이만큼 구절에 있으면 거의 같은 글로 본다
 
 
 def app_reason(row, option, sources):
@@ -33,20 +34,45 @@ def app_reason(row, option, sources):
     cited = cited_sources(claim)
     if cited and option[4].casefold() not in cited:
         return '문장이 인용한 자료가 아닌 다른 자료에서 근거를 찾음'
+    read = _read_by_ai(row, option, source)
     for finding in claim_points.compare(claim, excerpt, sources).findings:
         kind, text = finding.point.kind, finding.point.text
-        if kind == 'number' and finding.state != 'here':
+        if kind == 'number' and finding.state != 'here' and not _nearby(finding.point, read):
             return f'AI가 근거로 든 구절에 없는 숫자·날짜: {text}'
         if kind == 'target' and finding.state != 'here' and not _whole_source_about(finding.point, excerpt, source):
             return f'AI가 근거로 든 구절에 없는 대상: {text}'
         if kind == 'name' and finding.state in ('missing', 'outside'):
             return f'원문 본문에서 찾지 못한 말: {text}'
     # '오늘'의 '늘'은 늘었다는 말이 아니다. case_evidence의 규칙을 고치면 저장된 근거 묶음과 달라져 작업 파일이 열리지 않는다.
-    if not direction_agrees(*(re.sub('오늘|하늘', '', text) for text in (claim_core(claim), excerpt))):
+    if not any(direction_agrees(*(re.sub('오늘|하늘', '', text) for text in (claim_core(claim), part))) for part in _parts(claim, excerpt)):
         return '늘었는지 줄었는지, 또는 "않다·제외" 같은 말이 원문 구절과 다름'
-    if option[3] != 'candidate':  # 앱이 이 문장의 근거로 고르지 않고 보류한 구절
+    # 앱이 이 문장의 근거로 고르지 않고 보류한 구절. 문장이 구절과 거의 같은 글이면 같은 이야기로 본다.
+    if option[3] != 'candidate' and coverage(claim_core(claim), excerpt) < NEAR_COPY:
         return 'AI가 근거로 든 구절이 같은 사업·제도 이야기인지 앱이 확정하지 못함'
     return difference(claim_core(claim), excerpt, source)
+
+
+def _read_by_ai(row, option, source):
+    """AI가 이 구절과 함께 읽은 앞뒤 글까지."""
+    sentence = row['sentence']
+    candidate = next((c for c in (*sentence.get('candidates', ()), *sentence.get('review_candidates', ())) if c['candidate_id'] == option[0]), None)
+    if candidate is None or source is None:
+        return option[2]
+    radius = subscription_review.RADIUS
+    return source['text'][max(0, candidate['start'] - radius):candidate['end'] + radius]
+
+
+def _nearby(point, read):
+    """'제14차'·'40시간' 같은 숫자는 AI가 함께 읽은 바로 앞뒤 글에 있어도 된다. 금액·날짜·비율은 구절 안에 있어야 한다."""
+    return (not {q.unit for q in point.value} & {'money', 'date', 'year', '%', '%p'}
+            and claim_points.locate(point, read) is not None)
+
+
+def _parts(claim, excerpt):
+    """구절 전체와, 구절이 여러 말을 이어 적었으면 문장과 거의 같은 토막. '…까지 적용되며, 업종별 차등은 없습니다'의 '없'은 앞 토막의 말이 아니다."""
+    core = claim_core(claim)
+    pieces = re.split(r'(?<=[며고]),\s*|(?<=다)\.\s*|\n+', excerpt)
+    return [excerpt, *(piece for piece in pieces if piece and len(pieces) > 1 and coverage(core, piece) >= NEAR_COPY)]
 
 
 def _whole_source_about(target, excerpt, source):
@@ -110,10 +136,11 @@ def _pairs(state, rows, options):
     return '\n\n'.join(lines)
 
 
-def render_passed(state, rows, judged, assisted, checked, *, guard, accept, undo, blocked):
+def render_passed(state, rows, judged, assisted, checked, *, guard, accept, undo, blocked, conflicts=False, conflicts_done=False):
     """통과 문장 묶음 버튼과 훑어보기. 아래 목록에서 숨길 문장 ID를 돌려준다.
 
-    assisted는 이미 한 번에 처리한 문장 ID, accept(ready)·undo()는 simple_review의 기록 함수, blocked는 아직 누르면 안 되는 이유(없으면 '')."""
+    assisted는 이미 한 번에 처리한 문장 ID, accept(ready)·undo()는 simple_review의 기록 함수, blocked는 아직 누르면 안 되는 이유(없으면 ''),
+    conflicts는 '상충 없음'도 함께 처리할지, conflicts_done은 이미 그렇게 처리했는지."""
     import streamlit as st
     from workspace_ui import widget_key
 
@@ -129,11 +156,12 @@ def render_passed(state, rows, judged, assisted, checked, *, guard, accept, undo
                 st.warning(blocked)
             else:
                 st.caption('문장을 고치면 AI 의견이 지워지니 이 버튼을 먼저 누르세요. AI도 틀릴 수 있으니 게시 전에 원고 전체를 한 번 읽어 주세요.')
-                st.button(f'AI 통과 문장 {len(checked.ready)}개 모두 일치로 처리', key=widget_key(state, 'simple_accept_assisted'),
+                st.button(f'AI 통과 문장 {len(checked.ready)}개 ' + ('모두 일치 · 상충 없음으로 처리' if conflicts else '모두 일치로 처리'), key=widget_key(state, 'simple_accept_assisted'),
                           type='primary', on_click=guard(accept, dict(checked.ready)))
         if accepted:
             line = st.container(horizontal=True, vertical_alignment='center')
-            line.markdown(f'AI 통과 문장 {len(accepted)}개를 "일치"로 처리했습니다.')
+            line.markdown(f'AI 통과 문장 {len(accepted)}개를 "일치"로'
+                          + (', 자료 간 상충은 "상충 없음"으로' if conflicts_done else '') + ' 처리했습니다.')
             line.button('되돌리기', key=widget_key(state, 'simple_undo_assisted'), on_click=guard(undo))
         with st.expander(f'AI 통과 문장 {len(shown)}개 훑어보기'):
             st.markdown(_pairs(state, shown, options))

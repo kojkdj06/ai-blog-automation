@@ -19,6 +19,7 @@
 from collections import namedtuple
 from datetime import datetime, timezone
 from hashlib import sha256
+from itertools import combinations
 import json
 import os
 import re
@@ -30,19 +31,21 @@ import threading
 import uuid
 
 from case_evidence import cited_sources, is_heading_line
-from claim_review import review_claims
+from claim_review import check_source_link
+from evidence_candidates import context_revision
 from final_review import FIXED
 from gemini_operating import _response_scan, _sensitive, _verify_public
 from gemini_wire import semantic_envelope
 from manual_sources import revision
 from review_providers import RUNNERS, ProviderError, get
-from semantic_review import (INSTRUCTIONS, SemanticReviewError, SemanticSourceError, build_request, parse_response,
+from semantic_review import (INSTRUCTIONS, MAX_REQUEST_BYTES, SemanticReviewError, SemanticSourceError, parse_response,
                              response_schema)
 import subscription_usage as usage
 from workspace_ui import VISIT
 
 ENV_SWITCH = 'AIBLOG_SUBSCRIPTION_REVIEW'
 MAX_SENTENCES, MAX_CANDIDATES = 3, 3
+RADIUS = 120  # 구절과 함께 보내는 앞뒤 글자 수
 MAX_STDOUT = 256 * 1024
 LOGIN_TIMEOUT = 30
 SECONDS_PER_RUN = 30  # 화면 안내용. 12/13 실제 시험 1회(3문장)가 26초
@@ -67,6 +70,16 @@ SYSTEM_SUFFIX = (' 사람은 supports_in_context가 나온 문장을 하나씩 �
                  ' business_relation과 scope_relation이 둘 다 same이 아니면 content_relation은 undetermined로 두세요.'
                  ' 인용은 context.text에서 글자·띄어쓰기를 그대로 옮기세요. reason은 중학생도 알 수 있는 200자 이내의 한국어로 쓰세요.'
                  ' 응답은 지정된 JSON 형식 하나로만 하세요. 도구를 사용하지 마세요.')
+
+
+# 자료 간 상충 의심 구절(RIVALS 묶음)에만 덧붙인다. 문장 대조에 쓰는 지시문은 실제 시험을 거친 그대로 둔다.
+RIVAL_SUFFIX = (' 이번 구절들은 문장의 근거가 아니라, 문장과 다르게 말할지도 모르는 다른 구절입니다. 구절이 문장과 같은 대상을 다르게 말하는지만 보세요.'
+                ' 같은 대상·같은 조건·같은 시기인데 값이나 뜻이 다르면 contradicts_in_context를 쓰세요.'
+                ' 대상·사례·조건·시기가 분명히 달라서 값이 다른 것(예: 하루 8시간 근무와 하루 4시간 근무)은 insufficient_evidence를 쓰세요.'
+                ' 문장이 말하는 것을 구절도 똑같이 말하면 supports_in_context를 쓰세요. 구절에 다른 정보가 더 있는 것은 괜찮습니다.'
+                ' 같은 대상인지 분명하지 않으면 undetermined를 쓰세요.')
+SENTENCES, RIVALS = 'sentences', 'rivals'
+MAX_RIVALS = 9  # 답 형식(response_schema)이 한 번에 받는 평가 수
 
 
 class SubscriptionReviewError(ValueError):
@@ -95,11 +108,13 @@ def identity(state, provider):
 
 
 def opinions(state, provider):
-    """현재 원고·자료·공급자에 맞는 AI 의견만. 하나라도 바뀌면 지운다. failed는 답을 받았지만 버린 문장과 이유."""
+    """현재 원고·자료·공급자에 맞는 AI 의견만. 하나라도 바뀌면 지운다. failed는 답을 받았지만 버린 문장과 이유.
+
+    rivals는 상충 의심 구절에 대한 의견 {(sentence_id, candidate_id): 의견}, rivals_failed는 그 답을 버린 것. 문장 판정에는 쓰지 않는다."""
     data = state.get(OPINIONS)
     current = identity(state, provider)
     if not isinstance(data, dict) or data.get('identity') != current:
-        data = dict(identity=current, items={}, failed={})
+        data = dict(identity=current, items={}, failed={}, rivals={}, rivals_failed=set())
         state[OPINIONS] = data
         state.pop(JOBS, None)
         state.pop(MESSAGE, None)
@@ -122,32 +137,48 @@ def _safe_text(text):
         return False
 
 
-def plan(state, rows, review, root):
-    """보낼 문장과 후보(문장당 최대 3개). ({sentence_id: [candidate_id]}, 못 보내는 문장 {sentence_id: 이유})."""
-    sources = {row['source_id']: row for row in state.get('manual_sources', [])}
-    public = {sid: _public(root, row) for sid, row in sources.items()}
-    by_id = {s['sentence_id']: s for s in review['sentences']}
-    selections, skipped = {}, {}
+def _entries(state, root):
+    """구절 후보 하나를 보낼 모양(앞뒤 120자 문맥 포함)으로 바꾸는 함수. 보낼 수 없는 구절이면 None."""
+    title, sources = state.get('draft_title', ''), state.get('manual_sources', [])
+    owners = {row['source_id']: row for row in sources}
+    public = {sid: _public(root, row) for sid, row in owners.items()}
+
+    def entry(sentence, candidate):
+        source = owners.get(candidate['source_id'])
+        if source is None or not public[source['source_id']] or check_source_link(candidate, sources)['status'] != 'linked':
+            return None
+        start, end = max(0, candidate['start'] - RADIUS), min(len(source['text']), candidate['end'] + RADIUS)
+        window = source['text'][start:end]
+        if not _safe_text(' '.join((title, sentence['text'], candidate['title'], candidate['excerpt'], window))):
+            return None
+        return dict(candidate_id=candidate['candidate_id'], source_id=candidate['source_id'],
+                    source_sha256=candidate['source_sha256'], source_title=candidate['title'],
+                    classification=candidate['classification']['status'],
+                    excerpt=dict(start=candidate['start'], end=candidate['end'], text=candidate['excerpt']),
+                    context=dict(radius=RADIUS, start=start, end=end, text=window), provenance_status='unchanged')
+    return entry
+
+
+def plan(state, rows, root):
+    """보낼 문장과 구절(문장당 최대 3개). ([(문장, [구절])], 못 보내는 문장 {sentence_id: 이유}).
+
+    화면에 보이는 구절(근거 묶음)만 보낸다. 다른 방법으로 다시 찾은 구절을 보내면 AI가 동의해도 화면에서 고를 수 없다."""
+    entry = _entries(state, root)
+    planned, skipped = [], {}
     for row in rows:
-        sid = row['sentence']['sentence_id']
-        sentence = by_id.get(sid)
-        if sentence is None or not sentence['candidates']:
+        sentence, sid = row['sentence'], row['sentence']['sentence_id']
+        candidates = [*sentence['candidates'], *sentence.get('review_candidates', ())]
+        if not candidates:
             skipped[sid] = '비교할 원문 구절을 찾지 못함'
             continue
-        chosen = []
         # 앱이 고른 근거를 먼저, 그다음 문장이 인용한 자료의 구절을 보낸다. 사람이 화면에서 보는 구절을 AI도 보게 한다.
         cited = cited_sources(sentence['text'])
-        of_cited = lambda r: not cited or r['candidate']['source_id'].casefold() in cited
-        order = lambda r: (r['candidate']['candidate_id'] != row['selected'], not of_cited(r))
-        for record in sorted(sentence['candidates'], key=order):
-            candidate = record['candidate']
-            if record['source_link'] != {'status': 'linked'} or not public.get(candidate['source_id']):
-                continue
-            text = sources[candidate['source_id']]['text']
-            window = text[max(0, candidate['start'] - 120):candidate['end'] + 120]
-            if not _safe_text(' '.join((sentence['text'], candidate['title'], candidate['excerpt'], window))):
-                continue
-            chosen.append(record)
+        of_cited = lambda c: not cited or c['source_id'].casefold() in cited
+        chosen = []
+        for candidate in sorted(candidates, key=lambda c: (c['candidate_id'] != row['selected'], not of_cited(c))):
+            found = entry(sentence, candidate)
+            if found:
+                chosen.append(found)
             if len(chosen) == MAX_CANDIDATES:
                 break
         if not chosen:
@@ -155,8 +186,8 @@ def plan(state, rows, review, root):
         elif not any(map(of_cited, chosen)):  # 다른 자료만 보내면 AI가 동의해도 근거가 되지 않는다
             skipped[sid] = '문장이 인용한 자료에서 보낼 수 있는 구절을 찾지 못함'
         else:
-            selections[sid] = [r['candidate']['candidate_id'] for r in chosen]
-    return selections, skipped
+            planned.append((sentence, chosen))
+    return planned, skipped
 
 
 OMITTED = '[생략]'
@@ -209,70 +240,109 @@ def _ledger_digest(args, prompt):
     return sha256(json.dumps([args, prompt.decode('utf-8')], ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
-def _job(review, state, selections, root, provider):
-    """문장 최대 3개짜리 요청 하나(로컬 계산만). 보낼 수 없으면 SubscriptionReviewError."""
+def instructions(kind):
+    return INSTRUCTIONS + SYSTEM_SUFFIX + (RIVAL_SUFFIX if kind == RIVALS else '')
+
+
+def rival_jobs(state, asked, root, provider):
+    """상충 의심 구절을 묻는 요청들. asked는 [(근거 묶음의 문장, 구절 후보)]. 한 번에 문장 3개·구절 9개까지. 보낼 수 없는 구절은 뺀다."""
+    entry, groups = _entries(state, root), [{}]
+    for sentence, candidate in asked:
+        found, sid = entry(sentence, candidate), sentence['sentence_id']
+        if found is None:
+            continue
+        group = groups[-1]
+        if sum(len(entries) for _, entries in group.values()) == MAX_RIVALS or len(group.keys() | {sid}) > MAX_SENTENCES:
+            group = {}
+            groups.append(group)
+        group.setdefault(sid, (sentence, []))[1].append(found)
+    jobs = []
+    for group in filter(None, groups):
+        try:
+            jobs.append(_request(state, list(group.values()), root, provider, RIVALS))
+        except SubscriptionReviewError:
+            pass  # 묻지 못한 구절은 '자료 간 상충' 칸에 그대로 남아 사람이 본다
+    return jobs
+
+
+def _request(state, planned, root, provider, kind):
+    """요청 하나(로컬 계산만). planned는 [(문장, [구절])]. 보낼 수 없으면 SubscriptionReviewError."""
     draft, title, sources = state.get('draft', ''), state.get('draft_title', ''), state.get('manual_sources', [])
-    ids = {cid for values in selections.values() for cid in values}
-    candidates = {r['candidate']['candidate_id']: r['candidate'] for s in review['sentences'] for r in s['candidates']}
-    chosen_sources = {candidates[cid]['source_id'] for cid in ids}
+    book = state['evidence_candidates']
+    sentences = book['sentences']
+    if book['context_revision'] != context_revision(draft, sources, title):
+        raise SubscriptionReviewError('CHANGED', '원고나 자료가 바뀌어 근거를 다시 연결해야 함')
+    data = dict(version=1, algorithm='subscription_review_v2', context_revision=book['context_revision'],
+                draft_title=title, claims=[
+        dict(sentence_id=sentence['sentence_id'], start=sentence['start'], end=sentence['end'], text=sentence['text'], candidates=entries)
+        for sentence, entries in planned], source_pairs=[] if kind == RIVALS else [
+            dict(sentence_id=sentence['sentence_id'], left_candidate_id=left['candidate_id'], right_candidate_id=right['candidate_id'])
+            for sentence, entries in planned for left, right in combinations(entries, 2) if left['source_id'] != right['source_id']])
+    data['input_revision'] = sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+    # parse_response가 읽는 칸들. 이 형식은 의미 대조(semantic_review.build_request)와 같다.
+    prepared = dict(input=data, request_revision=data['input_revision'], local_results=[],
+                    body=json.dumps(dict(model=provider.request_model)).encode('utf-8'))
+    chosen_sources = {c['source_id'] for claim in data['claims'] for c in claim['candidates']}
     try:
-        _verify_public(root, [row for row in sources if row['source_id'] in chosen_sources])
-        prepared = build_request(review, draft, sources, title, selections=selections, model=provider.request_model,
-                                 context_radius=120, provenance=dict.fromkeys(chosen_sources, 'unchanged'))
-        _sensitive(json.dumps(prepared['input'], ensure_ascii=False), public=True, contacts=True)
-    except SemanticReviewError:
-        raise SubscriptionReviewError('REQUEST', '대조 요청을 만들지 못함(보낼 글이 너무 긺)') from None
+        _sensitive(json.dumps(data, ensure_ascii=False), public=True, contacts=True)
     except Exception:
         raise SubscriptionReviewError('NOT_PUBLIC', '공개 자료 확인 또는 민감정보 검사를 통과하지 못함') from None
     runner = RUNNERS[provider.key]
-    args = provider.check_args(runner['run_args'](response_schema(), INSTRUCTIONS + SYSTEM_SUFFIX))
+    args = provider.check_args(runner['run_args'](response_schema(), instructions(kind)))
     public = {row['source_id'].casefold() for row in sources if _public(root, row)}
-    before = {claim['sentence_id']: _before(draft, claim['start'], review['sentences'], public, state.get(FIXED, ())) for claim in prepared['input']['claims']}
+    before = {claim['sentence_id']: _before(draft, claim['start'], sentences, public, state.get(FIXED, ())) for claim in prepared['input']['claims']}
     names = _short_names(prepared['input'])
     sent = _rename(dict(prepared['input'], draft_context=[
         dict(sentence_id=sid, text=text) for sid, text in before.items() if text and _safe_text(text)]), names)
     sent['required_assessments'] = [dict(sentence_id=claim['sentence_id'], candidate_id=c['candidate_id'])
                                     for claim in sent['claims'] for c in claim['candidates']]
     prompt = json.dumps(sent, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    if len(prompt) > MAX_REQUEST_BYTES:
+        raise SubscriptionReviewError('REQUEST', '대조 요청을 만들지 못함(보낼 글이 너무 긺)')
     summary = dict(sentences=len(prepared['input']['claims']), sources=sorted(chosen_sources),
                    chars=len(prompt.decode('utf-8')))
     return dict(prepared=prepared, sent=sent, names=names, args=args, prompt=prompt, digest=_ledger_digest(args, prompt),
-                provider=provider.key, summary=summary)
+                provider=provider.key, summary=summary, kind=kind)
 
 
-def prepare(state, rows, root, provider, judged=()):
+def prepare(state, rows, root, provider, judged=(), asked=()):
     """아직 판정하지 않았고 AI도 보지 않은 문장 전체를 3개씩 나눈 요청들. (요청 목록, 못 보내는 문장).
 
-    rows는 간편 검수의 사실 문장 줄(simple_review.fact_rows), judged는 이미 판정한 문장 ID. 로컬 계산만, 외부 호출 없음."""
+    rows는 간편 검수의 사실 문장 줄(simple_review.fact_rows), judged는 이미 판정한 문장 ID,
+    asked는 상충 의심 구절 [(문장, 구절 후보)](simple_review.conflict_view). 문장 대조에 함께 가는 구절은 또 묻지 않는다.
+    로컬 계산만, 외부 호출 없음."""
     data = opinions(state, provider)
     rows = [row for row in rows if (sid := row['sentence']['sentence_id']) not in judged
             and sid not in data['items'] and sid not in data['failed']]
+    known = data['rivals'].keys() | data['rivals_failed']
+    asked = [(sentence, candidate) for sentence, candidate in asked
+             if (sentence['sentence_id'], candidate['candidate_id']) not in known]
     if not rows:
-        return [], {}
-    try:
-        review = review_claims(state.get('draft', ''), state.get('manual_sources', []), state.get('draft_title', ''))
-    except Exception:
-        raise SubscriptionReviewError('LOCAL_REVIEW', '근거 후보를 다시 계산하지 못해 AI에 맡길 수 없습니다(원고·자료가 너무 길 수 있음). '
-                                                      '문장마다 직접 확인하세요.') from None
-    selections, skipped = plan(state, rows, review, root)
-    entries, jobs = list(selections.items()), []
-    for start in range(0, len(entries), MAX_SENTENCES):
-        part = dict(entries[start:start + MAX_SENTENCES])
+        return rival_jobs(state, asked, root, provider), {}
+    planned, skipped = plan(state, rows, root)
+    jobs = []
+    for start in range(0, len(planned), MAX_SENTENCES):
+        part = planned[start:start + MAX_SENTENCES]
         try:
-            jobs.append(_job(review, state, part, root, provider))
+            jobs.append(_request(state, part, root, provider, SENTENCES))
         except SubscriptionReviewError as error:
-            skipped.update(dict.fromkeys(part, str(error)))
-    return jobs, skipped
+            skipped.update((sentence['sentence_id'], str(error)) for sentence, _ in part)
+    sent = {(claim['sentence_id'], c['candidate_id']) for job in jobs for claim in job['prepared']['input']['claims']
+            for c in claim['candidates']}
+    asked = [(sentence, candidate) for sentence, candidate in asked
+             if (sentence['sentence_id'], candidate['candidate_id']) not in sent]
+    return jobs + rival_jobs(state, asked, root, provider), skipped
 
 
-def _cached_jobs(state, rows, root, provider, judged):
+def _cached_jobs(state, rows, root, provider, judged, asked):
     """화면을 다시 그릴 때마다 요청을 새로 만들지 않도록 둔다. 보내기 직전에는 항상 새로 만들어 비교한다(_start)."""
     data = opinions(state, provider)
     key = [data['identity'], [r['sentence']['sentence_id'] for r in rows], [r['selected'] for r in rows],
-           sorted(judged), sorted(data['items']), sorted(data['failed'])]
+           sorted(judged), sorted(data['items']), sorted(data['failed']), len(data['rivals']), len(data['rivals_failed']),
+           [(sentence['sentence_id'], candidate['candidate_id']) for sentence, candidate in asked]]
     cached = state.get(JOBS)
     if not cached or cached['key'] != key:
-        jobs, skipped = prepare(state, rows, root, provider, judged)
+        jobs, skipped = prepare(state, rows, root, provider, judged, asked)
         cached = state[JOBS] = dict(key=key, jobs=jobs, skipped=skipped)
     return cached['jobs'], cached['skipped']
 
@@ -453,6 +523,12 @@ def store(state, provider, job, result):
     data = opinions(state, provider)
     dropped = result.get('dropped', {})
     claims = {c['sentence_id']: c for c in job['prepared']['input']['claims'] if c['sentence_id'] not in dropped}
+    if job['kind'] == RIVALS:
+        # 문장 판정(verdict)에는 넣지 않는다. '자료 간 상충' 칸에서만 쓴다.
+        data['rivals'] = {**data['rivals'], **{(row['sentence_id'], row['candidate_id']): dict(
+            outcome=row['outcome'], reason=row['reason']) for row in result['ai_result']['assessments']}}
+        data['rivals_failed'] |= {pair for pair in _pairs_of(job) if pair[0] in dropped}
+        return []
     data['failed'].update(dropped)
     items = dict(data['items'])
     for sid, claim in claims.items():
@@ -471,6 +547,25 @@ def store(state, provider, job, result):
                           at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
     data['items'] = items
     return [sid for sid in claims if verdict(items[sid])['attention']]
+
+
+def _pairs_of(job):
+    return {(claim['sentence_id'], c['candidate_id']) for claim in job['prepared']['input']['claims'] for c in claim['candidates']}
+
+
+def passage_opinions(state):
+    """지금 원고·자료에 대한 AI 의견을 구절별로 {(sentence_id, candidate_id): {outcome, reason}}. 꺼져 있으면 빈 값."""
+    provider = active_provider()
+    if provider is None:
+        return {}
+    data = opinions(state, provider)
+    return {**{(sid, e['candidate_id']): e for sid, item in data['items'].items() for e in item['entries']}, **data['rivals']}
+
+
+def reported_conflicts(state):
+    """AI가 근거 구절끼리 내용이 다를 수 있다고 한 문장 ID."""
+    provider = active_provider()
+    return {sid for sid, item in opinions(state, provider)['items'].items() if item['conflicts']} if provider else set()
 
 
 # 문장별 대표 의견 규칙 (화면에는 '확인 필요'와 '문제를 찾지 못함' 두 가지만 보인다)
@@ -538,14 +633,14 @@ def _quote(entry):
 
 # ---------------------------------------------------------------- 화면 (간편 검수 안에서만 쓴다)
 
-def _start(state, rows, judged, root, provider, digests):
+def _start(state, rows, judged, root, provider, digests, asked=()):
     """버튼 콜백. 화면에 보인 요청과 지금 다시 만든 요청이 똑같을 때만 보낼 목록에 올린다."""
     state.pop(MESSAGE, None)
     state.pop(JOBS, None)
     if state.get(QUEUE):
         return
     try:
-        jobs, _ = prepare(state, rows, root, provider, judged)
+        jobs, _ = prepare(state, rows, root, provider, judged, asked)
         if not jobs or [job['digest'] for job in jobs] != digests:
             raise SubscriptionReviewError('CHANGED', '화면을 연 뒤 원고·자료가 바뀌어 보내지 않았습니다. 보낼 내용을 다시 보고 누르세요.')
     except (SubscriptionReviewError, ProviderError) as error:
@@ -557,7 +652,8 @@ def _start(state, rows, judged, root, provider, digests):
 
 
 def _size(job):
-    return job['summary']['sentences']
+    """새로 대조하는 문장 수. 상충 의심 구절만 묻는 묶음은 0."""
+    return job['summary']['sentences'] if job['kind'] == SENTENCES else 0
 
 
 class _Run:
@@ -602,6 +698,8 @@ def _collect(state, provider, queue, forget):
     if not code:
         for sentence_id in store(state, provider, run.job, run.result):
             forget(sentence_id)
+    elif code in UNUSABLE_ANSWER and run.job['kind'] == RIVALS:
+        opinions(state, provider)['rivals_failed'] |= _pairs_of(run.job)
     elif code in UNUSABLE_ANSWER:
         opinions(state, provider)['failed'].update(
             (claim['sentence_id'], message) for claim in run.job['prepared']['input']['claims'])
@@ -656,8 +754,9 @@ def _render_progress(state, guard):
     if queue['stop']:
         st.info('멈추는 중입니다. 이미 보낸 문장의 답이 오면 끝납니다.')
     else:
-        st.progress(queue['done'] / queue['total'],
-                    text=f'Claude가 원문과 대조하고 있습니다 · {queue["total"]}문장 중 {first}~{last}번째')
+        ran = queue['runs'] - len(queue['jobs']) - 1
+        st.progress(ran / queue['runs'], text='Claude가 자료끼리 다르게 말하는 곳이 있는지 보고 있습니다' if run.job['kind'] == RIVALS else
+                    f'Claude가 원문과 대조하고 있습니다 · {queue["total"]}문장 중 {first}~{last}번째')
         st.caption('끝날 때까지 이 화면에 그대로 두세요. 다른 화면으로 옮기면 남은 문장은 보내지 않습니다.')
         st.button('그만하기', key='subscription_cancel', on_click=guard(_cancel, state))
 
@@ -668,10 +767,11 @@ def _render_progress(state, guard):
     wait()
 
 
-def render_panel(state, rows, judged, root, *, guard, forget):
+def render_panel(state, rows, judged, root, *, guard, forget, asked=()):
     """② 문장별 대조 위의 'AI에 검수 맡기기' 칸. 공급자가 꺼져 있으면 아무것도 그리지 않는다. 대조가 도는 중이면 True.
 
-    judged는 보내지 않을 문장 ID(이미 판정함), forget(sentence_id)는 AI가 뒤늦게 의심한 문장의 '일치'를 지우는 함수다."""
+    judged는 보내지 않을 문장 ID(이미 판정함), forget(sentence_id)는 AI가 뒤늦게 의심한 문장의 '일치'를 지우는 함수,
+    asked는 함께 물어볼 상충 의심 구절이다."""
     provider = active_provider()
     if provider is None or not rows:
         return False
@@ -688,7 +788,7 @@ def render_panel(state, rows, judged, root, *, guard, forget):
         if message:
             getattr(st, message[0])(message[1])
         try:
-            jobs, skipped = _cached_jobs(state, rows, root, provider, judged)
+            jobs, skipped = _cached_jobs(state, rows, root, provider, judged, asked)
         except (SubscriptionReviewError, ProviderError) as error:
             st.warning(str(error))
             return False
@@ -701,16 +801,20 @@ def render_panel(state, rows, judged, root, *, guard, forget):
             sources = {sid for job in jobs for sid in job['summary']['sources']}
             chars = sum(job['summary']['chars'] for job in jobs)
             again = '아직 AI가 보지 않은 ' if data['items'] or data['failed'] else ''
-            st.markdown(f'{again}문장 {total}개를 Claude가 원문과 대조합니다. AI가 짚은 문장만 직접 보고, 나머지는 버튼 한 번으로 "일치" 처리합니다.')
-            st.caption(f'누르면 받는 곳({provider.recipient})으로 원고 문장 {total}개와 그 앞의 원고, 공개 자료 {len(sources)}건의 구절을 보냅니다'
+            sentences = {claim['sentence_id'] for job in jobs for claim in job['prepared']['input']['claims']}
+            rivals = any(job['kind'] == RIVALS for job in jobs)
+            st.markdown((f'{again}문장 {total}개를 Claude가 원문과 대조합니다' + (', 자료끼리 다르게 말하는 곳도 함께 봅니다' if rivals else '')
+                         + '. AI가 짚은 것만 직접 보고, 나머지는 버튼 한 번으로 처리합니다.') if total else
+                        '자료끼리 다르게 말하는 곳이 있는지 Claude가 봅니다. AI가 짚은 것만 직접 보면 됩니다.')
+            st.caption(f'누르면 받는 곳({provider.recipient})으로 원고 문장 {len(sentences)}개와 그 앞의 원고, 공개 자료 {len(sources)}건의 구절을 보냅니다'
                        f'({chars:,}자). 내 구독 사용량을 {len(jobs)}번 쓰고 {_duration(len(jobs))} 걸립니다.')
             with st.expander('보낼 내용 전체 보기'):
                 st.caption('원고 문장과 그 앞의 원고, 원문 구절')
                 st.json([job['sent'] for job in jobs], expanded=False)
                 st.caption('함께 보내는 지시문')
-                st.text(INSTRUCTIONS + SYSTEM_SUFFIX)
+                st.text(instructions(RIVALS if rivals else SENTENCES))
             action_button(st.button, RUN_LABEL, key='subscription_run', type='secondary' if data['items'] else 'primary',
-                          on_click=_start, args=(state, rows, judged, root, provider, [job['digest'] for job in jobs]))
+                          on_click=_start, args=(state, rows, judged, root, provider, [job['digest'] for job in jobs], asked))
         elif not data['items']:
             st.caption('AI에 보낼 문장이 없습니다. 이미 판정했거나 보낼 수 없는 문장뿐입니다.')
         grouped = {}

@@ -11,6 +11,7 @@
   직접 대조한 문장과 구분해 남긴다. AI가 확인 필요로 본 문장은 하나씩 판정한다.
 - 외부 호출 없음. 단, 구독 AI 대조(subscription_review)가 실행 파일에서 켜져 있으면 사람이 동의 버튼을 누를 때만 보낸다.
 """
+from collections import namedtuple
 from hashlib import sha256
 import json
 import re
@@ -279,10 +280,11 @@ def judged_rows(data, rows):
             if _valid_verdict(row, data['rows'].get(row['sentence']['sentence_id']))}
 
 
-def accept_assisted(state, epoch, chosen, local=None, meaning=None):
+def accept_assisted(state, epoch, chosen, local=None, meaning=None, *, conflicts=False):
     """AI 통과 문장들을 한 번에 '일치'로 판정한다. chosen은 화면에 보인 {sentence_id: option_id}.
 
-    통과 여부를 여기서 다시 계산해 화면에 보인 것과 똑같을 때만 기록한다(하나라도 다르면 전부 기록하지 않음)."""
+    conflicts면 자료 간 상충도 '상충 없음'으로 함께 판정한다. 통과 여부를 여기서 다시 계산해 화면에 보인 것과
+    똑같을 때만 기록한다(하나라도 다르면 전부 기록하지 않음)."""
     from assisted_review import check
     session = _session(state, epoch)
     issues = current_issues(state, local, meaning)
@@ -292,6 +294,12 @@ def accept_assisted(state, epoch, chosen, local=None, meaning=None):
     rows = fact_rows(state, issues) or []
     if check(state, rows, judged_rows(data, rows)).ready != chosen:
         return False
+    if conflicts:
+        pairs, count = selected_pairs(state)
+        shown = comparison_coverage(state, pairs, count, local, meaning)[0]
+        if conflict_verdict(data, issues) or not conflicts_clear(state, conflicts_now(state, shown, issues)):
+            return False
+        data.update(conflicts=NO_CONFLICT, conflicts_seen=conflict_stamp(issues), conflicts_assisted=True)
     findings = {row['sentence']['sentence_id']: row['findings'] for row in rows}
     for sid in chosen:
         _forget_marks(data, sid)
@@ -309,6 +317,8 @@ def undo_assisted(state, epoch):
     for sid in tuple(data.get('assisted', ())):
         data['rows'] = {key: value for key, value in data['rows'].items() if key != sid}
         _forget_marks(data, sid)
+    if data.pop('conflicts_assisted', False):
+        data.update(conflicts='', conflicts_seen='')
     return True
 
 
@@ -336,7 +346,7 @@ def set_conflicts(state, epoch, outcome, local=None, meaning=None):
     issues = current_issues(state, local, meaning)
     if session is None or issues is None or outcome not in (NO_CONFLICT, CONFLICT, ''):
         return False
-    _current(state, session).update(conflicts=outcome, conflicts_seen=conflict_stamp(issues))
+    _current(state, session).update(conflicts=outcome, conflicts_seen=conflict_stamp(issues), conflicts_assisted=False)
     return True
 
 
@@ -437,36 +447,66 @@ def _difference(first, second):
     return ['값이 일부만 있음'] if _other_values(first, second) else ['늘고 줄음·부정·이상/이하 표현이 다름']
 
 
-def conflict_view(state, shown, issues):
-    """'자료 간 상충' 칸에 보일 것. 판정과 완료 조건은 바꾸지 않는다.
+# pairs: 펼쳐 보일 두 구절 [((이름, 글), (이름, 글))] / lines: 다른 표시는 있지만 다른 대상이거나 한쪽이 덜 말한 것 같은 구절
+# [((이름, 글), [(이름, 글)])], 앞 구절마다 한 줄로 늘 보인다 / notes: 그 밖의 의심 [(문구, [(원고, 구절, 자료명)])]
+# unsure: 같은 대상인지 모르거나 말만 다르고 _disagree의 표시는 없는 구절 [(자료명, 구절)], 접어서 보인다
+# settled: AI가 같은 내용이거나 다른 이야기라고 본 짝 [(왼쪽, 오른쪽)], 접어서 보인다
+# asked: AI가 아직 보지 않은 구절 [(근거 묶음의 문장, 구절 후보)]
+ConflictView = namedtuple('ConflictView', 'pairs lines notes unsure settled asked')
+AI_CONFLICT = 'AI가 근거로 쓴 자료끼리 내용이 다를 수 있다고 했습니다.'
 
-    pairs: 펼쳐 보일 두 구절 [((이름, 글), (이름, 글))], notes: 그 밖의 의심 [(문구, [(원고, 구절, 자료명)])].
-    lines: 다른 표시는 있지만 다른 대상이거나 한쪽이 덜 말한 것 같은 구절 [((이름, 글), [(이름, 글)])]. 앞 구절마다 한 줄로 늘 보인다.
-    unsure: 같은 대상인지 모르거나 말만 다르고 _disagree의 표시는 없는 구절 [(자료명, 구절)]. 이것만 접어서 보인다.
+
+def _ai_answer(seen, sentence, candidate):
+    """상충 의심 구절에 대한 AI 의견: 'fine'(같은 내용이거나 다른 이야기), 'doubt'(다르게 말하거나 판단 못 함), 아직 없으면 ''.
+
+    AI가 같은 내용이라고 해도 문장의 값이 그 구절의 값과 다르면 믿지 않는다."""
+    opinion = seen.get((sentence['sentence_id'], candidate['candidate_id']))
+    if opinion is None:
+        return ''
+    same = opinion['outcome'] == 'supports_in_context' and not _other_values(claim_core(sentence['text']), candidate['excerpt'])
+    return 'fine' if same or opinion['outcome'] == 'insufficient_evidence' else 'doubt'
+
+
+def conflict_view(state, shown, issues, seen=None, reported=()):
+    """'자료 간 상충' 칸에 보일 것(ConflictView). 판정은 바꾸지 않는다.
+
+    seen은 AI의 구절별 의견(subscription_review.passage_opinions), reported는 AI가 자료 간 차이를 의심한 문장 ID.
     AI나 로컬 검토가 자료 간 충돌을 의심했으면 두 자료의 짝은 하나도 접지 않는다."""
+    seen = seen or {}
     chosen = {sentence['text']: candidate for sentence, candidate in selected_pairs(state)[0]}
     titles = [source['title'] for source in state.get('manual_sources', [])]
-    open_question = {(row['text'], candidate['excerpt'], candidate['classification']['reason'])
-                     for row in (state.get('evidence_candidates') or {}).get('sentences', ())
-                     for candidate in row.get('review_candidates', ())}
-    pairs, lines, notes, unsure = [], {}, {}, []
+    open_question = {}
+    for row in (state.get('evidence_candidates') or {}).get('sentences', ()):
+        for candidate in row.get('review_candidates', ()):
+            open_question.setdefault((row['text'], candidate['excerpt'], candidate['classification']['reason']), (row, candidate))
+    pairs, lines, notes, unsure, settled, asked = [], {}, {}, [], [], {}
 
     def add(found, item):
         if item not in found:
             found.append(item)
 
-    def differs(left, right):
-        if raised or _clearly_disagree(left[1], right[1]):
+    def answer(sentence, *candidates):
+        answers = [_ai_answer(seen, sentence, candidate) for candidate in candidates]
+        for candidate, given in zip(candidates, answers):
+            if not given and 'candidate_id' in candidate:
+                asked[sentence['sentence_id'], candidate['candidate_id']] = sentence, candidate
+        return 'doubt' if 'doubt' in answers else '' if '' in answers else 'fine'
+
+    def differs(left, right, given):
+        if raised or given == 'doubt' or not given and _clearly_disagree(left[1], right[1]):
             add(pairs, (left, right))
+        elif given == 'fine':
+            add(settled, (left, right))
         else:
             add(lines.setdefault(left, []), right)
 
     raised = [f for f in issues.get('conflicts', ()) if f.message != DIFFERENT_WORDS
               and (f.claim, f.excerpt, f.message) not in open_question]
-    for _, left, right in shown.get('conflicts', ()):
+    for sentence, left, right in shown.get('conflicts', ()):
         pair = (left['title'], left['excerpt']), (right['title'], right['excerpt'])
-        if raised or _disagree(left['excerpt'], right['excerpt']):
-            differs(*pair)
+        given = answer(sentence, left, right)
+        if raised or given == 'doubt' or _disagree(left['excerpt'], right['excerpt']):
+            differs(*pair, given)
         else:
             for passage in pair:
                 add(unsure, passage)
@@ -479,22 +519,42 @@ def conflict_view(state, shown, issues):
             mine = chosen.get(finding.claim)
             if mine and mine['title'] == finding.source and titles.count(finding.source) == 1:
                 add(unsure, passage)  # 문장의 근거와 같은 자료라 '자료 간' 차이가 아니다
-            elif passage not in listed and _disagree(mine['excerpt'] if mine else finding.claim, finding.excerpt):
-                differs((mine['title'], mine['excerpt']) if mine else ('원고', finding.claim), passage)
+                continue
+            given = answer(*open_question[finding.claim, finding.excerpt, finding.message])
+            left = (mine['title'], mine['excerpt']) if mine else ('원고', finding.claim)
+            if given == 'doubt':
+                add(pairs, (left, passage))
+            elif passage not in listed and _disagree(left[1], finding.excerpt):
+                differs(left, passage, given)
             elif passage not in listed:
                 add(unsure, passage)
             continue
         found = notes.setdefault(finding.message, [])
         if finding.claim and finding.excerpt and passage not in listed:
             add(found, (finding.claim, finding.excerpt, finding.source))
-    return pairs, list(lines.items()), list(notes.items()), unsure
+    if reported:
+        notes.setdefault(AI_CONFLICT, [])
+    return ConflictView(pairs, list(lines.items()), list(notes.items()), unsure, settled, list(asked.values()))
 
 
-def _render_conflicts(state, shown, issues):
+def conflicts_now(state, shown, issues):
+    """지금 받은 구독 AI 의견까지 넣은 ConflictView."""
+    import subscription_review
+    return conflict_view(state, shown, issues, subscription_review.passage_opinions(state),
+                         subscription_review.reported_conflicts(state))
+
+
+def conflicts_clear(state, view):
+    """AI 통과 문장과 함께 '상충 없음'으로 처리해도 되는지. AI가 의심 구절을 모두 보았고, AI도 앱도 남긴 의심이 없어야 한다."""
+    import subscription_review
+    return bool(subscription_review.passage_opinions(state)) and not (view.pairs or view.lines or view.notes or view.asked)
+
+
+def _render_conflicts(state, view):
     import streamlit as st
 
     sources = state.get('manual_sources', [])
-    pairs, lines, notes, unsure = conflict_view(state, shown, issues)
+    pairs, lines, notes, unsure, settled, _ = view
     text = lambda value: short_citations(value, (), sources)[0]
     if pairs:
         st.warning(f'서로 다르게 말할 수 있는 곳 {len(pairs)}곳입니다. 같은 대상인데 내용이 다르면 "상충 있음"을 누르세요.')
@@ -518,7 +578,13 @@ def _render_conflicts(state, shown, issues):
                 st.markdown(f'**{escape(_clip(source, 40))}** · {highlighted(text(second))}')
     if not pairs and not lines and not notes:
         st.markdown('등록한 자료가 1건이라 서로 비교할 자료가 없습니다. "상충 없음"을 누르세요.' if len(sources) == 1 else
-                    '앱이 자료끼리 다르게 말하는 곳을 찾지 못했습니다. 직접 본 것도 없으면 "상충 없음"을 누르세요.')
+                    ('AI와 앱이' if conflicts_clear(state, view) else '앱이')
+                    + ' 자료끼리 다르게 말하는 곳을 찾지 못했습니다. 직접 본 것도 없으면 "상충 없음"을 누르세요.')
+    if settled:
+        with st.expander(f'AI가 같은 내용이거나 다른 이야기로 본 곳 {len(settled)}곳'):
+            for (left, first), (right, second) in settled:
+                st.markdown(f'**{escape(_clip(left, 40))}** · {highlighted(text(first))}  \n'
+                            f'**{escape(_clip(right, 40))}** · {highlighted(text(second))}')
     if unsure:
         with st.expander(f'비슷한 이야기를 하는 구절 {len(unsure)}개 (다른 값은 못 찾음)'):
             for source, excerpt in unsure:
@@ -619,7 +685,8 @@ def commit(state, epoch, local=None, meaning=None):
     records = {
         'source': _basis(f'간편 검수 · 출처 {len(sources)}건 자료명·기관·발행일·링크 확인, 사실 문장 {_matched(rows, assisted)}'
                          + note_for('source'), lines_for('source')),
-        'conflicts': f'간편 검수 · 자료 간 상충 없음으로 사람이 판정(사실 문장 {count}건 대조 후). '
+        'conflicts': f'간편 검수 · 자료 간 상충 없음으로 사람이 {"구독 AI 대조 후 한 번에 처리" if data.get("conflicts_assisted") else "판정"}'
+                     f'(사실 문장 {count}건 대조 후). '
                      '앱이 비교하지 못한 자료 쌍은 미평가로 확인했습니다.',
     }
     for item in ('numbers', 'dates', 'scope'):
@@ -795,19 +862,19 @@ def _render_edit(state, row, verdict, edit):
                           args=(key, sentence['sentence_id'], book.get('context_revision', '')))
 
 
-def _render_assisted(state, epoch, rows, judged, data, waiting_commentary, guard, local, meaning):
+def _render_assisted(state, epoch, rows, judged, data, waiting_commentary, guard, local, meaning, conflicts):
     """AI 통과 문장 묶음과 남은 문장 수. (아래 목록에서 숨길 문장 ID, 문장별 직접 봐야 하는 이유)를 돌려준다."""
     import streamlit as st
     import assisted_review
 
     def accept(ready):
-        if not accept_assisted(state, epoch, ready, local, meaning):
+        if not accept_assisted(state, epoch, ready, local, meaning, conflicts=conflicts):
             state['simple_review_message'] = '그사이 원고나 AI 의견이 바뀌어 처리하지 않았습니다. 화면을 다시 확인하고 누르세요.'
 
     checked = assisted_review.check(state, rows, judged)
     hidden = assisted_review.render_passed(
         state, rows, judged, data.get('assisted', ()), checked, guard=guard, accept=accept,
-        undo=lambda: undo_assisted(state, epoch),
+        undo=lambda: undo_assisted(state, epoch), conflicts=conflicts, conflicts_done=bool(data.get('conflicts_assisted')),
         blocked=f'위의 "먼저 할 일"에서 "{COMMENTARY_LABEL}"를 누르면 여기에 한 번에 처리하는 버튼이 나옵니다.' if waiting_commentary else '')
     if hidden:
         rest = [row for row in rows if row['sentence']['sentence_id'] not in hidden]
@@ -883,6 +950,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             st.warning(REASONS['missing_source'])
 
     rows = fact_rows(state, issues)
+    view = conflicts_now(state, prepared_view[3][0], issues)
+    decided = bool(conflict_verdict(data, issues))
     with st.container(border=True):
         st.markdown('### ② 문장별 대조')
         eligible = commentary_candidates(state, spans(state.get('draft', ''))) if rows is not None else []
@@ -912,13 +981,15 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
             # 검수를 마치면 임시 판정이 비므로, 다 끝난 문장을 다시 맡기거나 처리하라고 보이지 않게 뺀다.
             running = subscription_review.render_panel(
                 state, rows, {*judged, *assisted_review.fixed_ids(state, rows)}, root, guard=guard,
-                forget=lambda sid: doubt_match(state, epoch, sid))
+                forget=lambda sid: doubt_match(state, epoch, sid), asked=() if decided else view.asked)
+            view = conflicts_now(state, prepared_view[3][0], issues)  # 방금 받은 AI 의견까지
             if running:
                 hidden = {row['sentence']['sentence_id'] for row in rows}
                 st.caption('대조가 끝나면 이 자리에 직접 볼 문장만 나옵니다.')
             else:
                 judged = judged_rows(data, rows)  # 방금 받은 AI 의견 때문에 '일치'가 지워졌을 수 있다
-                hidden, notes = _render_assisted(state, epoch, rows, judged, data, bool(eligible), guard, local, meaning)
+                hidden, notes = _render_assisted(state, epoch, rows, judged, data, bool(eligible), guard, local, meaning,
+                                                 not decided and conflicts_clear(state, view))
         if sources and len(hidden) < len(rows):
             st.markdown(COLOR_LEGEND)
             with st.expander('색과 판정 기준 설명'):
@@ -993,8 +1064,8 @@ def render(state, prepared_view, local=None, meaning=None, *, root=None, edit=No
                 shown = st.selectbox('등록 원문', list(names), format_func=names.get,
                                      key=widget_key(state, f'simple_full_source_{epoch}'))
                 st.text(next(s['text'] for s in sources if s['source_id'] == shown))
-        st.markdown('**자료 간 상충**')
-        _render_conflicts(state, prepared_view[3][0], issues)
+        st.markdown('**자료 간 상충**' + (' · AI 대조 후 "상충 없음"으로 처리했습니다' if data.get('conflicts_assisted') and decided else ''))
+        _render_conflicts(state, view)
         conflicts = conflict_verdict(data, issues)
         line = st.container(horizontal=True)
         line.button('상충 없음', key=widget_key(state, f'simple_noconflict_{epoch}'),

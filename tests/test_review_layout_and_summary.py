@@ -61,7 +61,7 @@ class ConflictViewTests(unittest.TestCase):
             build_candidates(draft, sources, '가상 청년 월세', method=CURRENT_METHOD)))
         pairs, count = selected_pairs(state)
         shown, _, _, issues, _ = comparison_coverage(state, pairs, count, None, None)
-        return sr.conflict_view(state, shown, issues), issues
+        return sr.conflict_view(state, shown, issues)[:4], issues
 
     def test_another_amount_in_another_source_is_always_shown_side_by_side(self):
         (pairs, _, _, unsure), issues = self.view('가상 청년 월세 사업은 청년에게 월 25만 원을 지원한다.')
@@ -102,9 +102,9 @@ class ConflictViewTests(unittest.TestCase):
         others = ['매입임대주택 한 채의 공급 단가는 2000만 원이다.', '교통비 지원 한도는 1년에 20만 원이다.', '기존 50만 원에서 60만 원으로 올린 수당이다.']
         reason = '모르는 이유'
         state = dict(draft='', manual_sources=[], evidence_candidates=dict(context_revision='', sentences=[dict(text=claim, review_candidates=[
-            dict(excerpt=text, classification=dict(reason=reason)) for text in others])]))
+            dict(excerpt=text, candidate_id=text, classification=dict(reason=reason)) for text in others], sentence_id='s')]))
         pairs, lines, notes, unsure = sr.conflict_view(
-            state, {}, {'conflicts': [ComparisonFinding(reason, claim, text, '가상 자료') for text in others]})
+            state, {}, {'conflicts': [ComparisonFinding(reason, claim, text, '가상 자료') for text in others]})[:4]
         self.assertEqual((pairs, notes, unsure), ([], [], []))
         self.assertEqual(lines, [(('원고', claim), [('가상 자료', text) for text in others])])  # 하나도 숨기지 않는다
         self.assertEqual([sr._difference(claim, text) for text in others], [['2000만 원'], ['20만 원'], ['50만 원']])
@@ -116,7 +116,7 @@ class ConflictViewTests(unittest.TestCase):
     def test_a_doubt_the_ai_or_the_app_raised_is_never_folded(self):
         doubt = ComparisonFinding('AI 비교에서 자료 간 잠재 충돌이 보고됐습니다.')
         named = ComparisonFinding('모르는 새 문구', '원고', '구절', '가상 자료')
-        pairs, lines, notes, unsure = sr.conflict_view({}, {}, {'conflicts': [doubt, named, named]})
+        pairs, lines, notes, unsure = sr.conflict_view({}, {}, {'conflicts': [doubt, named, named]})[:4]
         self.assertEqual(notes, [(doubt.message, []), (named.message, [('원고', '구절', '가상 자료')])])
         self.assertEqual((pairs, lines, unsure), ([], [], []))
 

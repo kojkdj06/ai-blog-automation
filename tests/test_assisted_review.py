@@ -278,6 +278,149 @@ class RecordTests(AssistedCase):
         self.assertEqual(len(again[sr.STATE]['rows']), len(self.rows))
 
 
+def two_sources(draft, first, second, title='가상 최저임금'):
+    """원고 문장은 첫 자료를 인용한다."""
+    sources = [make_source('가상 급여 안내', '가상 기관', url='https://www.example.org/1', published_at='2026-12-01', text=first),
+               make_source('가상 급여 계산법', '가상 신문', url='https://www.example.org/2', published_at='2026-12-02', text=second)]
+    draft = '\n\n'.join(f'{claim} [자료 ID: {sources[0]["source_id"]}].' for claim in draft)
+    state = dict(draft=draft, draft_title=title, topic='가상', references='', active_work_id='w1', manual_sources=sources,
+                 evidence_candidates=auto_link(build_candidates(draft, sources, title, method=CURRENT_METHOD)))
+    fr.synchronize(state)
+    return state
+
+
+class NearCopyTests(AssistedCase):
+    """AI가 통과시킨 문장이 원문과 거의 같으면 걸지 않는다. 값이 다르면 그대로 건다(12/29 koj 선택)."""
+
+    CLAIM = '하루 8시간씩 주 5일 근무하는 근로자의 가상 환산 시급은 12,840원입니다'
+
+    def reason(self, claim, excerpt, kind='review', text=None):
+        source = make_source('가상 급여 안내', '가상 기관', url='https://www.example.org/1', published_at='2026-12-01', text=text or excerpt)
+        start = source['text'].index(excerpt)
+        row = dict(sentence=dict(text=f'{claim}.', candidates=[], review_candidates=[
+            dict(candidate_id='c', start=start, end=start + len(excerpt))]))
+        return assisted.app_reason(row, ('c', '', excerpt, kind, source['source_id']), [source])
+
+    def test_a_near_copy_passes_even_when_the_app_could_not_name_the_programme(self):
+        copy = '가상 최저시급은 10,700원이며, 하루 8시간씩 주 5일 근무하면서 일하는 근로자의 가상 환산 시급은 12,840원입니다.'
+        self.assertEqual(self.reason(self.CLAIM, copy), '')
+        for wrong in ('12,480원', '8,560원'):
+            self.assertTrue(self.reason(self.CLAIM.replace('12,840원', wrong), copy), wrong)
+        self.assertTrue(self.reason(self.CLAIM.replace('8시간', '4시간'), copy))
+
+    def test_a_passage_about_something_else_is_still_held(self):
+        self.assertIn('같은 사업·제도', self.reason('가상 월세 지원은 월 20만 원입니다', '가상 교통비는 청소년에게 월 20만 원을 돌려줍니다.'))
+
+    def test_a_denial_in_the_other_half_of_the_passage_does_not_count(self):
+        claim = '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용됩니다'
+        self.assertEqual(self.reason(claim, '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되며, 업종에 따른 차등 적용은 없습니다.'), '')
+        self.assertIn('제외', self.reason(claim, '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되지 않습니다.'))
+
+    def test_only_a_plain_number_may_stand_just_outside_the_passage(self):
+        row = '가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다.'
+        self.assertEqual(self.reason('제14차 가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다', row, 'candidate', '제14차\n' + row), '')
+        self.assertIn('제15차', self.reason('제15차 가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다', row, 'candidate', '제14차\n' + row))
+        paid = '가상 수당은 8시간에 시급을 곱한 금액입니다.'
+        self.assertIn('85,600원', self.reason('가상 수당은 8시간에 시급을 곱한 금액으로 85,600원입니다', paid, 'candidate', paid + '\n85,600원'))
+
+    def test_a_dated_sentence_is_sent_with_the_passages_on_the_screen(self):
+        self.enterContext(patch.object(sub, '_verify_public', lambda root, rows: None))
+        text = '가상 최저임금은 2026년 8월 5일 가상 고시 제2026-60호로 최종 고시됐습니다.'
+        state = two_sources(['가상 최저임금은 2026년 8월 5일 가상 고시 제2026-60호로 최종 고시되었습니다'],
+                            text + '\n가상 시행일은 2027년 1월 1일입니다.', '관계없는 다른 글입니다.')
+        rows = rows_of(state)
+        (job,), skipped = sub.prepare(state, rows, None, rp.CLAUDE_CLI)
+        self.assertEqual(skipped, {})
+        sent = {c['candidate_id'] for claim in job['prepared']['input']['claims'] for c in claim['candidates']}
+        self.assertLessEqual(sent, {o[0] for o in rows[0]['options']})
+
+
+class ConflictTests(AssistedCase):
+    """'자료 간 상충'도 AI 대조 때 함께 묻고, AI가 괜찮다고 본 것은 버튼 한 번에 처리한다(12/29 koj 요청)."""
+
+    CLAIM = '하루 8시간씩 주 5일 근무하는 가상 근로자의 환산 시급은 12,840원입니다'
+    OTHER = '하루 4시간씩 주 5일 근무하는 가상 근로자의 환산 시급은 6,420원입니다.'
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(sub, '_verify_public', lambda root, rows: None))
+        self.state = two_sources([self.CLAIM], self.CLAIM + '.', self.OTHER)
+        self.row, = rows_of(self.state)
+
+    def view(self):
+        pairs, count = sr.selected_pairs(self.state)
+        shown = sr.comparison_coverage(self.state, pairs, count, None, None)[0]
+        return sr.conflicts_now(self.state, shown, issues_of(self.state))
+
+    def answer(self, outcome):
+        """화면과 같은 순서로 상충 의심 구절을 묻고, 미리 만든 답을 넣는다."""
+        judged = {sid_of(self.row)}
+        jobs, _ = sub.prepare(self.state, rows_of(self.state), None, rp.CLAUDE_CLI, judged, self.view().asked)
+        self.assertEqual([job['kind'] for job in jobs], [sub.RIVALS])
+        for job in jobs:
+            self.assertIn(self.OTHER, job['prompt'].decode('utf-8'))
+            sub.store(self.state, rp.CLAUDE_CLI, job, dict(ai_result=dict(source_relations=[], assessments=[
+                dict(sentence_id=c['sentence_id'], candidate_id=k['candidate_id'], outcome=outcome, missing_dimensions=[],
+                     reason='가상 이유', citations=[]) for c in job['prepared']['input']['claims'] for k in c['candidates']])))
+
+    def test_only_what_the_ai_cleared_is_folded(self):
+        before = self.view()
+        self.assertTrue(before.pairs or before.lines)
+        self.assertFalse(sr.conflicts_clear(self.state, before))  # AI가 보기 전에는 한 번에 처리하지 않는다
+        for outcome, clear in (('insufficient_evidence', True), (CONTRADICT, False), ('undetermined', False), (OMIT, False),
+                               (SUPPORT, False)):  # 값이 다른데 같은 내용이라고 하면 믿지 않는다
+            with self.subTest(outcome):
+                self.state.pop(sub.OPINIONS, None)
+                self.answer(outcome)
+                view = self.view()
+                self.assertEqual(sr.conflicts_clear(self.state, view), clear)
+                self.assertEqual((bool(view.pairs), bool(view.settled)), (not clear, clear))
+                self.assertEqual(sub.opinions(self.state, rp.CLAUDE_CLI)['items'], {})  # 문장 판정에는 쓰지 않는다
+
+    def test_one_click_records_both_and_undo_takes_both_back(self):
+        self.answer('insufficient_evidence')
+        opine(self.state, self.row)
+        epoch = self.state[fr.STATE].epoch
+        ready = self.ready(self.state).ready
+        self.assertTrue(sr.accept_assisted(self.state, epoch, ready, conflicts=True))
+        data = self.state[sr.STATE]
+        self.assertEqual((data['conflicts'], set(data['rows'])), (sr.NO_CONFLICT, set(ready)))
+        self.assertTrue(record._progress(data, epoch)['conflicts_assisted'])
+        self.assertTrue(sr.undo_assisted(self.state, epoch))
+        self.assertEqual((data['conflicts'], data['rows']), ('', {}))
+        self.assertTrue(sr.set_conflicts(self.state, epoch, sr.NO_CONFLICT))
+        self.assertTrue(sr.undo_assisted(self.state, epoch))
+        self.assertEqual(data['conflicts'], sr.NO_CONFLICT)  # 직접 누른 판정은 그대로 둔다
+        self.assertNotIn('conflicts_assisted', record._progress(data, epoch))
+
+    def test_the_click_is_refused_while_a_doubt_is_left(self):
+        self.answer(CONTRADICT)
+        opine(self.state, self.row)
+        epoch = self.state[fr.STATE].epoch
+        self.assertFalse(sr.accept_assisted(self.state, epoch, self.ready(self.state).ready, conflicts=True))
+        self.assertEqual(self.state.get(sr.STATE, {}).get('rows', {}), {})
+
+    def test_a_difference_between_the_ai_s_own_passages_keeps_the_question_open(self):
+        self.answer('insufficient_evidence')
+        opine(self.state, self.row, conflicts=['금액이 다름'])
+        self.assertFalse(sr.conflicts_clear(self.state, self.view()))
+
+    def test_the_same_passage_is_not_asked_twice(self):
+        self.answer('insufficient_evidence')
+        self.assertEqual(self.view().asked, [])
+
+    def test_the_final_record_and_the_saved_work_say_how_it_was_decided(self):
+        state = work_state()
+        epoch = finish_everything(state)
+        state[sr.STATE]['conflicts_assisted'] = True
+        data = saved_file(state)
+        again = reopened(data)
+        self.assertEqual(record.restore(again, data), record.RESTORED)
+        self.assertTrue(again[sr.STATE]['conflicts_assisted'])
+        self.assertEqual(sr.commit(state, epoch), (True, 'recorded'))
+        self.assertIn('구독 AI 대조 후', state[fr.STATE].reviews['conflicts'].basis)
+
+
 class ScreenTests(unittest.TestCase):
     """실제 앱 화면에서 버튼을 눌러 가며 확인한다. Claude 실행(execute)만 미리 만든 답으로 바꾼다."""
 
@@ -345,7 +488,8 @@ class ScreenTests(unittest.TestCase):
         self.assertFalse([m for m in app.markdown if REASON in m.value])
         self.assertTrue([t for t in app.text if REASON in t.value])
         self.assertNotIn(sub.RUN_LABEL, self.labels(app))
-        self.click(app, f'AI 통과 문장 {self.total - 1}개 모두 일치로 처리')
+        self.click(app, f'AI 통과 문장 {self.total - 1}개 모두 일치 · 상충 없음으로 처리')
+        self.assertEqual(app.session_state[sr.STATE]['conflicts'], sr.NO_CONFLICT)
         self.assertEqual(len(app.session_state[sr.STATE]['rows']), self.total - 1)
         self.assertNotIn(sid_of(flagged), app.session_state[sr.STATE]['rows'])
         self.assertTrue(next(b for b in app.button if b.label == '최종 검수 완료').disabled)
@@ -353,6 +497,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(len(app.session_state[sr.STATE]['rows']), self.total)
         self.click(app, '되돌리기')
         self.assertEqual(set(app.session_state[sr.STATE]['rows']), {sid_of(flagged)})
+        self.assertEqual(app.session_state[sr.STATE]['conflicts'], '')
 
     def test_other_buttons_can_be_pressed_while_the_ai_is_working(self):
         go = threading.Event()
