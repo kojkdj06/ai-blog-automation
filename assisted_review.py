@@ -77,21 +77,23 @@ def _in_another_place(claim, excerpt):
             if values[0].unit in {q.unit for q in group}:
                 agrees = all(any(claim_points._same_quantity(v, q) for q in group) for v in values)
                 (same if agrees else other).append(_place_likeness((claim[:start], claim[end:]), (excerpt[:left], excerpt[right:])))
-        if same and other and max(same) <= max(other):
+        if same and other and (max(same)[0] <= max(other)[0]
+                               or max(n for _, n in other) >= max(n for _, n in same) + 2):  # 바로 앞의 이름('최저시급은')이 다른 값의 것이다
             return claim[start:end]
     return ''
 
 
 def _place_likeness(first, second):
-    """값의 앞뒤 글이 얼마나 같은지. 값에 바로 붙은 말이 이어서 같을수록 크다."""
+    """(값의 앞뒤 글이 얼마나 같은지, 값 바로 앞에서 이어서 같은 글자 수). 값에 바로 붙은 말이 이어서 같을수록 크다."""
     squash = lambda text: re.sub(r'[^가-힣A-Za-z0-9%]', '', text)
     ends = [_range_end(*sides) for sides in (first, second)]
-    total = PLACE if ends[0] and ends[0] == ends[1] else 0
+    total, runs = PLACE if ends[0] and ends[0] == ends[1] else 0, []
     for a, b in ((squash(first[0])[::-1], squash(second[0])[::-1]), (squash(first[1]), squash(second[1]))):
         a, b = a[:PLACE], b[:PLACE]
         joined = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        runs.append(joined)
         total += joined + len({a[i:i + 2] for i in range(len(a) - 1)} & {b[i:i + 2] for i in range(len(b) - 1)})
-    return total
+    return total, runs[0]
 
 
 def _range_end(before, after):

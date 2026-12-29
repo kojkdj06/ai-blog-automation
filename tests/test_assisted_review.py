@@ -338,6 +338,12 @@ class NearCopyTests(AssistedCase):
                 self.assertTrue(self.reason(swapped, passage))
                 self.assertTrue(self.reason(swapped, passage, 'candidate'))
 
+    def test_the_name_right_before_the_value_belongs_to_that_value(self):
+        passage = '2027년 가상 최저시급은 10,700원이며, 하루 8시간씩 주 5일 근무하는 근로자의 주휴수당 포함 가상 환산 시급은 12,840원입니다.'
+        claim = '하루 8시간씩 주 5일 근무하는 근로자의 주휴수당 포함 가상 환산 시급은 12,840원입니다'
+        self.assertEqual(self.reason(claim, passage), '')
+        self.assertIn('12,840원', self.reason(claim.replace('주휴수당 포함 가상 환산 시급은', '가상 최저시급은'), passage))
+
     def test_a_near_copy_with_one_different_word_is_held(self):
         passage = '가상 의무를 어긴 사업주에게는 100만 원 이하의 가상 과태료가 부과됩니다.'
         claim = '가상 의무를 어긴 사업주에게는 100만 원 이하의 가상 과태료가 부과됩니다'
