@@ -364,6 +364,15 @@ class NearCopyTests(AssistedCase):
         self.assertEqual(self.reason(claim, passage), '')
         self.assertIn('벌금', self.reason(claim.replace('과태료가', '벌금이'), passage))
 
+    def test_a_near_copy_about_other_people_is_held(self):
+        """구절에 없는 대상으로 바꾼 문장은 거의 같은 글이어도 직접 본다(12/30 재검토)."""
+        for one, other in (('초등학생', '고등학생'), ('초등학생', '학생'), ('신규 가입자', '기존 가입자'), ('일반 신청자', '우선 신청자'),
+                           ('1유형 참여자', '2유형 참여자'), ('소득이 낮은 가구', '소득이 높은 가구')):
+            claim = f'{one}는 가상 온라인 창구에서 매월 최대 20만 원까지 교통비 지원을 받습니다'
+            with self.subTest(other):
+                self.assertEqual(self.reason(claim, claim + '.'), '')
+                self.assertTrue(self.reason(claim.replace(one, other), claim + '.'))
+
     def test_a_number_must_be_in_the_passage_itself(self):
         paid = '가상 회의에서 위원 27명 중 27명이 참여해 가상 안을 가결했습니다.'
         for wrong in ('제12차', '제14차'):

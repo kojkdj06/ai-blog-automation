@@ -24,6 +24,7 @@ Checked = namedtuple('Checked', 'ready notes')
 SHOW = 'simple_show_assisted'
 PLACE = 14  # 값의 자리를 견줄 때 보는 앞뒤 글자 수
 TOO_CLOSE = 0.05  # 비슷한 정도의 차이가 이보다 작으면 어느 토막 이야기인지 가리지 못한 것으로 보고 모두 맞아야 한다
+LINKING = frozenset('또한 그리고 하지만 특히 한편 아울러 이처럼 따라서 통해 위해 대해 대한 위한 따라 따른 관한 의한'.split())  # 뜻을 바꾸지 않는 이음말
 NEAR_COPY = 0.7  # 원고 문장의 글자쌍이 이만큼 구절에 있으면 거의 같은 글로 본다
 
 
@@ -56,9 +57,30 @@ def app_reason(row, option, sources):
             return 'AI가 근거로 든 구절이 같은 사업·제도 이야기인지 앱이 확정하지 못함'
         # 한 낱말만 달라도('과태료'와 '벌금') 다른 말이 될 수 있다.
         absent = [point.text for point in claim_points.points(claim_core(claim)) if point.kind == 'word' and not claim_points.locate(point, excerpt)]
+        absent = absent or _absent_words(claim_core(claim), excerpt)
         if absent:
             return f'AI가 근거로 든 구절에 없는 말: {absent[0]}'
     return difference(claim_core(claim), excerpt, source)
+
+
+def _absent_words(claim, excerpt):
+    """마지막 풀이말을 뺀 문장의 낱말 중 구절에 없는 것. claim_points는 '고등학생'을 '학생'으로만 보고 '기존·우선' 같은 흔한 말은 건너뛰므로 따로 본다.
+
+    구절의 낱말이 그 말로 시작해야 있는 것으로 본다('초등학생'에 '학생'이 들어 있어도 같은 대상이 아니다). 띄어쓰기는 무시한다."""
+    values = [(q.start, q.end) for q in claim_points.quantities(claim) if q.unit]  # 단위가 있는 값은 위에서 값으로 견주었다
+    words = [m for m in re.finditer('[가-힣A-Za-z0-9]{2,}', claim)][:-1]
+    starts = [claim_points._squash(excerpt[m.start():]) for m in re.finditer('[가-힣A-Za-z0-9]+', excerpt)]
+    absent = []
+    for match in words:
+        word = match[0]
+        if word in LINKING or any(start < match.end() and match.start() < end for start, end in values):
+            continue
+        noun = claim_points._VERB_NOUN.match(word)
+        # '높은'과 '높아'처럼 꼴이 바뀌는 풀이말은 첫 글자만 견준다.
+        stem = noun[1] if noun else word[0] if claim_points._PREDICATE.search(word) else claim_points._strip_josa(word)
+        if not any(rest.startswith(stem.casefold()) for rest in starts):
+            absent.append(word)
+    return absent
 
 
 def _in_another_place(claim, excerpt):
