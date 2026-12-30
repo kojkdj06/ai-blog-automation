@@ -317,6 +317,20 @@ class NearCopyTests(AssistedCase):
         self.assertIn('제외', self.reason(claim, '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되지 않습니다.'))
         self.assertTrue(self.reason(claim.replace('적용됩니다', '적용되지 않습니다'), '새로운 가상 최저임금은 2027년 1월 1일부터 12월 31일까지 적용되며, 업종에 따른 차등 적용은 없습니다.'))
 
+    def test_a_denial_is_compared_with_the_half_about_the_same_people(self):
+        """옆 토막의 '있으며'에 맞추어 '할 수 없다'를 '할 수 있다'로 뒤집은 문장이 통과하면 안 된다(12/29 독립 검토)."""
+        for passage, claim, flipped in (
+                ('서울에 사는 가상 청년은 온라인으로 월세 지원을 신청할 수 있으며, 부산에 사는 가상 청년은 온라인으로 월세 지원을 신청할 수 없습니다.',
+                 '부산에 사는 가상 청년은 온라인으로 월세 지원을 신청할 수 없습니다', ('없습니다', '있습니다')),
+                ('가상 최저임금은 정규직 근로자에게 그대로 적용되며, 가상 최저임금은 수습 중인 근로자에게 그대로 적용되지 않습니다.',
+                 '가상 최저임금은 수습 중인 근로자에게 그대로 적용되지 않습니다', ('적용되지 않습니다', '적용됩니다')),
+                ('전통시장 가상 상인은 가상 지원 대상에 포함됩니다. 유흥업소 가상 상인은 가상 지원 대상에 포함되지 않습니다.',
+                 '유흥업소 가상 상인은 가상 지원 대상에 포함되지 않습니다', ('포함되지 않습니다', '포함됩니다'))):
+            with self.subTest(claim):
+                self.assertEqual(self.reason(claim, passage), '')
+                self.assertTrue(self.reason(claim.replace(*flipped), passage))
+                self.assertTrue(self.reason(claim.replace(*flipped), passage, 'candidate'))
+
     def test_a_value_taken_from_another_place_in_the_passage_is_held(self):
         """AI가 놓쳐도, 구절에 함께 있는 다른 값으로 바뀐 문장은 묶음에 넣지 않는다(12/29 집 PC에서 찾은 구멍)."""
         cases = [
@@ -436,6 +450,66 @@ class ConflictTests(AssistedCase):
         self.answer('insufficient_evidence')
         opine(self.state, self.row, conflicts=['금액이 다름'])
         self.assertFalse(sr.conflicts_clear(self.state, self.view()))
+
+    def test_the_ai_saying_same_does_not_fold_passages_that_say_the_opposite(self):
+        for mine, other in (('가상 청년 고용률은 지난해보다 1.4% 늘었습니다', '가상 청년 고용률은 지난해보다 1.4% 줄었습니다.'),
+                            ('가상 지원금은 소득 100만 원 이상 청년에게 지급합니다', '가상 지원금은 소득 100만 원 이하 청년에게 지급합니다.'),
+                            ('가상 청년 월세 지원은 다른 지원금과 함께 받을 수 있습니다', '가상 청년 월세 지원은 다른 지원금과 함께 받을 수 없습니다.')):
+            for outcome, clear in ((SUPPORT, False), ('insufficient_evidence', True)):
+                with self.subTest(mine, outcome=outcome):
+                    self.OTHER = other
+                    self.state = two_sources([mine], mine + '.', other)
+                    self.row, = rows_of(self.state)
+                    self.answer(outcome)
+                    self.assertEqual((bool(self.view().pairs), sr.conflicts_clear(self.state, self.view())), (not clear, clear))
+
+    def decided_and_denied(self):
+        """두 문장 중 하나는 다른 자료가 부정하지만, 앱의 규칙은 그 짝을 의심하지 않는 상태."""
+        fine, denied = '가상 안내 책자는 전국 도서관에서 나누어 줍니다', '가상 위원회는 어제 고시안을 최종 확정했습니다'
+        self.state = two_sources([fine, denied], f'{fine}.\n{denied}.', '가상 위원회는 어제 고시안을 최종 확정하지 못했습니다.')
+        rows = rows_of(self.state)
+        book = next(s for s in self.state['evidence_candidates']['sentences'] if s['sentence_id'] == sid_of(rows[1]))
+        rival = next(c['candidate_id'] for c in (*book['candidates'], *book['review_candidates']) if '못했습니다' in c['excerpt'])
+        self.assertEqual((self.view().pairs, self.view().lines), ([], []))
+        return rows, rival
+
+    def test_a_denial_the_ai_found_in_another_source_is_shown_and_not_cleared(self):
+        rows, rival = self.decided_and_denied()
+        opine(self.state, rows[0])
+        opine(self.state, rows[1], CONTRADICT, option=rival)
+        self.assertIn('못했습니다', self.view().pairs[0][1][1])
+        ready = self.ready(self.state).ready
+        epoch = self.state[fr.STATE].epoch
+        self.assertFalse(sr.accept_assisted(self.state, epoch, ready, conflicts=True))
+        self.assertTrue(sr.accept_assisted(self.state, epoch, ready))  # 통과한 문장만 처리하는 것은 된다
+
+    def test_conflicts_wait_until_every_sentence_was_read(self):
+        rows, _ = self.decided_and_denied()
+        opine(self.state, rows[0])  # 둘째 문장은 그만두었거나 답이 버려짐
+        epoch = self.state[fr.STATE].epoch
+        self.assertFalse(sr.accept_assisted(self.state, epoch, self.ready(self.state).ready, conflicts=True))
+        self.assertTrue(sr.set_row(self.state, epoch, sid_of(rows[1]), rows[1]['options'][0][0], sr.MATCH))  # 사람이 직접 봤으면 된다
+        ready = self.ready(self.state, {sid_of(rows[1])}).ready
+        self.assertTrue(sr.accept_assisted(self.state, epoch, ready, conflicts=True))
+
+    def test_a_conflict_the_ai_finds_later_takes_back_only_the_one_click_verdict(self):
+        rows, rival = self.decided_and_denied()
+        for row in rows:
+            opine(self.state, row)
+        epoch = self.state[fr.STATE].epoch
+        for late in (dict(outcome=CONTRADICT, option=rival), dict(conflicts=['두 자료가 서로 다름'])):
+            with self.subTest(late):
+                opine(self.state, rows[1])
+                self.assertTrue(sr.undo_assisted(self.state, epoch))
+                ready = self.ready(self.state).ready
+                self.assertTrue(sr.accept_assisted(self.state, epoch, ready, conflicts=True))
+                self.assertFalse(sr.doubt_conflicts(self.state, epoch))
+                opine(self.state, rows[1], **late)
+                self.assertTrue(sr.doubt_conflicts(self.state, epoch))
+                self.assertEqual(self.state[sr.STATE]['conflicts'], '')
+                self.assertTrue(sr.set_conflicts(self.state, epoch, sr.NO_CONFLICT))
+                self.assertFalse(sr.doubt_conflicts(self.state, epoch))  # 사람이 직접 정한 것은 그대로 둔다
+                self.assertTrue(sr.set_conflicts(self.state, epoch, ''))
 
     def test_another_line_of_the_only_cited_source_is_not_a_conflict_between_sources(self):
         other = '하루 6시간씩 주 5일 근무하는 가상 근로자의 환산 시급은 9,630원입니다.'

@@ -23,6 +23,7 @@ from wording_check import difference
 Checked = namedtuple('Checked', 'ready notes')
 SHOW = 'simple_show_assisted'
 PLACE = 14  # 값의 자리를 견줄 때 보는 앞뒤 글자 수
+TOO_CLOSE = 0.05  # 비슷한 정도의 차이가 이보다 작으면 어느 토막 이야기인지 가리지 못한 것으로 보고 모두 맞아야 한다
 NEAR_COPY = 0.7  # 원고 문장의 글자쌍이 이만큼 구절에 있으면 거의 같은 글로 본다
 
 
@@ -47,7 +48,7 @@ def app_reason(row, option, sources):
     if moved:
         return f'구절에 비슷한 값이 여럿이라 이 값의 자리가 맞는지 앱이 확인하지 못함: {moved}'
     # '오늘'의 '늘'은 늘었다는 말이 아니다. case_evidence의 규칙을 고치면 저장된 근거 묶음과 달라져 작업 파일이 열리지 않는다.
-    if not any(direction_agrees(*(re.sub('오늘|하늘', '', text) for text in (claim_core(claim), part))) for part in _parts(claim, excerpt)):
+    if not all(direction_agrees(*(re.sub('오늘|하늘', '', text) for text in (claim_core(claim), part))) for part in closest_parts(claim, excerpt)):
         return '늘었는지 줄었는지, 또는 "않다·제외" 같은 말이 원문 구절과 다름'
     # 앱이 이 문장의 근거로 고르지 않고 보류한 구절. 문장이 구절과 거의 같은 글이면 같은 이야기로 본다.
     if option[3] != 'candidate':
@@ -103,11 +104,14 @@ def _range_end(before, after):
     return 'start' if re.match(r'\.?\s*(?:\([월화수목금토일]\))?\s*(?:부터|[~∼〜])', after) else ''
 
 
-def _parts(claim, excerpt):
-    """방향을 견줄 글: 구절에서 문장과 거의 같은 토막, 없으면 구절 전체. '…까지 적용되며, 업종별 차등은 없습니다'의 '없'은 앞 토막의 말이 아니다."""
+def closest_parts(claim, excerpt):
+    """방향을 견줄 글: 구절에서 문장과 가장 비슷한 토막(비슷한 정도를 가리기 어려우면 여럿), 거의 같은 토막이 없으면 구절 전체. '…까지 적용되며, 업종별 차등은 없습니다'의 '없'은 앞 토막의 말이 아니다."""
     core = claim_core(claim)
     pieces = re.split(r'(?<=[며고]),\s*|(?<=다)\.\s*|\n+', excerpt)
-    return [piece for piece in pieces if piece and coverage(core, piece) >= NEAR_COPY] or [excerpt]
+    likeness = [(coverage(core, piece), piece) for piece in pieces if piece]
+    best = max((score for score, _ in likeness), default=0)
+    # '서울 청년은 신청할 수 있으며, 부산 청년은 신청할 수 없습니다'에서 부산 이야기를 서울 토막과 견주면 뒤집힌 문장이 통과한다.
+    return [piece for score, piece in likeness if score >= best - TOO_CLOSE] if best >= NEAR_COPY else [excerpt]
 
 
 def _whole_source_about(target, excerpt, source):
